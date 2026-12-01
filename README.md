@@ -117,6 +117,7 @@ Details: [`apps/desktop/README.md`](apps/desktop/README.md)
 | [`docs/ENTRY_POINTS.md`](docs/ENTRY_POINTS.md) | Mermaid diagrams — roles & visit flow |
 | [`docs/USAGE_GUIDE.md`](docs/USAGE_GUIDE.md) | Usage guide for all user types |
 | [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) | Product & engineering plan |
+| [`docs/PHASE1_ONE_MONTH_DELIVERY_PLAN.pdf`](docs/PHASE1_ONE_MONTH_DELIVERY_PLAN.pdf) | Official one-month Phase 1 skeleton plan (non-tech / sponsors) |
 | [`docs/bn/`](docs/bn/README.md) | বাংলা docs (মিশ্র বাংলা–ইংরেজি) |
 
 ```bash
