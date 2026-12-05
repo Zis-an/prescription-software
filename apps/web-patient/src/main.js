@@ -1,7 +1,11 @@
+import { downloadPrescriptionPdf } from "./pdf.js";
+
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
   import.meta.env.VITE_API_URL ||
   "http://localhost:3001";
+
+let currentRx = null;
 
 (function syncBadge() {
   const el = document.createElement("div");
@@ -28,6 +32,66 @@ const params = new URLSearchParams(location.search);
 const preset = params.get("token");
 if (preset) document.querySelector('[name="token"]').value = preset;
 
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderRx(rx) {
+  currentRx = rx;
+  const box = document.getElementById("rx");
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="rx-actions">
+      <button type="button" id="btn-pdf">Download PDF</button>
+      <button type="button" id="btn-print" class="secondary">Print</button>
+    </div>
+    <h2 style="margin-top:12px">${escapeHtml(rx.patient.name)}</h2>
+    <p class="muted">${escapeHtml(rx.patient.ageYears || "?")} yrs · ${escapeHtml(rx.patient.sex || "")}</p>
+    <p><strong>Doctor:</strong> ${escapeHtml(rx.doctor.fullName)}${
+      rx.doctor.bmdcNumber ? ` (${escapeHtml(rx.doctor.bmdcNumber)})` : ""
+    }</p>
+    ${rx.chamber ? `<p><strong>Chamber:</strong> ${escapeHtml(rx.chamber.name)}</p>` : ""}
+    ${rx.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(rx.diagnosis)}</p>` : ""}
+    <h3>Medicines</h3>
+    ${rx.lines
+      .map(
+        (l) => `<div class="med">
+        <strong>${escapeHtml(l.brand)}</strong> ${escapeHtml(l.strength || "")}<br/>
+        <span class="muted">${escapeHtml(l.generic || "")}</span><br/>
+        ${escapeHtml([l.dose, l.frequency, l.duration].filter(Boolean).join(" · "))}
+        ${l.instructions ? `<div>${escapeHtml(l.instructions)}</div>` : ""}
+      </div>`
+      )
+      .join("")}
+    ${rx.advice ? `<p><strong>Advice:</strong> ${escapeHtml(rx.advice)}</p>` : ""}
+    <div class="verify-box">
+      <div class="k">Show this code at the pharmacy</div>
+      <div class="code">${escapeHtml(rx.verifyCode || "—")}</div>
+      <p class="muted" style="margin:8px 0 0">
+        Pharmacist opens the Pharmacy panel and enters this verify code — no login required.
+      </p>
+    </div>
+    <p class="muted">Signed ${
+      rx.signedAt ? escapeHtml(new Date(rx.signedAt).toLocaleString()) : ""
+    } · v${escapeHtml(rx.version)}</p>
+  `;
+
+  document.getElementById("btn-pdf").addEventListener("click", () => {
+    try {
+      downloadPrescriptionPdf(currentRx);
+    } catch (ex) {
+      const err = document.getElementById("err");
+      err.textContent = ex.message || "PDF download failed";
+      err.hidden = false;
+    }
+  });
+  document.getElementById("btn-print").addEventListener("click", () => window.print());
+}
+
 document.getElementById("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const token = new FormData(e.target).get("token");
@@ -35,34 +99,22 @@ document.getElementById("form").addEventListener("submit", async (e) => {
   const box = document.getElementById("rx");
   err.hidden = true;
   box.hidden = true;
+  currentRx = null;
   try {
-    const rx = await fetch(`${API}/prescriptions/share/${encodeURIComponent(token)}`).then(async (r) => {
-      if (!r.ok) throw new Error((await r.json()).message || "Not found");
-      return r.json();
-    });
-    box.hidden = false;
-    box.innerHTML = `
-      <h2 style="margin-top:0">${rx.patient.name}</h2>
-      <p class="muted">${rx.patient.ageYears || "?"} yrs · ${rx.patient.sex || ""}</p>
-      <p><strong>Doctor:</strong> ${rx.doctor.fullName}${rx.doctor.bmdcNumber ? ` (${rx.doctor.bmdcNumber})` : ""}</p>
-      ${rx.chamber ? `<p><strong>Chamber:</strong> ${rx.chamber.name}</p>` : ""}
-      ${rx.diagnosis ? `<p><strong>Diagnosis:</strong> ${rx.diagnosis}</p>` : ""}
-      <h3>Medicines</h3>
-      ${rx.lines
-        .map(
-          (l) => `<div class="med">
-          <strong>${l.brand}</strong> ${l.strength || ""}<br/>
-          <span class="muted">${l.generic || ""}</span><br/>
-          ${[l.dose, l.frequency, l.duration].filter(Boolean).join(" · ")}
-          ${l.instructions ? `<div>${l.instructions}</div>` : ""}
-        </div>`
-        )
-        .join("")}
-      ${rx.advice ? `<p><strong>Advice:</strong> ${rx.advice}</p>` : ""}
-      <p class="muted">Signed ${rx.signedAt ? new Date(rx.signedAt).toLocaleString() : ""} · v${rx.version}</p>
-    `;
+    const rx = await fetch(`${API}/prescriptions/share/${encodeURIComponent(token)}`).then(
+      async (r) => {
+        if (!r.ok) throw new Error((await r.json()).message || "Not found");
+        return r.json();
+      }
+    );
+    renderRx(rx);
   } catch (ex) {
     err.textContent = ex.message;
     err.hidden = false;
   }
 });
+
+// Auto-open when token is in the query string
+if (preset) {
+  document.getElementById("form").requestSubmit();
+}

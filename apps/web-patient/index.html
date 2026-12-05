@@ -5,17 +5,121 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Clinical OS — My Prescription</title>
     <style>
-      :root { --accent:#0b5f4b; --bg:#f3f7f5; }
-      body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:#0f1c18; }
-      main { max-width:640px; margin:0 auto; padding:24px 16px; }
-      .card { background:#fff; border:1px solid #d7e2dd; border-radius:14px; padding:18px; }
-      h1 { color:var(--accent); font-size:1.35rem; margin:0 0 8px; }
-      label { display:grid; gap:6px; margin:12px 0; }
-      input { padding:10px; border:1px solid #c9d5cf; border-radius:8px; font:inherit; }
-      button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 14px; font-weight:600; cursor:pointer; }
-      .muted { color:#5a6b64; }
-      .med { border-top:1px solid #e6eeea; padding:10px 0; }
-      .error { color:#b42318; }
+      :root {
+        --accent: #0b5f4b;
+        --bg: #f3f7f5;
+        --line: #d7e2dd;
+        --muted: #5a6b64;
+        --control-h: 40px;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: var(--bg);
+        color: #0f1c18;
+      }
+      main { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+      .card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 18px;
+      }
+      h1 { color: var(--accent); font-size: 1.35rem; margin: 0 0 8px; }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        align-items: end;
+        margin-top: 12px;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        margin: 0;
+        min-width: 0;
+      }
+      label > span {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      input {
+        width: 100%;
+        height: var(--control-h);
+        padding: 0 12px;
+        border: 1px solid #c9d5cf;
+        border-radius: 8px;
+        font: inherit;
+      }
+      button {
+        height: var(--control-h);
+        background: var(--accent);
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 0 16px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .field-action {
+        display: grid;
+        gap: 6px;
+      }
+      .field-action > span {
+        font-size: 0.78rem;
+        line-height: 1.2;
+        min-height: 1.2em;
+        visibility: hidden;
+      }
+      .muted { color: var(--muted); }
+      .med { border-top: 1px solid #e6eeea; padding: 10px 0; }
+      .error { color: #b42318; }
+      .rx-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      button.secondary {
+        background: #fff;
+        color: var(--accent);
+        border: 1px solid var(--accent);
+      }
+      .verify-box {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px dashed #9bb8ad;
+        border-radius: 10px;
+        background: #f3faf6;
+      }
+      .verify-box .k {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .verify-box .code {
+        margin-top: 6px;
+        font-size: 1.6rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      }
+      @media print {
+        body { background: #fff; }
+        .card:first-child, #err, [style*="position:fixed"] { display: none !important; }
+        .rx-actions { display: none !important; }
+        .card { border: 0; padding: 0; }
+      }
+      @media (max-width: 560px) {
+        .row { grid-template-columns: 1fr; }
+        .field-action > span { display: none; }
+      }
     </style>
   </head>
   <body>
@@ -23,11 +127,15 @@
       <div class="card">
         <h1>Clinical OS</h1>
         <p class="muted">Patient prescription view — no app install required.</p>
-        <form id="form">
-          <label>Share token
+        <form id="form" class="row">
+          <label>
+            <span>Share token</span>
             <input name="token" value="demo-share-karim" required />
           </label>
-          <button type="submit">Open prescription</button>
+          <div class="field-action">
+            <span>Action</span>
+            <button type="submit">Open prescription</button>
+          </div>
         </form>
         <p id="err" class="error" hidden></p>
       </div>
