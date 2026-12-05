@@ -92,8 +92,10 @@ async function refreshQueue() {
       <td>${r.feeBdt ?? "—"}</td>
       <td>${r.status}</td>
       <td>
-        <button type="button" data-id="${r.id}" data-status="current">Current</button>
-        <button type="button" data-id="${r.id}" data-status="done">Done</button>
+        <div class="actions">
+          <button type="button" class="secondary" data-id="${r.id}" data-status="current">Current</button>
+          <button type="button" data-id="${r.id}" data-status="done">Done</button>
+        </div>
       </td>
     </tr>`
     )
