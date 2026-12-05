@@ -9,8 +9,8 @@
   --line: #c9d9d1;
   --danger: #b42318;
   --radius: 14px;
-  --font-display: "Fraunces", Georgia, serif;
-  --font-body: "Manrope", system-ui, sans-serif;
+  --font-display: "Noto Sans", "Noto Sans Bengali", sans-serif;
+  --font-body: "Noto Sans", "Noto Sans Bengali", sans-serif;
 }
 
 * { box-sizing: border-box; }

@@ -17,7 +17,7 @@
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: "Noto Sans", "Noto Sans Bengali", sans-serif;
   background: var(--bg);
   color: var(--ink);
 }

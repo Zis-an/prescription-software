@@ -83,7 +83,7 @@ Reset anytime: **Patients → Reset demo data** or **Login → Load demo session
 
 ## Scripts
 
-- `shared.css` — clinical design system (IBM Plex Sans, safety colors)
+- `shared.css` — clinical design system (Noto Sans + Noto Sans Bengali, safety colors)
 - `app.js` — chrome, toasts, keyboard helpers
 - `demo-db.js` — seed + query helpers
 - `drug-kb.js` — DGDA formulary API

@@ -7,8 +7,8 @@
   --pad-line: #c9d5cf;
   --pad-soft: #f3f7f5;
   --pad-danger: #8b1e1e;
-  --pad-font: "Noto Sans Bengali", "Nikosh", "Kalpurush", "Segoe UI", Arial, sans-serif;
-  --pad-mono: "Consolas", "Courier New", monospace;
+  --pad-font: "Noto Sans", "Noto Sans Bengali", "Nikosh", "Kalpurush", sans-serif;
+  --pad-mono: "Noto Sans Mono", "Consolas", "Courier New", monospace;
 }
 
 * { box-sizing: border-box; }
@@ -299,7 +299,7 @@ table.meds th {
 }
 
 .sheet.locale-both .advice-dual .adv-bn {
-  font-family: "Noto Sans Bengali", "IBM Plex Sans", sans-serif;
+  font-family: "Noto Sans", "Noto Sans Bengali", sans-serif;
   border-top: 1px dashed #c5d4cc;
   padding-top: 6px;
 }
