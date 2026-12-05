@@ -62,10 +62,17 @@
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ message: res.statusText }));
-      throw new Error(err.message || res.statusText || "API request failed");
+      const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+      throw new Error(msg || res.statusText || "API request failed");
     }
     if (res.status === 204) return null;
-    return res.json();
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error("Server returned a non-JSON response");
+    }
   }
 
   function clearAuth() {
@@ -97,7 +104,12 @@
         phone: c.phone || "",
         hours: c.hours || "",
         fee: c.feeBdt ?? 0,
+        feeBdt: c.feeBdt ?? 0,
+        logoUrl: c.logoUrl || "",
+        padAccent: c.padAccent || "#0b5f4b",
+        paperDefault: c.paperDefault || "a5",
         active: i === 0 || !!c.isActive,
+        isActive: c.isActive !== false,
       };
     });
   }
@@ -295,12 +307,52 @@
     return mapPrescription(rx);
   }
 
+  /**
+   * Deliver Rx share link + pharmacy verify code via SMS / WhatsApp.
+   * Works in dry-run (console) until NOTIFY_* credentials are set on the API.
+   */
+  async function sharePrescription(id, opts = {}) {
+    return request(`/prescriptions/${encodeURIComponent(id)}/share`, {
+      method: "POST",
+      body: JSON.stringify({
+        channel: opts.channel || "sms",
+        phone: opts.phone || undefined,
+      }),
+    });
+  }
+
+  async function notifyStatus() {
+    return request("/notify/status");
+  }
+
+  function patientShareUrl(shareToken) {
+    const base =
+      global.CLINICAL_OS_PATIENT_URL ||
+      (apiBase().includes("3001") ? "http://localhost:5175" : `${apiBase()}`);
+    return `${String(base).replace(/\/$/, "")}/?token=${encodeURIComponent(shareToken)}`;
+  }
+
   function activeChamberId() {
     const session = getSession();
     if (session?.activeChamberId) return session.activeChamberId;
     if (session?.chambers?.[0]?.id) return session.chambers[0].id;
     if (global.ClinicalOSDB) return ClinicalOSDB.activeChamber()?.id;
     return null;
+  }
+
+  function setActiveChamberId(id) {
+    if (!id) return null;
+    const session = getSession() || {};
+    const chambers = session.chambers || [];
+    if (chambers.length && !chambers.some((c) => c.id === id)) return null;
+    const next = { ...session, activeChamberId: id };
+    setSession(next);
+    if (global.ClinicalOSDB?.setActiveChamber) {
+      ClinicalOSDB.setActiveChamber(id);
+    } else {
+      hydrateLocalDemo(next);
+    }
+    return id;
   }
 
   function requireAuthOrRedirect() {
@@ -332,7 +384,11 @@
     updateQueueStatus,
     prescriptionsForPatient,
     signPrescription,
+    sharePrescription,
+    notifyStatus,
+    patientShareUrl,
     activeChamberId,
+    setActiveChamberId,
     mapPatient,
     mapQueueRow,
     mapPrescription,
