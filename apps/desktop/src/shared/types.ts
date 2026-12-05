@@ -22,6 +22,18 @@ export interface PrintOptions {
   deviceName?: string;
 }
 
+export interface LocalDbInfo {
+  path: string;
+  encrypted: true;
+  keyFingerprint: string;
+}
+
+export interface LocalOutboxItem {
+  id: string;
+  payload: string;
+  createdAt: string;
+}
+
 /** API exposed to the renderer via contextBridge */
 export interface ClinicalOSDesktopApi {
   getAppInfo: () => Promise<AppInfo>;
@@ -33,6 +45,13 @@ export interface ClinicalOSDesktopApi {
   reportSyncStatus: (status: SyncStatus) => Promise<void>;
   print: (options?: PrintOptions) => Promise<boolean>;
   openExternal: (url: string) => Promise<void>;
+  /** Encrypted SQLite (AES-GCM at rest) under getDataPath()/db */
+  localDbGet: (key: string) => Promise<string | null>;
+  localDbSet: (key: string, value: string) => Promise<void>;
+  localDbDelete: (key: string) => Promise<void>;
+  localDbGetOutbox: () => Promise<LocalOutboxItem[]>;
+  localDbSetOutbox: (items: LocalOutboxItem[]) => Promise<void>;
+  localDbInfo: () => Promise<LocalDbInfo>;
 }
 
 declare global {

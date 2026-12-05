@@ -12,6 +12,13 @@ const api: ClinicalOSDesktopApi = {
   reportSyncStatus: (status) => ipcRenderer.invoke(IpcChannels.REPORT_SYNC_STATUS, status),
   print: (options?: PrintOptions) => ipcRenderer.invoke(IpcChannels.PRINT, options),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL, url),
+  localDbGet: (key: string) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_GET, key),
+  localDbSet: (key: string, value: string) =>
+    ipcRenderer.invoke(IpcChannels.LOCAL_DB_SET, key, value),
+  localDbDelete: (key: string) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_DELETE, key),
+  localDbGetOutbox: () => ipcRenderer.invoke(IpcChannels.LOCAL_DB_GET_OUTBOX),
+  localDbSetOutbox: (items) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_SET_OUTBOX, items),
+  localDbInfo: () => ipcRenderer.invoke(IpcChannels.LOCAL_DB_INFO),
 };
 
 contextBridge.exposeInMainWorld("clinicalOSDesktop", api);

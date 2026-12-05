@@ -18,7 +18,15 @@
     return "http://localhost:3001";
   }
 
+  let outboxCache = null;
+  let outboxHydrated = false;
+
+  function hasDesktopDb() {
+    return !!(global.clinicalOSDesktop && clinicalOSDesktop.localDbGetOutbox);
+  }
+
   function loadOutbox() {
+    if (outboxCache) return outboxCache.slice();
     try {
       return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
     } catch {
@@ -27,7 +35,49 @@
   }
 
   function saveOutbox(items) {
-    localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
+    outboxCache = items.slice();
+    try {
+      localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
+    } catch {
+      /* ignore */
+    }
+    if (hasDesktopDb()) {
+      const rows = items.map((op) => ({
+        id: op.id,
+        payload: JSON.stringify(op),
+        createdAt: op.createdAt || new Date().toISOString(),
+      }));
+      void clinicalOSDesktop.localDbSetOutbox(rows);
+    }
+  }
+
+  async function hydrateOutbox() {
+    if (outboxHydrated) return loadOutbox();
+    outboxHydrated = true;
+    if (hasDesktopDb()) {
+      try {
+        const rows = await clinicalOSDesktop.localDbGetOutbox();
+        if (rows && rows.length) {
+          outboxCache = rows.map((r) => {
+            try {
+              return JSON.parse(r.payload);
+            } catch {
+              return { id: r.id, type: "unknown", payload: r.payload, createdAt: r.createdAt };
+            }
+          });
+          return outboxCache.slice();
+        }
+        // Migrate legacy localStorage outbox once
+        const legacy = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+        if (legacy.length) {
+          outboxCache = legacy;
+          saveOutbox(legacy);
+        }
+      } catch (err) {
+        console.warn("Outbox hydrate from encrypted DB failed", err);
+      }
+    }
+    return loadOutbox();
   }
 
   function loadMeta() {
@@ -40,6 +90,9 @@
 
   function saveMeta(meta) {
     localStorage.setItem(META_KEY, JSON.stringify(meta));
+    if (global.clinicalOSDesktop?.localDbSet) {
+      void clinicalOSDesktop.localDbSet(META_KEY, JSON.stringify(meta));
+    }
   }
 
   function uuid() {
@@ -217,7 +270,7 @@
 
   function start(intervalMs) {
     const ms = intervalMs || 8000;
-    tick();
+    void hydrateOutbox().then(() => tick());
     const id = setInterval(tick, ms);
     global.addEventListener("online", () => tick());
     global.addEventListener("offline", () => {
@@ -245,6 +298,7 @@
     subscribe,
     getStatus,
     labelForChip,
+    hydrateOutbox,
     apiBase,
     OUTBOX_KEY,
   };

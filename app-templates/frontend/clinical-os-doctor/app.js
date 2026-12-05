@@ -74,8 +74,20 @@
         <a href="queue.html" data-nav="queue">Queue</a>
       </nav>
       <div class="header-meta">
-        <div class="chamber-pill">
-          <strong>${chamber.name}</strong>
+        <div class="chamber-pill" id="chamber-pill">
+          <label class="chamber-switch" title="Active chamber">
+            <span class="chamber-switch-label">Chamber</span>
+            <select id="chamber-switch" aria-label="Active chamber">
+              ${(db.chambers || [chamber])
+                .map(
+                  (c) =>
+                    `<option value="${c.id}" ${
+                      c.id === chamber.id ? "selected" : ""
+                    }>${c.name}</option>`
+                )
+                .join("")}
+            </select>
+          </label>
           <span>${doctor.name} · BM&amp;DC ${doctor.bmdc}</span>
         </div>
         <div class="status-chip" id="sync-chip" title="Online / offline sync">
@@ -89,6 +101,21 @@
 
     header.querySelectorAll("[data-nav]").forEach((a) => {
       if (a.getAttribute("data-nav") === active) a.classList.add("active");
+    });
+
+    const chamberSelect = header.querySelector("#chamber-switch");
+    chamberSelect?.addEventListener("change", () => {
+      const id = chamberSelect.value;
+      if (global.ClinicalOSApiClient?.isAuthed?.()) {
+        ClinicalOSApiClient.setActiveChamberId(id);
+      } else if (global.ClinicalOSDB?.setActiveChamber) {
+        ClinicalOSDB.setActiveChamber(id);
+      }
+      if (global.ClinicalOSMetrics) ClinicalOSMetrics.track("chamber_switch", { chamberId: id });
+      toast(`Chamber: ${chamberSelect.selectedOptions[0]?.textContent || id}`, "ok");
+      if (typeof global.ClinicalOSApp.onChamberChange === "function") {
+        global.ClinicalOSApp.onChamberChange(id);
+      }
     });
 
     document.body.prepend(header);
@@ -121,10 +148,16 @@
     }
   }
 
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return true;
+    return !!el.isContentEditable;
+  }
+
   function bindGlobalKeys() {
     document.addEventListener("keydown", (e) => {
-      const tag = (e.target && e.target.tagName) || "";
-      const typing = /INPUT|TEXTAREA|SELECT/.test(tag);
+      const typing = isTypingTarget(e.target);
 
       if (e.key === "/" && !typing) {
         e.preventDefault();
@@ -132,24 +165,55 @@
         if (search) search.focus();
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !typing) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        location.href = "patients.html";
+        if (typeof global.ClinicalOSApp.onPatientPicker === "function") {
+          global.ClinicalOSApp.onPatientPicker();
+        } else {
+          location.href = "patients.html";
+        }
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "q" && !typing) {
+        e.preventDefault();
+        if (typeof global.ClinicalOSApp.onQueuePicker === "function") {
+          global.ClinicalOSApp.onQueuePicker();
+        } else {
+          location.href = "queue.html";
+        }
+      }
+
+      if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (typeof global.ClinicalOSApp.onShortcutHelp === "function") {
+          global.ClinicalOSApp.onShortcutHelp();
+        }
       }
     });
   }
 
   function requireSession() {
-    ClinicalOSDB.ensure();
-    if (global.ClinicalOSApiClient?.isAuthed()) {
-      const session = ClinicalOSApiClient.getSession();
-      if (session) ClinicalOSApiClient.hydrateLocalDemo(session);
+    if (ClinicalOSDB.hydrate) {
+      void ClinicalOSDB.hydrate().then(() => {
+        if (global.ClinicalOSApiClient?.isAuthed()) {
+          const session = ClinicalOSApiClient.getSession();
+          if (session) ClinicalOSApiClient.hydrateLocalDemo(session);
+        }
+      });
+    } else {
+      ClinicalOSDB.ensure();
+      if (global.ClinicalOSApiClient?.isAuthed()) {
+        const session = ClinicalOSApiClient.getSession();
+        if (session) ClinicalOSApiClient.hydrateLocalDemo(session);
+      }
     }
   }
 
   function initSyncEngine() {
     if (!global.ClinicalOSSync) return;
-    ClinicalOSSync.start(8000);
+    const start = () => ClinicalOSSync.start(8000);
+    if (ClinicalOSDB.hydrate) void ClinicalOSDB.hydrate().then(start);
+    else start();
   }
 
   function wireSignOut(header) {
@@ -190,5 +254,11 @@
     initPage,
     syncDotClass,
     useApi,
+    isTypingTarget,
+    /** Workbench (or page) may assign: onPatientPicker, onQueuePicker, onShortcutHelp */
+    onPatientPicker: null,
+    onQueuePicker: null,
+    onShortcutHelp: null,
+    onChamberChange: null,
   };
 })(window);

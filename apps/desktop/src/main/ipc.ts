@@ -2,7 +2,15 @@ import { BrowserWindow, ipcMain, shell, app } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { IpcChannels } from "../shared/channels";
-import type { AppInfo, PrintOptions, SyncStatus } from "../shared/types";
+import type { AppInfo, LocalOutboxItem, PrintOptions, SyncStatus } from "../shared/types";
+import {
+  localDbDelete,
+  localDbGet,
+  localDbGetOutbox,
+  localDbKeyFingerprint,
+  localDbSet,
+  localDbSetOutbox,
+} from "./local-db";
 import { ensureDataDirs, resolveUiRoot } from "./paths";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
@@ -75,6 +83,44 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
       throw new Error("Only http(s) URLs are allowed");
     }
     await shell.openExternal(url);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_GET, async (_event, key: string) => {
+    if (typeof key !== "string" || !key) throw new Error("key required");
+    return localDbGet(key);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_SET, async (_event, key: string, value: string) => {
+    if (typeof key !== "string" || !key) throw new Error("key required");
+    if (typeof value !== "string") throw new Error("value must be string");
+    localDbSet(key, value);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_DELETE, async (_event, key: string) => {
+    if (typeof key !== "string" || !key) throw new Error("key required");
+    localDbDelete(key);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_GET_OUTBOX, async () => localDbGetOutbox());
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_SET_OUTBOX, async (_event, items: LocalOutboxItem[]) => {
+    if (!Array.isArray(items)) throw new Error("items must be an array");
+    localDbSetOutbox(
+      items.map((it) => ({
+        id: String(it.id),
+        payload: typeof it.payload === "string" ? it.payload : JSON.stringify(it.payload),
+        createdAt: it.createdAt || new Date().toISOString(),
+      }))
+    );
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_INFO, async () => {
+    const { db } = ensureDataDirs();
+    return {
+      path: path.join(db, "ehr.sqlite.enc"),
+      encrypted: true as const,
+      keyFingerprint: localDbKeyFingerprint(),
+    };
   });
 }
 

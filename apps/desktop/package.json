@@ -25,10 +25,12 @@
   "engines": {
     "node": ">=20"
   },
-
-  "dependencies": {},
+  "dependencies": {
+    "sql.js": "^1.17.0"
+  },
   "devDependencies": {
     "@types/node": "^22.10.1",
+    "@types/sql.js": "^1.16.1",
     "cross-env": "^7.0.3",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
@@ -49,36 +51,50 @@
       {
         "from": "../../app-templates/frontend/clinical-os-doctor",
         "to": "ui/doctor",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../../templates",
         "to": "ui/print-templates",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../web-admin/dist",
         "to": "ui/admin",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../web-assistant/dist",
         "to": "ui/assistant",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../web-patient/dist",
         "to": "ui/patient",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../web-pharmacy/dist",
         "to": "ui/pharmacy",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "resources/icon.png",
       "artifactName": "ClinicalOS-Setup-${version}.${ext}"
     },

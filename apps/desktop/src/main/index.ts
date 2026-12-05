@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from "electron";
 import { registerIpcHandlers } from "./ipc";
+import { initLocalDb } from "./local-db";
 import { buildAppMenu } from "./menu";
 import { ensureDataDirs } from "./paths";
 import { createMainWindow } from "./window";
@@ -21,8 +22,9 @@ function getWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
-function boot(): void {
+async function boot(): Promise<void> {
   ensureDataDirs();
+  await initLocalDb();
   registerIpcHandlers(getWindow, ENTRY);
   buildAppMenu(getWindow);
 
@@ -36,7 +38,7 @@ function boot(): void {
   });
 }
 
-app.whenReady().then(boot);
+app.whenReady().then(() => void boot());
 
 app.on("second-instance", () => {
   if (mainWindow) {

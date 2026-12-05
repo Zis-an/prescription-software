@@ -6,6 +6,7 @@
 (function (global) {
   const DB_KEY = "clinicalos.demo.v1";
   const META_KEY = "clinicalos.demo.meta";
+  const PREFS_KEY = "clinicalos.doctor.prefs.v1";
 
   const seed = {
     doctor: {
@@ -26,6 +27,9 @@
         hours: "Sat–Thu 18:00–21:00",
         fee: 800,
         active: true,
+        logoUrl: "",
+        padAccent: "#0b5f4b",
+        paperDefault: "a5",
       },
       {
         id: "CH-02",
@@ -35,6 +39,9 @@
         hours: "Fri 10:00–13:00",
         fee: 1000,
         active: false,
+        logoUrl: "",
+        padAccent: "#1a4a6b",
+        paperDefault: "a4",
       },
     ],
     patients: [
@@ -353,7 +360,15 @@
     },
   };
 
-  function load() {
+  /** In-memory cache; hydrated from encrypted SQLite on desktop, else localStorage. */
+  let memoryDb = null;
+  let persistReady = false;
+
+  function hasDesktopDb() {
+    return !!(global.clinicalOSDesktop && clinicalOSDesktop.localDbGet && clinicalOSDesktop.localDbSet);
+  }
+
+  function loadFromLocalStorage() {
     try {
       const raw = localStorage.getItem(DB_KEY);
       if (!raw) return null;
@@ -363,12 +378,56 @@
     }
   }
 
+  function load() {
+    if (memoryDb) return memoryDb;
+    return loadFromLocalStorage();
+  }
+
   function save(db) {
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
-    localStorage.setItem(
-      META_KEY,
-      JSON.stringify({ seededAt: db._seededAt, updatedAt: new Date().toISOString(), version: 1 })
-    );
+    memoryDb = db;
+    const meta = JSON.stringify({
+      seededAt: db._seededAt,
+      updatedAt: new Date().toISOString(),
+      version: 1,
+      store: hasDesktopDb() ? "encrypted-sqlite" : "localStorage",
+    });
+    // Keep a browser fallback copy for non-Electron / emergency recovery
+    try {
+      localStorage.setItem(DB_KEY, JSON.stringify(db));
+      localStorage.setItem(META_KEY, meta);
+    } catch {
+      /* quota / private mode */
+    }
+    if (hasDesktopDb()) {
+      void clinicalOSDesktop.localDbSet(DB_KEY, JSON.stringify(db));
+      void clinicalOSDesktop.localDbSet(META_KEY, meta);
+    }
+  }
+
+  /**
+   * Prefer encrypted SQLite under getDataPath()/db when running in Electron.
+   * Migrates existing localStorage EHR once, then continues write-through.
+   */
+  async function hydrate() {
+    if (persistReady) return ensure();
+    if (hasDesktopDb()) {
+      try {
+        const raw = await clinicalOSDesktop.localDbGet(DB_KEY);
+        if (raw) {
+          memoryDb = JSON.parse(raw);
+        } else {
+          const legacy = loadFromLocalStorage();
+          if (legacy) {
+            memoryDb = legacy;
+            await clinicalOSDesktop.localDbSet(DB_KEY, JSON.stringify(legacy));
+          }
+        }
+      } catch (err) {
+        console.warn("Encrypted local DB hydrate failed — using localStorage", err);
+      }
+    }
+    persistReady = true;
+    return ensure();
   }
 
   function ensure() {
@@ -376,14 +435,25 @@
     if (!db) {
       db = structuredClone(seed);
       db._seededAt = new Date().toISOString();
+      db.chambers = (db.chambers || []).map((c) => ({
+        ...c,
+        logoUrl: c.logoUrl || "",
+        padAccent: c.padAccent || "#0b5f4b",
+        paperDefault: c.paperDefault || "a5",
+      }));
       save(db);
     }
     return db;
   }
 
   function reset() {
+    memoryDb = null;
     localStorage.removeItem(DB_KEY);
     localStorage.removeItem(META_KEY);
+    if (hasDesktopDb()) {
+      void clinicalOSDesktop.localDbDelete(DB_KEY);
+      void clinicalOSDesktop.localDbDelete(META_KEY);
+    }
     return ensure();
   }
 
@@ -405,14 +475,31 @@
     return db.chambers.find((c) => c.id === db.session.activeChamberId) || db.chambers[0];
   }
 
+  function setActiveChamber(id) {
+    const db = ensure();
+    const chamber = db.chambers.find((c) => c.id === id);
+    if (!chamber) return null;
+    db.chambers.forEach((c) => {
+      c.active = c.id === id;
+    });
+    db.session.activeChamberId = id;
+    save(db);
+    return chamber;
+  }
+
+  function listChambers() {
+    return ensure().chambers.slice();
+  }
+
   function activePatient() {
     const db = ensure();
     return patientById(db.session.activePatientId);
   }
 
   function setActivePatient(id) {
+    if (!id) return null;
     const db = ensure();
-    if (!patientById(id)) return null;
+    // Allow API UUIDs that are not in the local demo patient list.
     db.session.activePatientId = id;
     save(db);
     return patientById(id);
@@ -511,14 +598,162 @@
     };
   }
 
+  /** Doctor speed prefs: favorites, recent brands, last-used dosing (local). */
+  function defaultPrefs() {
+    return {
+      favorites: ["D-002", "D-003", "D-004", "D-005", "D-001"],
+      recent: [],
+      lastUsed: {},
+      complaints: [],
+      diagnoses: [],
+    };
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return defaultPrefs();
+      const parsed = JSON.parse(raw);
+      return {
+        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : defaultPrefs().favorites,
+        recent: Array.isArray(parsed.recent) ? parsed.recent : [],
+        lastUsed: parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+        complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
+        diagnoses: Array.isArray(parsed.diagnoses) ? parsed.diagnoses : [],
+      };
+    } catch {
+      return defaultPrefs();
+    }
+  }
+
+  function savePrefs(prefs) {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }
+
+  function getFavorites() {
+    return loadPrefs()
+      .favorites.map((id) => drugById(id))
+      .filter(Boolean);
+  }
+
+  function getRecentDrugs(limit) {
+    const n = limit || 8;
+    return loadPrefs()
+      .recent.map((id) => drugById(id))
+      .filter(Boolean)
+      .slice(0, n);
+  }
+
+  function isFavorite(drugId) {
+    return loadPrefs().favorites.includes(drugId);
+  }
+
+  function toggleFavorite(drugId) {
+    if (!drugId) return false;
+    const prefs = loadPrefs();
+    const idx = prefs.favorites.indexOf(drugId);
+    if (idx >= 0) prefs.favorites.splice(idx, 1);
+    else {
+      prefs.favorites.unshift(drugId);
+      prefs.favorites = prefs.favorites.slice(0, 20);
+    }
+    savePrefs(prefs);
+    return prefs.favorites.includes(drugId);
+  }
+
+  function rememberRecentDrug(drugId) {
+    if (!drugId) return;
+    const prefs = loadPrefs();
+    prefs.recent = [drugId, ...prefs.recent.filter((id) => id !== drugId)].slice(0, 12);
+    savePrefs(prefs);
+  }
+
+  function getLastUsed(drugId) {
+    if (!drugId) return null;
+    return loadPrefs().lastUsed[drugId] || null;
+  }
+
+  function rememberLastUsed(drugId, fields) {
+    if (!drugId || !fields) return;
+    const prefs = loadPrefs();
+    prefs.lastUsed[drugId] = {
+      dose: fields.dose,
+      frequency: fields.frequency,
+      durationDays: fields.durationDays,
+      instruction: fields.instruction,
+      instructionBn: fields.instructionBn,
+    };
+    savePrefs(prefs);
+  }
+
+  function rememberClinicalPhrases(complaint, diagnosis) {
+    const prefs = loadPrefs();
+    const push = (list, value) => {
+      const v = String(value || "").trim();
+      if (!v) return list;
+      return [v, ...list.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 40);
+    };
+    prefs.complaints = push(prefs.complaints, complaint);
+    prefs.diagnoses = push(prefs.diagnoses, diagnosis);
+    savePrefs(prefs);
+  }
+
+  function clinicalPhraseCorpus() {
+    const prefs = loadPrefs();
+    const fromRx = ensure().prescriptions || [];
+    fromRx.forEach((rx) => {
+      if (rx.chiefComplaint) prefs.complaints.push(rx.chiefComplaint);
+      if (rx.diagnosis) prefs.diagnoses.push(rx.diagnosis);
+    });
+    const dedupe = (list) => {
+      const seen = new Set();
+      const out = [];
+      for (const item of list) {
+        const key = String(item || "").trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(String(item).trim());
+      }
+      return out;
+    };
+    return {
+      complaints: dedupe(prefs.complaints),
+      diagnoses: dedupe(prefs.diagnoses),
+    };
+  }
+
+  function markQueueDone(patientId) {
+    const db = ensure();
+    const row = db.queue.find((q) => q.patientId === patientId && q.status !== "done");
+    if (!row) return null;
+    row.status = "done";
+    const next = db.queue.find((q) => q.status === "waiting");
+    if (next) next.status = "current";
+    save(db);
+    return next || null;
+  }
+
+  function nextWaitingPatientId(afterPatientId) {
+    const rows = queueToday();
+    const waiting = rows.filter((r) => r.status === "waiting" || r.status === "current");
+    if (!waiting.length) return null;
+    const idx = waiting.findIndex((r) => r.patientId === afterPatientId);
+    if (idx >= 0 && waiting[idx + 1]) return waiting[idx + 1].patientId;
+    const firstWait = waiting.find((r) => r.status === "waiting");
+    return firstWait?.patientId || null;
+  }
+
   global.ClinicalOSDB = {
     ensure,
+    hydrate,
     reset,
     save,
     load,
     patientById,
     drugById,
     activeChamber,
+    setActiveChamber,
+    listChambers,
     activePatient,
     setActivePatient,
     searchPatients,
@@ -530,5 +765,18 @@
     enrichMeds,
     stats,
     seed,
+    loadPrefs,
+    savePrefs,
+    getFavorites,
+    getRecentDrugs,
+    isFavorite,
+    toggleFavorite,
+    rememberRecentDrug,
+    getLastUsed,
+    rememberLastUsed,
+    rememberClinicalPhrases,
+    clinicalPhraseCorpus,
+    markQueueDone,
+    nextWaitingPatientId,
   };
 })(window);
