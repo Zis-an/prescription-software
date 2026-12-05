@@ -11,10 +11,13 @@ const PANEL_DEV_PORTS: Record<PanelKind, number> = {
   pharmacy: 5176,
 };
 
-/** Prefer React/Vite doctor when CLINICAL_OS_DOCTOR_UI=vite|react */
+/**
+ * React/Vite doctor is the default Electron UI.
+ * Set CLINICAL_OS_DOCTOR_UI=html|legacy to load the HTML prototype instead.
+ */
 export function useViteDoctorUi(): boolean {
-  const v = String(process.env.CLINICAL_OS_DOCTOR_UI || "").toLowerCase();
-  return v === "vite" || v === "react";
+  const v = String(process.env.CLINICAL_OS_DOCTOR_UI || "vite").toLowerCase();
+  return v !== "html" && v !== "legacy";
 }
 
 export const DOCTOR_VITE_DEV_URL = "http://localhost:5177";
@@ -32,7 +35,7 @@ function repoRoot(): string {
 export function resolveUiRoot(kind: "doctor" | "print" | PanelKind): string {
   if (app.isPackaged) {
     const map: Record<string, string> = {
-      doctor: "doctor",
+      doctor: useViteDoctorUi() ? "doctor" : "doctor-html",
       print: "print-templates",
       admin: "admin",
       assistant: "assistant",
