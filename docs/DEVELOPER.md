@@ -128,13 +128,14 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **Library** (`LibraryItem`): Super Admin / Admin publish guidelines, anatomy kits, **case studies**, journals, and how-tos (`LibraryKind` includes `CASE_STUDY`). Optional JSON `meta` stores author/source/DOI, PDF preview/download URLs, and anatomy `modelKit` ids. CRUD: `GET/POST/PATCH/DELETE /library`. Doctors browse under **Library** in `apps/web-doctor` (Case studies tab + PDF open/download).
 - **3D Anatomy studio** (doctor Library): first-party R3F/drei kits (heart, coronary, lungs, abdomen, brain) with explode, layer toggles, isolate, cross-section clip, x-ray/wireframe, lighting presets, fullscreen, snapshot, and clinical part blurbs — not Sketchfab iframes from the older sibling PHP apps under `D:\zisan`.
 - **UI control system** (doctor + admin): shared clinical tokens (`--control-h` 34px, `--radius` 6/`4`) — segmented nav/tabs/support/workbench shortcuts, equal-height Chat/Contacts, restrained chrome (no mismatched pills).
-- **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. Endpoints: `POST /helper/ask`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
-- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use the Web Speech API — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Sex select includes **Others**. Needs Chrome/Edge + mic permission (headset recommended).
+- **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight** (optional): doctor-only screen branding — large partner product image sticky under today’s queue on the workbench (+ login); never printed on the pad. Targeting: `sponsorTargetMode` `all` | `selected` + `sponsorDoctorIds` — paid placements bind to chosen doctors only; `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.
+- **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
+- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use Chromium Web Speech — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Sex select includes **Others**. Primary path is the **desktop app** (Electron grants `media`/mic in-session; Windows Privacy → Microphone must allow Clinical OS). Browser Chromium also works with a one-time mic prompt.
 - Seed ships sample guidelines / 3D anatomy / case studies / journals / how-tos + support phone numbers.
 
-### 4.3 Still planned
+### 4.3 Still planned / ops
 
-Live SMS credit + `AUTH_OTP_MODE=live`, external BMDC registry URL, full FHIR export. Clinic-day UI acceptance (`docs/DEMO_CLINIC_DAY.md`) still outstanding (non-tech reviewer). Maintained deferred list: [`docs/DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
+Live SMS credit + `AUTH_OTP_MODE=live`, external BMDC partner URL, hosted desktop update feed ([`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md)). Clinic-day UI acceptance (`docs/DEMO_CLINIC_DAY.md`) still outstanding (non-tech reviewer). Engineering foundations now include DGDA sync, per-doctor discipline favorites, FHIR Bundle export, and GitHub Actions CI — see [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 
 ---
 
@@ -259,7 +260,7 @@ Security defaults: `contextIsolation: true`, `nodeIntegration: false`, `sandbox:
 | Locate locally | `localhost:5432`, DB `clinicalos`, user `clinicalos` (see `.env.example`) |
 | Extensions | `pg_trgm`, `uuid-ossp` (setup script / `infra/postgres/init.sql`) |
 
-**TODO(dgda-auto-import):** Automate DGDA → `medicines` upsert + offline pack refresh when new drugs are published (preserve Super Admin ranking).
+**DGDA sync:** refresh offline pack with `scripts/import-dgda-medicines.py`, then `POST /medicines/dgda-sync` (SUPER_ADMIN) to upsert Postgres while preserving ranking / locks.
 
 **Core tables:** `users`, `chambers`, `user_chambers`, `patients`, `medicines` (`search_rank`, `boost_score`), `prescriptions`, `medication_lines`, `queue_items`, `audit_logs`, `org_settings`.
 
@@ -370,6 +371,7 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 ### 8.6 Admin / role panels
 
 - Live ops: `apps/web-admin` (and other `apps/web-*` panels) against the Nest API.
+- **Super controls** (SUPER_ADMIN only): org brand colors, feature locks, medicine search blocklist; Users lock; Drug KB medicine lock/ranking.
 - Unused vendor UI kits were removed from `app-templates/` to keep clones lean.
 
 ---
@@ -414,10 +416,16 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 | Desktop auto-update | Done (foundation) — electron-updater + NSIS polish; needs hosted feed URL |
 | Optional PgBouncer | Done — `docker-compose.pgbouncer.yml` + `infra/pgbouncer/` |
 | Doctor Helper (text/voice ask + contacts) | Done — `POST /helper/ask`, Helper dock in web-doctor |
+| Helper system diagnose (plain English) | Done — `POST /helper/diagnose`, migration/API error translation |
 | Doctor Library (guidelines / anatomy / case studies / journals) | Done — admin CRUD + doctor Library + CASE_STUDY + 3D Anatomy studio |
 | Admin staff ↔ chamber assignment | Done — `chamberIds` on user create/update + admin Users UI |
 | Admin ops summary | Done — `GET /ops/summary` + dashboard signals (conflicts, OTP/notify mode, unassigned staff) |
-| Field headset dictation (assistant + doctor) | Done — Web Speech API Mic on fields; sex “Others”; Alt+M |
+| Field headset dictation (assistant + doctor) | Done — Web Speech Mic on fields; desktop Electron media permission; sex “Others”; Alt+M |
+| Super Admin micro-controls (colors, locks, blocklist) | Done — `org.controls.v1` + admin Super controls; doctor/assistant `/org/public`; ops locks, banner, max Rx lines, medicine/user locks; pharma spotlight doctor targeting (`sponsorTargetMode` / `sponsorDoctorIds`) |
+| DGDA auto-import upsert | Done — `POST /medicines/dgda-sync` + admin Drug KB button; ranking preserved |
+| Per-doctor discipline favorites | Done — `doctor_medicine_prefs` + prefs API; search boost by specialty |
+| FHIR R4 Bundle export | Done — `GET /prescriptions/:id/fhir` |
+| CI pipeline | Done — `.github/workflows/ci.yml` (API, doctor, admin, doc sync) |
 
 ---
 
@@ -511,6 +519,21 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-05 | DGDA sync, doctor prefs, FHIR export, CI; org controls already in tree |
+| 2026-12-05 | Pharma spotlight: bind product to selected doctors via sponsorTargetMode/sponsorDoctorIds |
+| 2026-12-05 | Pharma spotlight: image-first under queue, doctor-only not on pad |
+| 2026-12-05 | Doctor desktop polls /org/public; rebuild for Super Admin locks |
+| 2026-12-05 | Admin Super controls EN/BN usage guides + language switch |
+| 2026-12-05 | Compact Super controls admin UI (2-column sections) |
+| 2026-12-05 | Pharma product spotlight on workbench Add medicine + login |
+| 2026-12-05 | Expanded Super Admin controls: maintenance banner, ops locks, max Rx lines |
+| 2026-12-05 | Super Admin micro-controls verified (org public/controls, medicine lock, blocklist) |
+| 2026-12-05 | Super Admin micro-controls: org colors, feature locks, medicine/user lock, search blocklist |
+| 2026-12-05 | Medicine catalog top-up + desktop Vite `/api` inject; Add medicine UX |
+| 2026-12-05 | Helper system diagnose + plain-English error translation |
+| 2026-12-05 | Fix sync push attempts validation; Electron mic permission |
+| 2026-12-05 | Desktop Electron grants mic for field dictation |
+| 2026-12-05 | Sync push strips client `attempts`; Electron grants mic for dictation |
 | 2026-12-05 | Field headset dictation + sex Others (assistant/doctor) |
 | 2026-12-05 | Staff chamber assignment + ops summary; deferred features list |
 | 2026-12-05 | Unified clinical control system: equal-height segments, 34px rhythm, admin/doctor formal chrome |
@@ -587,7 +610,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-05T09:51:00Z`
+- Snapshot time (UTC): `2026-12-05T12:30:25Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

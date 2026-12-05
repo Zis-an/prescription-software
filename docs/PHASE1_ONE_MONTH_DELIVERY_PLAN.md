@@ -94,7 +94,7 @@ Advanced CDSS, SMS/WhatsApp, pharmacy/patient apps, hospital/lab, billing suite,
 | 1 | Connect three apps; stabilize login/roles | Role access on one system | Done (foundation) |
 | 2 | Assistant queue + Admin ops | Arrival→serial→vitals→fee; admin controls | Done (foundation) |
 | 3 | Doctor shared-data prescribe path | Prescribe→save→print from shared records | Done (JWT + shared Postgres) |
-| 4 | Harden + demo + acceptance | Signed-off skeleton baseline | In progress — PadRender print + [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md) |
+| 4 | Harden + demo + acceptance | Signed-off skeleton baseline | Engineering done — human tick [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md) + live SMS/update feed ops still outstanding |
 
 ## 10–11. Team & acceptance
 
