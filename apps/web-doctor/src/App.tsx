@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { ToastProvider } from "./lib/toast";
+import { LibraryPage } from "./pages/LibraryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PatientsPage } from "./pages/PatientsPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/workbench" element={<WorkbenchPage />} />
             <Route path="/patients" element={<PatientsPage />} />
             <Route path="/queue" element={<QueuePage />} />
+            <Route path="/library" element={<LibraryPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/workbench" replace />} />
         </Routes>
