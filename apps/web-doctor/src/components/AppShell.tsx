@@ -11,6 +11,7 @@ import {
   subscribe,
   type SyncStatus,
 } from "../sync/engine";
+import { HelperDock } from "./HelperDock";
 
 export function AppShell() {
   const { session, logout, setChamber } = useAuth();
@@ -57,6 +58,9 @@ export function AppShell() {
           <NavLink to="/queue" className={({ isActive }) => (isActive ? "active" : "")}>
             Queue
           </NavLink>
+          <NavLink to="/library" className={({ isActive }) => (isActive ? "active" : "")}>
+            Library
+          </NavLink>
         </nav>
         <div className="header-spacer" />
         <div className="header-meta">
@@ -64,7 +68,7 @@ export function AppShell() {
             {labelForChip(sync)}
           </span>
           <button
-            className="btn btn-secondary"
+            className="btn btn-header"
             type="button"
             onClick={() => {
               void (async () => {
@@ -86,6 +90,7 @@ export function AppShell() {
           </button>
           {session.chambers.length > 0 && (
             <select
+              className="header-select"
               aria-label="Active chamber"
               value={session.activeChamberId || ""}
               onChange={(e) => setChamber(e.target.value)}
@@ -97,10 +102,11 @@ export function AppShell() {
               ))}
             </select>
           )}
-          <span>
-            {session.doctor.name} · {session.doctor.bmdc}
+          <span className="header-doctor">
+            {session.doctor.name}
+            <em>{session.doctor.bmdc}</em>
           </span>
-          <button className="btn btn-secondary" type="button" onClick={logout}>
+          <button className="btn btn-header" type="button" onClick={logout}>
             Sign out
           </button>
         </div>
@@ -108,6 +114,7 @@ export function AppShell() {
       <main className="app-main">
         <Outlet />
       </main>
+      <HelperDock />
     </div>
   );
 }
