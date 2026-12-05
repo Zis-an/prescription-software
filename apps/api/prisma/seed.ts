@@ -166,6 +166,17 @@ async function main() {
         phone: "+8802-55000000",
         hours: "Sat–Thu 18:00–21:00",
         feeBdt: 800,
+        padAccent: "#0b5f4b",
+        paperDefault: "a5",
+        logoUrl: null,
+      },
+    });
+  } else {
+    chamber = await prisma.chamber.update({
+      where: { id: chamber.id },
+      data: {
+        padAccent: chamber.padAccent || "#0b5f4b",
+        paperDefault: chamber.paperDefault || "a5",
       },
     });
   }

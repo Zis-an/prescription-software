@@ -60,11 +60,25 @@ async function bootSession() {
     }
     document.getElementById("whoami").textContent = `${state.user.fullName} · ${state.user.role}`;
     showApp(true);
-    await renderDashboard();
-  } catch {
+    try {
+      await renderDashboard();
+    } catch (dashErr) {
+      console.error(dashErr);
+      const el = document.getElementById("view-dashboard");
+      if (el) {
+        el.innerHTML = `<div class="bar"><h2>Dashboard</h2></div>
+          <p class="error">Signed in, but dashboard failed to load: ${dashErr.message || dashErr}</p>`;
+      }
+    }
+  } catch (err) {
     state.token = "";
     localStorage.removeItem("cos.admin.token");
     showApp(false);
+    const errEl = document.getElementById("login-error");
+    if (errEl && err.message) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    }
   }
 }
 
@@ -166,11 +180,11 @@ async function renderUsers() {
   el.innerHTML = `
     <div class="bar"><h2>Users</h2></div>
     <form id="create-user" class="card form-inline">
-      <label>Name <input name="fullName" required /></label>
-      <label>Email <input name="email" type="email" /></label>
-      <label>Phone <input name="phone" /></label>
-      <label>Password <input name="password" type="password" minlength="6" /></label>
-      <label>Role
+      <label><span>Name</span><input name="fullName" required /></label>
+      <label><span>Email</span><input name="email" type="email" /></label>
+      <label><span>Phone</span><input name="phone" /></label>
+      <label><span>Password</span><input name="password" type="password" minlength="6" /></label>
+      <label><span>Role</span>
         <select name="role">
           ${canSuper ? '<option value="SUPER_ADMIN">SUPER_ADMIN</option>' : ""}
           <option value="ADMIN">ADMIN</option>
@@ -180,7 +194,7 @@ async function renderUsers() {
           <option value="PHARMACIST">PHARMACIST</option>
         </select>
       </label>
-      <button type="submit">Create user</button>
+      <div class="field-action"><span>Action</span><button type="submit">Create user</button></div>
     </form>
     <table>
       <thead><tr><th>Name</th><th>Role</th><th>Email / Phone</th><th>Active</th><th></th></tr></thead>
@@ -230,30 +244,52 @@ async function renderUsers() {
 
 async function renderChambers() {
   const el = document.getElementById("view-chambers");
-  const chambers = await api("/chambers");
+  const [chambers, notify] = await Promise.all([
+    api("/chambers"),
+    api("/notify/status").catch(() => null),
+  ]);
   el.innerHTML = `
     <div class="bar"><h2>Chambers</h2></div>
+    ${
+      notify
+        ? `<p class="muted">Notify gateway: SMS <code>${notify.smsProvider}</code> · WA <code>${notify.whatsappProvider}</code> · mode <strong>${notify.mode}</strong> (set credentials in .env to go live).</p>`
+        : ""
+    }
     <form id="create-chamber" class="card form-inline">
-      <label>Name <input name="name" required /></label>
-      <label>Address <input name="address" /></label>
-      <label>Fee (BDT) <input name="feeBdt" type="number" /></label>
-      <button type="submit">Add chamber</button>
+      <label><span>Name</span><input name="name" required /></label>
+      <label><span>Address</span><input name="address" /></label>
+      <label><span>Fee (BDT)</span><input name="feeBdt" type="number" /></label>
+      <label><span>Pad accent</span><input name="padAccent" type="color" value="#0b5f4b" /></label>
+      <label><span>Paper</span>
+        <select name="paperDefault">
+          <option value="a5">A5</option>
+          <option value="a4">A4</option>
+        </select>
+      </label>
+      <label><span>Logo URL</span><input name="logoUrl" placeholder="https://… or data:" /></label>
+      <div class="field-action"><span>Action</span><button type="submit">Add chamber</button></div>
     </form>
     <table>
-      <thead><tr><th>Name</th><th>Address</th><th>Fee</th><th>Active</th></tr></thead>
+      <thead><tr><th>Name</th><th>Address</th><th>Fee</th><th>Pad</th><th>Active</th><th></th></tr></thead>
       <tbody>
         ${chambers
           .map(
-            (c) => `<tr>
+            (c) => `<tr data-id="${c.id}">
             <td>${c.name}</td>
             <td>${c.address || "—"}</td>
             <td>${c.feeBdt ?? "—"}</td>
+            <td>
+              <span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${c.padAccent || "#0b5f4b"};vertical-align:middle"></span>
+              ${c.paperDefault || "a5"}${c.logoUrl ? " · logo" : ""}
+            </td>
             <td>${c.isActive ? "yes" : "no"}</td>
+            <td><button type="button" class="edit-chamber secondary" data-id="${c.id}">Edit branding</button></td>
           </tr>`
           )
           .join("")}
       </tbody>
-    </table>`;
+    </table>
+    <div id="chamber-edit" class="card" hidden style="margin-top:12px"></div>`;
 
   document.getElementById("create-chamber").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -264,9 +300,51 @@ async function renderChambers() {
         name: fd.get("name"),
         address: fd.get("address") || undefined,
         feeBdt: fd.get("feeBdt") ? Number(fd.get("feeBdt")) : undefined,
+        padAccent: fd.get("padAccent") || undefined,
+        paperDefault: fd.get("paperDefault") || "a5",
+        logoUrl: fd.get("logoUrl") || undefined,
       }),
     });
     await renderChambers();
+  });
+
+  el.querySelectorAll(".edit-chamber").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const c = chambers.find((x) => x.id === btn.dataset.id);
+      if (!c) return;
+      const box = document.getElementById("chamber-edit");
+      box.hidden = false;
+      box.innerHTML = `
+        <h3>Pad branding — ${c.name}</h3>
+        <form id="patch-chamber" class="form-inline">
+          <label><span>Accent</span><input name="padAccent" type="color" value="${c.padAccent || "#0b5f4b"}" /></label>
+          <label><span>Paper</span>
+            <select name="paperDefault">
+              <option value="a5" ${(c.paperDefault || "a5") === "a5" ? "selected" : ""}>A5</option>
+              <option value="a4" ${c.paperDefault === "a4" ? "selected" : ""}>A4</option>
+            </select>
+          </label>
+          <label><span>Logo URL</span><input name="logoUrl" value="${(c.logoUrl || "").replace(/"/g, "&quot;")}" style="min-width:240px" /></label>
+          <label><span>Phone</span><input name="phone" value="${(c.phone || "").replace(/"/g, "&quot;")}" /></label>
+          <label><span>Hours</span><input name="hours" value="${(c.hours || "").replace(/"/g, "&quot;")}" /></label>
+          <div class="field-action"><span>Action</span><button type="submit">Save branding</button></div>
+        </form>`;
+      document.getElementById("patch-chamber").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        await api(`/chambers/${c.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            padAccent: fd.get("padAccent") || undefined,
+            paperDefault: fd.get("paperDefault") || "a5",
+            logoUrl: String(fd.get("logoUrl") || ""),
+            phone: fd.get("phone") || undefined,
+            hours: fd.get("hours") || undefined,
+          }),
+        });
+        await renderChambers();
+      });
+    });
   });
 }
 
@@ -278,8 +356,8 @@ async function renderMedicines(q = "") {
     <div class="bar">
       <h2>Drug KB ${isSuper ? "· Super Admin ranking" : ""}</h2>
       <form id="med-search" class="form-inline">
-        <label>Search <input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Brand / generic" /></label>
-        <button type="submit">Search</button>
+        <label><span>Search</span><input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Brand / generic" /></label>
+        <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
       </form>
     </div>
     <p class="muted">Order used by doctor search: <code>boost_score DESC</code>, then <code>search_rank ASC</code>, then brand.
