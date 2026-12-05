@@ -11,6 +11,19 @@
     return "../../../templates";
   }
 
+  function patientAppBase() {
+    return String(
+      global.CLINICAL_OS_PATIENT_URL ||
+        document.querySelector('meta[name="clinical-os-patient"]')?.content ||
+        "http://localhost:5175"
+    ).replace(/\/$/, "");
+  }
+
+  function patientShareUrl(shareToken) {
+    if (!shareToken) return "";
+    return `${patientAppBase()}/?token=${encodeURIComponent(shareToken)}`;
+  }
+
   async function loadAsset(relPath) {
     if (global.clinicalOSDesktop?.readPrintAsset) {
       return clinicalOSDesktop.readPrintAsset(relPath);
@@ -25,6 +38,12 @@
   async function loadJson(relPath) {
     const text = await loadAsset(relPath);
     return JSON.parse(text);
+  }
+
+  function normalizeLocale(locale) {
+    const v = String(locale || "en").toLowerCase();
+    if (v === "bn" || v === "both") return v;
+    return "en";
   }
 
   function buildPayload(ctx) {
@@ -47,17 +66,20 @@
     const authoredOn = rxMeta?.authoredOn || new Date().toISOString();
     const verifyCode = rxMeta?.verifyCode || "";
     const shareToken = rxMeta?.shareToken || "";
-    const verifyUrl = shareToken
-      ? `http://localhost:3001/prescriptions/share/${shareToken}`
-      : verifyCode
-        ? `http://localhost:3001/prescriptions/verify/${verifyCode}`
+    const shareUrl = patientShareUrl(shareToken);
+    const verifyApi =
+      verifyCode && global.CLINICAL_OS_API_URL
+        ? `${String(global.CLINICAL_OS_API_URL).replace(/\/$/, "")}/prescriptions/verify/${verifyCode}`
         : "";
+    const qrPayload = shareUrl || verifyApi || verifyCode;
+    const paperSize = paper || chamber?.paperDefault || "a5";
+    const accent = chamber?.padAccent || "#0b5f4b";
 
     return {
       meta: {
         templateId: "general",
-        paper: paper || "a5",
-        locale: locale === "bn" ? "bn" : "en",
+        paper: paperSize === "a4" ? "a4" : "a5",
+        locale: normalizeLocale(locale),
       },
       rx: {
         id: rxMeta?.id || `RX-${Date.now()}`,
@@ -69,8 +91,11 @@
         chiefComplaint: complaint || "",
         advice: advice || "",
         adviceBn: adviceBn || "",
-        qrPayload: verifyUrl || verifyCode,
-        verifyUrl,
+        qrPayload,
+        verifyUrl: shareUrl || verifyApi,
+        shareUrl,
+        shareToken,
+        verifyCode,
       },
       prescriber: {
         name: doctor?.name || "Doctor",
@@ -84,8 +109,9 @@
         address: chamber?.address || "",
         phone: chamber?.phone || "",
         hours: chamber?.hours || "",
-        logoUrl: "",
-        padAccent: "#0b5f4b",
+        logoUrl: chamber?.logoUrl || "",
+        padAccent: accent,
+        paperDefault: paperSize === "a4" ? "a4" : "a5",
       },
       patient: {
         id: patient?.id || "",
@@ -181,7 +207,7 @@
             width: 100% !important;
             z-index: 9999 !important;
           }
-          .app-header, .subhead, .toast, #toast-root { display: none !important; }
+          .app-header, .subhead, .toast, #toast-root, .wb-overlay { display: none !important; }
         }
       `;
       document.head.appendChild(style);
@@ -200,12 +226,18 @@
     }
 
     const tpl = payload.meta?.templateId || "general";
-    const locale = payload.meta?.locale || "en";
+    const locale = normalizeLocale(payload.meta?.locale || "en");
     const paper = payload.meta?.paper || "a5";
     const html = await ensureTemplate(tpl);
-    const labels = await ensureLocale(locale);
+    const labelsEn = await ensureLocale("en");
+    const labelsBn = locale === "both" || locale === "bn" ? await ensureLocale("bn") : null;
+    const labels = locale === "bn" ? labelsBn : labelsEn;
     const host = ensureHost();
-    PadRender.mount(host, html, payload, labels, { paper, locale });
+    PadRender.mount(host, html, payload, labels, {
+      paper,
+      locale,
+      labelsBn: locale === "both" ? labelsBn : undefined,
+    });
     const sheet = host.querySelector(".sheet");
     if (sheet) {
       sheet.classList.remove("a4", "a5");
@@ -232,5 +264,8 @@
     renderToHost,
     print,
     loadAsset,
+    patientAppBase,
+    patientShareUrl,
+    normalizeLocale,
   };
 })(window);

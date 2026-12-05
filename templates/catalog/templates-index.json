@@ -7,7 +7,7 @@
     "Bangladesh chamber practice: A5 primary, A4 optional, BMDC reg., Bangla+English"
   ],
   "paperSizes": ["a5", "a4"],
-  "locales": ["en", "bn"],
+  "locales": ["en", "bn", "both"],
   "printTemplates": [
     {
       "id": "print.general",

@@ -5,6 +5,8 @@
  * Usage:
  *   const html = PadRender.render(templateHtml, data, labels, options)
  *   PadRender.mount(element, templateHtml, data, labels, options)
+ *
+ * Locale: "en" | "bn" | "both" (bilingual — no hide-en/hide-bn; dual advice/instructions)
  */
 (function (global) {
   const get = (obj, path) => {
@@ -19,18 +21,34 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
+  const normalizeLocale = (locale) => {
+    const v = String(locale || "en").toLowerCase();
+    if (v === "bn" || v === "both") return v;
+    return "en";
+  };
+
   const formatDate = (iso, locale) => {
     if (!iso) return "";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return escapeHtml(iso);
     try {
-      return new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-GB", {
+      const primary = locale === "bn" ? "bn-BD" : "en-GB";
+      const primaryStr = new Intl.DateTimeFormat(primary, {
         year: "numeric",
         month: "short",
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
       }).format(d);
+      if (locale !== "both") return primaryStr;
+      const bnStr = new Intl.DateTimeFormat("bn-BD", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(d);
+      return primaryStr === bnStr ? primaryStr : `${primaryStr} / ${bnStr}`;
     } catch {
       return d.toLocaleString();
     }
@@ -38,26 +56,51 @@
 
   const sexLabel = (sex, labels) => labels[sex] || sex || "";
 
+  function mergeBilingualLabels(enLabels, bnLabels) {
+    const en = enLabels || {};
+    const bn = bnLabels || {};
+    const keys = new Set([...Object.keys(en), ...Object.keys(bn)]);
+    const out = {};
+    keys.forEach((k) => {
+      const a = en[k];
+      const b = bn[k];
+      if (a && b && a !== b) out[k] = `${a} / ${b}`;
+      else out[k] = a || b || k;
+    });
+    return out;
+  }
+
   function medRows(meds, labels, locale) {
     return (meds || [])
       .map((m) => {
-        const instr =
-          locale === "bn"
-            ? m.instructionBn || m.instruction || ""
-            : m.instruction || m.instructionBn || "";
-        const bnExtra =
-          locale === "en" && m.instructionBn
-            ? `<span class="med-bn i18n-bn-only">${escapeHtml(m.instructionBn)}</span>`
-            : "";
+        let instrBlock = "";
+        if (locale === "both") {
+          const en = m.instruction || "";
+          const bn = m.instructionBn || "";
+          if (en) instrBlock += `<div class="med-sig i18n-en-only">${escapeHtml(en)}</div>`;
+          if (bn && bn !== en) {
+            instrBlock += `<div class="med-bn i18n-bn-only">${escapeHtml(bn)}</div>`;
+          } else if (!en && bn) {
+            instrBlock += `<div class="med-bn i18n-bn-only">${escapeHtml(bn)}</div>`;
+          }
+        } else {
+          const instr =
+            locale === "bn"
+              ? m.instructionBn || m.instruction || ""
+              : m.instruction || m.instructionBn || "";
+          if (instr) instrBlock += `<div class="med-sig">${escapeHtml(instr)}</div>`;
+          if (locale === "en" && m.instructionBn && m.instructionBn !== m.instruction) {
+            instrBlock += `<span class="med-bn i18n-bn-only">${escapeHtml(m.instructionBn)}</span>`;
+          }
+        }
         return `<tr>
           <td>${escapeHtml(m.lineNo)}</td>
           <td>
             <div class="med-name">${escapeHtml(m.genericName)} ${escapeHtml(m.strength)}</div>
             <div class="med-brand">${escapeHtml(m.form)}${m.brandName ? " · " + escapeHtml(m.brandName) : ""}</div>
             <div class="med-sig">${escapeHtml(m.dose)} · ${escapeHtml(m.frequency)} · ${escapeHtml(m.duration)}${m.route ? " · " + escapeHtml(m.route) : ""}</div>
-            ${instr ? `<div class="med-sig">${escapeHtml(instr)}</div>` : ""}
+            ${instrBlock}
             ${m.prnMax ? `<div class="med-sig muted">${escapeHtml(m.prnMax)}</div>` : ""}
-            ${bnExtra}
           </td>
           <td>${escapeHtml(m.quantity || "")}</td>
         </tr>`;
@@ -70,27 +113,41 @@
     if (accent) root.style.setProperty("--pad-accent", accent);
   }
 
-  function fill(root, data, labels, options) {
-    const locale = options.locale || get(data, "meta.locale") || "en";
-    const paper = options.paper || get(data, "meta.paper") || "a5";
+  function qrMarkup(payload) {
+    if (!payload) return "";
+    const safe = encodeURIComponent(payload);
+    // External QR image when online; URL text always available as title/fallback.
+    return `<img src="https://api.qrserver.com/v1/create-qr-code/?size=136x136&amp;margin=8&amp;data=${safe}" width="68" height="68" alt="QR" title="${escapeHtml(payload)}" />`;
+  }
 
-    root.classList.remove("a4", "a5", "hide-bn", "hide-en");
+  function fill(root, data, labels, options) {
+    const locale = normalizeLocale(options.locale || get(data, "meta.locale") || "en");
+    const paper = options.paper || get(data, "meta.paper") || "a5";
+    const resolvedLabels =
+      locale === "both" && options.labelsBn
+        ? mergeBilingualLabels(labels, options.labelsBn)
+        : labels;
+
+    root.classList.remove("a4", "a5", "hide-bn", "hide-en", "locale-both", "locale-en", "locale-bn");
     root.classList.add(paper);
-    root.classList.add(locale === "bn" ? "hide-en" : "hide-bn");
+    root.classList.add(`locale-${locale}`);
+    if (locale === "bn") root.classList.add("hide-en");
+    else if (locale === "en") root.classList.add("hide-bn");
+    // "both" → neither hide class
     applyAccent(root, data);
 
     root.querySelectorAll("[data-text]").forEach((el) => {
       const path = el.getAttribute("data-text");
       let val = get(data, path);
       if (path === "rx.authoredOn") val = formatDate(val, locale);
-      if (path === "patient.sex") val = sexLabel(val, labels);
-      if (path === "patient.allergies" && !val) val = labels.no_allergy;
+      if (path === "patient.sex") val = sexLabel(val, resolvedLabels);
+      if (path === "patient.allergies" && !val) val = resolvedLabels.no_allergy;
       el.textContent = val == null ? "" : String(val);
     });
 
     root.querySelectorAll("[data-label]").forEach((el) => {
       const key = el.getAttribute("data-label");
-      el.textContent = labels[key] || key;
+      el.textContent = resolvedLabels[key] || key;
     });
 
     root.querySelectorAll("[data-attr]").forEach((el) => {
@@ -100,26 +157,45 @@
       if (val != null) el.setAttribute(attr, String(val));
     });
 
+    root.querySelectorAll("[data-logo]").forEach((el) => {
+      const path = el.getAttribute("data-logo");
+      const url = get(data, path);
+      if (url) {
+        el.setAttribute("src", String(url));
+        el.hidden = false;
+      } else {
+        el.removeAttribute("src");
+        el.hidden = true;
+      }
+    });
+
     const medBody = root.querySelector("[data-meds]");
-    if (medBody) medBody.innerHTML = medRows(data.medications, labels, locale);
+    if (medBody) medBody.innerHTML = medRows(data.medications, resolvedLabels, locale);
 
     const adviceEl = root.querySelector("[data-advice]");
     if (adviceEl) {
-      const advice =
-        locale === "bn"
-          ? get(data, "rx.adviceBn") || get(data, "rx.advice") || ""
-          : get(data, "rx.advice") || get(data, "rx.adviceBn") || "";
-      adviceEl.textContent = advice;
+      const adviceEn = get(data, "rx.advice") || "";
+      const adviceBn = get(data, "rx.adviceBn") || "";
+      if (locale === "both") {
+        const parts = [];
+        if (adviceEn) parts.push(`<div class="adv-en i18n-en-only">${escapeHtml(adviceEn)}</div>`);
+        if (adviceBn) parts.push(`<div class="adv-bn i18n-bn-only">${escapeHtml(adviceBn)}</div>`);
+        if (!parts.length && adviceEn) parts.push(`<div>${escapeHtml(adviceEn)}</div>`);
+        adviceEl.innerHTML = parts.length
+          ? `<div class="advice-dual">${parts.join("")}</div>`
+          : "";
+      } else {
+        const advice =
+          locale === "bn" ? adviceBn || adviceEn : adviceEn || adviceBn;
+        adviceEl.textContent = advice;
+      }
     }
 
     const qr = root.querySelector("[data-qr]");
     if (qr) {
       const payload = get(data, "rx.qrPayload") || get(data, "rx.verifyUrl") || "";
       qr.setAttribute("title", payload);
-      // Placeholder square; replace with any QR lib in your app (qrcode, etc.)
-      qr.innerHTML = payload
-        ? `<div style="width:68px;height:68px;display:flex;align-items:center;justify-content:center;background:#f5f5f5;font-size:9px;word-break:break-all;padding:4px;">QR</div>`
-        : "";
+      qr.innerHTML = qrMarkup(payload);
     }
   }
 
@@ -130,5 +206,13 @@
     return root;
   }
 
-  global.PadRender = { mount, fill, get, escapeHtml, medRows };
+  global.PadRender = {
+    mount,
+    fill,
+    get,
+    escapeHtml,
+    medRows,
+    mergeBilingualLabels,
+    normalizeLocale,
+  };
 })(typeof window !== "undefined" ? window : globalThis);

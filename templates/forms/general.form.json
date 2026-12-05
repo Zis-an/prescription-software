@@ -3,7 +3,7 @@
   "title": "General prescription form",
   "description": "In-app UI form template. Unbound JSON — map to any UI toolkit. Controls which fields appear in the Rx workbench.",
   "localeDefault": "en",
-  "localesSupported": ["en", "bn"],
+  "localesSupported": ["en", "bn", "both"],
   "printTemplates": ["print.a4.general", "print.a5.general"],
   "layout": {
     "mode": "single-screen",
@@ -69,7 +69,7 @@
           { "path": "rx.advice", "span": 6, "widget": "textarea", "rows": 3 },
           { "path": "rx.adviceBn", "span": 6, "widget": "textarea", "rows": 3 },
           { "path": "rx.followUpDate", "span": 4, "widget": "date" },
-          { "path": "meta.locale", "span": 4, "widget": "select", "options": ["en", "bn"], "labelOverride": "Pad language" },
+          { "path": "meta.locale", "span": 4, "widget": "select", "options": ["en", "bn", "both"], "labelOverride": "Pad language" },
           { "path": "meta.paper", "span": 4, "widget": "select", "options": ["a5", "a4"], "labelOverride": "Paper size" }
         ]
       }
