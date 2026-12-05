@@ -40,7 +40,16 @@ class QueueController {
       orderBy: { serial: "asc" },
       include: {
         patient: {
-          select: { id: true, name: true, phone: true, ageYears: true, sex: true },
+          select: {
+            id: true,
+            name: true,
+            nameBn: true,
+            phone: true,
+            ageYears: true,
+            sex: true,
+            allergies: true,
+            conditions: true,
+          },
         },
       },
     });
@@ -73,7 +82,18 @@ class QueueController {
         status: "waiting",
       },
       include: {
-        patient: { select: { id: true, name: true, phone: true } },
+        patient: {
+          select: {
+            id: true,
+            name: true,
+            nameBn: true,
+            phone: true,
+            ageYears: true,
+            sex: true,
+            allergies: true,
+            conditions: true,
+          },
+        },
       },
     });
   }

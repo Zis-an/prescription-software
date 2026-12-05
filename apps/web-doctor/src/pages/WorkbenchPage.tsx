@@ -186,7 +186,9 @@ export function WorkbenchPage() {
     setDrugQ("");
     setHits([]);
     try {
-      const p = target.patient || (await api.getPatient(target.patientId));
+      // Always fetch full patient chart — queue payload can be thin / stale for allergies.
+      let p = await api.getPatient(target.patientId).catch(() => null);
+      if (!p && target.patient) p = target.patient;
       setPatient(p);
       if (p) {
         upsertLocalPatient(p);
