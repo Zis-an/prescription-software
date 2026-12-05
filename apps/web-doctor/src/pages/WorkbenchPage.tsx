@@ -1,29 +1,62 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../api/client";
 import type { MedicineHit, Patient, QueueRow, RxLineDraft } from "../api/types";
+import { ConflictPanel } from "../components/ConflictPanel";
 import { useAuth } from "../lib/auth";
-import { useToast } from "../lib/toast";
+import { cdssAlerts } from "../lib/cdss";
+import { localRxForPatient, upsertLocalPatient, upsertLocalRx } from "../lib/ehr";
 import { openExternal } from "../lib/desktop";
-import { enqueue, flush, isNetworkError } from "../sync/engine";
+import * as metrics from "../lib/metrics";
+import { printPad } from "../lib/padPrint";
+import {
+  applyLastUsed,
+  loadPrefs,
+  rememberLastUsed,
+  rememberPhrases,
+  rememberRecent,
+  toggleFavorite,
+} from "../lib/prefs";
+import {
+  ADVICE_PAIRS,
+  DAY_CHIPS,
+  FREQS,
+  FOLLOWUP_CHIPS,
+  INSTR_CHIPS,
+  RX_TEMPLATES,
+  addDaysIso,
+  templateById,
+} from "../lib/rxTemplates";
+import { useToast } from "../lib/toast";
+import { enqueue, flush, getStatus, isNetworkError, listConflicts } from "../sync/engine";
 
 function newLine(hit?: MedicineHit): RxLineDraft {
-  return {
+  let line: RxLineDraft = {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     medicineId: hit?.medicineId,
     brand: hit?.brand || "",
     generic: hit?.generic || "",
     strength: hit?.strength || "",
-    dose: hit?.strength ? "1" : "1",
+    dose: "1",
     frequency: "OD",
     durationDays: 5,
     instruction: "After food",
   };
+  if (hit?.medicineId) line = applyLastUsed(hit.medicineId, line);
+  return line;
+}
+
+function isTypingTarget(el: EventTarget | null) {
+  if (!(el instanceof HTMLElement)) return false;
+  const tag = el.tagName || "";
+  if (/INPUT|TEXTAREA|SELECT/.test(tag)) return true;
+  return !!el.isContentEditable;
 }
 
 export function WorkbenchPage() {
   const { session } = useAuth();
   const { toast } = useToast();
   const chamberId = session?.activeChamberId || "";
+  const chamber = session?.chambers.find((c) => c.id === chamberId) || session?.chambers[0];
 
   const [queue, setQueue] = useState<QueueRow[]>([]);
   const [selected, setSelected] = useState<QueueRow | null>(null);
@@ -31,12 +64,25 @@ export function WorkbenchPage() {
   const [complaint, setComplaint] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [advice, setAdvice] = useState("");
+  const [adviceBn, setAdviceBn] = useState("");
   const [followUp, setFollowUp] = useState("");
   const [lines, setLines] = useState<RxLineDraft[]>([]);
   const [drugQ, setDrugQ] = useState("");
   const [hits, setHits] = useState<MedicineHit[]>([]);
   const [signing, setSigning] = useState(false);
-  const [lastShare, setLastShare] = useState<{ url: string; code?: string } | null>(null);
+  const [lastShare, setLastShare] = useState<{ url: string; code?: string; id?: string } | null>(
+    null
+  );
+  const [locale, setLocale] = useState<"en" | "both">("both");
+  const [paper, setPaper] = useState<"a5" | "a4">("a5");
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [forceCdss, setForceCdss] = useState(false);
+  const [prefsTick, setPrefsTick] = useState(0);
+  const [history, setHistory] = useState<ReturnType<typeof localRxForPatient>>([]);
+
+  const alerts = useMemo(() => cdssAlerts(patient, lines), [patient, lines]);
+  const prefs = useMemo(() => loadPrefs(), [prefsTick]);
 
   const refreshQueue = useCallback(async () => {
     if (!chamberId) {
@@ -44,8 +90,7 @@ export function WorkbenchPage() {
       return;
     }
     try {
-      const rows = await api.listQueue(chamberId);
-      setQueue(rows);
+      setQueue(await api.listQueue(chamberId));
     } catch (ex) {
       toast(ex instanceof Error ? ex.message : "Queue load failed", "err");
     }
@@ -54,6 +99,12 @@ export function WorkbenchPage() {
   useEffect(() => {
     void refreshQueue();
   }, [refreshQueue]);
+
+  useEffect(() => {
+    if (chamber?.paperDefault === "a4" || chamber?.paperDefault === "a5") {
+      setPaper(chamber.paperDefault);
+    }
+  }, [chamber?.paperDefault]);
 
   useEffect(() => {
     if (!drugQ.trim()) {
@@ -69,21 +120,42 @@ export function WorkbenchPage() {
     return () => window.clearTimeout(t);
   }, [drugQ]);
 
-  async function selectRow(row: QueueRow) {
-    setSelected(row);
+  async function selectRow(row: QueueRow, idxDelta = 0) {
+    const list = queue.length ? queue : [row];
+    let target = row;
+    if (idxDelta !== 0) {
+      const i = list.findIndex((q) => q.id === (selected?.id || row.id));
+      const next = list[i + idxDelta];
+      if (!next) return;
+      target = next;
+    }
+    setSelected(target);
     setLastShare(null);
+    setForceCdss(false);
     setComplaint("");
     setDiagnosis("");
     setAdvice("");
+    setAdviceBn("");
     setFollowUp("");
     setLines([]);
     setDrugQ("");
     setHits([]);
     try {
-      const p = row.patient || (await api.getPatient(row.patientId));
+      const p = target.patient || (await api.getPatient(target.patientId));
       setPatient(p);
-      if (row.status === "WAITING") {
-        await api.updateQueueStatus(row.id, "IN_CONSULT");
+      if (p) {
+        upsertLocalPatient(p);
+        metrics.startVisit(p.id);
+        setHistory(localRxForPatient(p.id));
+        try {
+          const remote = await api.prescriptionsForPatient(p.id);
+          setHistory(remote);
+        } catch {
+          /* keep local */
+        }
+      }
+      if (String(target.status).toLowerCase() === "waiting") {
+        await api.updateQueueStatus(target.id, "current");
         await refreshQueue();
       }
     } catch (ex) {
@@ -92,12 +164,74 @@ export function WorkbenchPage() {
   }
 
   function addHit(hit: MedicineHit) {
+    rememberRecent(hit.medicineId);
     setLines((prev) => [...prev, newLine(hit)]);
     setDrugQ("");
     setHits([]);
+    setPrefsTick((n) => n + 1);
+    metrics.track("drug_add", { medicineId: hit.medicineId });
   }
 
-  async function onSign() {
+  async function applyTemplate(id: string) {
+    const tpl = templateById(id);
+    if (!tpl) return;
+    setComplaint(tpl.chiefComplaint);
+    setDiagnosis(tpl.diagnosis);
+    setAdvice(tpl.advice);
+    setAdviceBn(tpl.adviceBn);
+    setFollowUp(tpl.followUpDays ? addDaysIso(tpl.followUpDays) : "");
+    const added: RxLineDraft[] = [];
+    for (const m of tpl.meds) {
+      try {
+        const found = await api.searchMedicines(m.query, 3);
+        const hit = found[0];
+        if (hit) {
+          added.push({
+            ...newLine(hit),
+            dose: m.dose,
+            frequency: m.frequency,
+            durationDays: m.durationDays,
+            instruction: m.instruction,
+          });
+        }
+      } catch {
+        /* skip */
+      }
+    }
+    if (added.length) setLines(added);
+    metrics.track("template_apply", { templateId: id, added: added.length });
+    toast(`Template: ${tpl.label}`, "ok");
+  }
+
+  async function printSigned(rxMeta: {
+    id: string;
+    authoredOn?: string;
+    shareToken?: string;
+    verifyCode?: string;
+  }) {
+    if (!patient) return;
+    try {
+      await printPad({
+        patient: patient as unknown as Record<string, unknown>,
+        meds: lines as unknown as Array<Record<string, unknown>>,
+        diagnosis,
+        advice,
+        adviceBn,
+        complaint,
+        followUp,
+        chamber: chamber as unknown as Record<string, unknown>,
+        doctor: session?.doctor as unknown as Record<string, unknown>,
+        queueRow: selected as unknown as Record<string, unknown>,
+        rxMeta,
+        paper,
+        locale,
+      });
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : "Print failed", "err");
+    }
+  }
+
+  async function onSign(opts?: { forceCdss?: boolean }) {
     if (!patient || !chamberId) {
       toast("Select a queue patient first", "err");
       return;
@@ -106,7 +240,17 @@ export function WorkbenchPage() {
       toast("Add at least one medicine", "err");
       return;
     }
+    if (alerts.length && !(opts?.forceCdss || forceCdss)) {
+      toast("CDSS alerts present — confirm override or fix lines", "err");
+      return;
+    }
     setSigning(true);
+    rememberPhrases(complaint, diagnosis);
+    lines.forEach((l) => {
+      if (l.medicineId) rememberLastUsed(l.medicineId, l);
+    });
+    setPrefsTick((n) => n + 1);
+
     const linePayload = lines.map((l) => ({
       medicineId: l.medicineId,
       brand: l.brand,
@@ -117,6 +261,7 @@ export function WorkbenchPage() {
       duration: `${l.durationDays} days`,
       instructions: l.instruction,
     }));
+
     try {
       const rx = await api.signPrescription({
         patientId: patient.id,
@@ -124,6 +269,7 @@ export function WorkbenchPage() {
         chiefComplaint: complaint,
         diagnosis,
         advice,
+        adviceBn,
         followUpDate: followUp || undefined,
         lines: linePayload,
       });
@@ -143,9 +289,17 @@ export function WorkbenchPage() {
           }
         }
       }
+      upsertLocalRx(rx);
       const url = rx.shareToken ? api.patientShareUrl(rx.shareToken) : "";
-      setLastShare({ url, code: rx.verifyCode });
+      setLastShare({ url, code: rx.verifyCode, id: rx.id });
       toast(`Signed · verify ${rx.verifyCode || "—"}`, "ok");
+      metrics.endVisit({ rxId: rx.id, mode: "api" });
+      await printSigned({
+        id: rx.id,
+        authoredOn: rx.authoredOn,
+        shareToken: rx.shareToken,
+        verifyCode: rx.verifyCode,
+      });
       await refreshQueue();
       void flush();
     } catch (ex) {
@@ -177,6 +331,7 @@ export function WorkbenchPage() {
         chiefComplaint: complaint,
         diagnosis,
         advice,
+        adviceBn,
         followUpDate: followUp || undefined,
         signedAt: now,
         shareToken,
@@ -195,43 +350,105 @@ export function WorkbenchPage() {
           updatedAt: now,
         });
       }
-      setLastShare({
-        url: api.patientShareUrl(shareToken),
-        code: verifyCode,
+      upsertLocalRx({
+        id: rxId,
+        patientId: patient.id,
+        chamberId,
+        status: "signed",
+        chiefComplaint: complaint,
+        diagnosis,
+        advice,
+        adviceBn,
+        followUpDate: followUp,
+        authoredOn: now,
+        shareToken,
+        verifyCode,
+        medications: lines.map((l) => ({
+          drugId: l.medicineId || l.key,
+          medicineId: l.medicineId,
+          brand: l.brand,
+          generic: l.generic,
+          strength: l.strength,
+          dose: l.dose,
+          frequency: l.frequency,
+          durationDays: l.durationDays,
+          instruction: l.instruction,
+        })),
       });
+      setLastShare({ url: api.patientShareUrl(shareToken), code: verifyCode, id: rxId });
       toast("Server unreachable — signed into sync outbox", "err");
+      metrics.endVisit({ rxId, mode: "offline" });
+      await printSigned({ id: rxId, authoredOn: now, shareToken, verifyCode });
       void flush();
     } finally {
       setSigning(false);
     }
   }
 
-  async function onShare() {
-    if (!lastShare?.url || !selected) return;
-    try {
-      const signed = await api.prescriptionsForPatient(patient!.id);
-      const latest = signed[0];
-      if (latest?.id) {
-        await api.sharePrescription(latest.id, {
-          channel: "sms",
-          phone: patient?.phone,
-        });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) {
+        metrics.noteKeystroke();
+        return;
       }
-      toast("Share requested (dry-run until SMS credentials)", "ok");
-      await openExternal(lastShare.url);
-    } catch (ex) {
-      toast(ex instanceof Error ? ex.message : "Share failed", "err");
-    }
-  }
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setHelpOpen(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.getElementById("drug-search")?.focus();
+      }
+      if (e.key === "n" || e.key === "j") {
+        e.preventDefault();
+        if (selected) void selectRow(selected, 1);
+        else if (queue[0]) void selectRow(queue[0]);
+      }
+      if (e.key === "p" || e.key === "k") {
+        e.preventDefault();
+        if (selected) void selectRow(selected, -1);
+      }
+      if (/^[1-6]$/.test(e.key)) {
+        const tpl = RX_TEMPLATES[Number(e.key) - 1];
+        if (tpl) {
+          e.preventDefault();
+          void applyTemplate(tpl.id);
+        }
+      }
+      if (e.key === "y" || e.key === "Y") {
+        if (alerts.length) {
+          e.preventDefault();
+          setForceCdss(true);
+          void onSign({ forceCdss: true });
+        }
+      }
+      if (e.key === "Escape") {
+        setHelpOpen(false);
+        setConflictsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, queue, alerts.length]);
+
+  const conflictCount = listConflicts().filter(
+    (c) => c.resolution === "server_wins" || c.resolution === "dead_letter"
+  ).length;
 
   return (
     <div className="workbench">
       <aside className="panel">
-        <h2>Today&apos;s queue</h2>
+        <div className="actions-row" style={{ justifyContent: "space-between" }}>
+          <h2 style={{ margin: 0 }}>Today&apos;s queue</h2>
+          <button className="btn btn-secondary" type="button" onClick={() => void refreshQueue()}>
+            Refresh
+          </button>
+        </div>
         {!chamberId ? (
           <p className="muted">No chamber on session.</p>
         ) : queue.length === 0 ? (
-          <p className="muted">No patients waiting. Register via Assistant panel.</p>
+          <p className="muted">No patients waiting.</p>
         ) : (
           <ul className="queue-list">
             {queue.map((row) => (
@@ -251,18 +468,38 @@ export function WorkbenchPage() {
             ))}
           </ul>
         )}
-        <div className="actions-row">
-          <button className="btn btn-secondary" type="button" onClick={() => void refreshQueue()}>
-            Refresh
+        <div className="actions-row" style={{ marginTop: 12 }}>
+          <button className="btn btn-ghost" type="button" onClick={() => setHelpOpen(true)}>
+            Shortcuts (?)
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={() => setConflictsOpen(true)}>
+            Conflicts ({conflictCount || getStatus().lastConflicts})
           </button>
         </div>
       </aside>
 
       <section className="panel">
-        <h2>Prescription</h2>
-        <div className="banner">
-          React workbench — JWT sign path. Full pad print / Phase A–D speed UI remains on the HTML
-          prototype until those screens are ported.
+        <div className="actions-row" style={{ justifyContent: "space-between" }}>
+          <h2 style={{ margin: 0 }}>Prescription</h2>
+          <div className="actions-row">
+            <label className="field" style={{ margin: 0 }}>
+              <span className="small">Pad</span>
+              <select value={paper} onChange={(e) => setPaper(e.target.value as "a5" | "a4")}>
+                <option value="a5">A5</option>
+                <option value="a4">A4</option>
+              </select>
+            </label>
+            <label className="field" style={{ margin: 0 }}>
+              <span className="small">Locale</span>
+              <select
+                value={locale}
+                onChange={(e) => setLocale(e.target.value as "en" | "both")}
+              >
+                <option value="en">EN</option>
+                <option value="both">EN+BN</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         {patient ? (
@@ -279,36 +516,100 @@ export function WorkbenchPage() {
             )}
           </div>
         ) : (
-          <p className="muted">Select a patient from the queue to prescribe.</p>
+          <p className="muted">Select a patient from the queue (N/J next, P/K prev).</p>
         )}
+
+        {patient?.chronicMeds?.length ? (
+          <div className="chip-row" style={{ marginBottom: 10 }}>
+            <span className="chip-label">Chronic</span>
+            {patient.chronicMeds.map((line) => (
+              <button
+                key={line}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setDrugQ(line.split(" ")[0] || line);
+                  metrics.track("chronic_add", { line });
+                }}
+              >
+                {line}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="chip-row" style={{ marginBottom: 10 }}>
+          <span className="chip-label">Templates</span>
+          {RX_TEMPLATES.map((t, i) => (
+            <button
+              key={t.id}
+              type="button"
+              className="chip"
+              title={`Key ${i + 1}`}
+              onClick={() => void applyTemplate(t.id)}
+            >
+              <span className="mono">{i + 1}</span> {t.label}
+            </button>
+          ))}
+        </div>
 
         <div className="rx-grid">
           <label className="field">
             <span>Chief complaint</span>
-            <input value={complaint} onChange={(e) => setComplaint(e.target.value)} />
+            <input
+              value={complaint}
+              list="complaint-suggest"
+              onChange={(e) => setComplaint(e.target.value)}
+            />
+            <datalist id="complaint-suggest">
+              {prefs.complaints.slice(0, 8).map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
           </label>
           <label className="field">
             <span>Diagnosis</span>
-            <input value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} />
+            <input
+              value={diagnosis}
+              list="dx-suggest"
+              onChange={(e) => setDiagnosis(e.target.value)}
+            />
+            <datalist id="dx-suggest">
+              {prefs.diagnoses.slice(0, 8).map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
           </label>
 
           <div>
             <label className="field">
-              <span>Add medicine (DGDA ranked search)</span>
+              <span>Add medicine</span>
               <input
+                id="drug-search"
                 value={drugQ}
                 onChange={(e) => setDrugQ(e.target.value)}
-                placeholder="Brand or generic…"
+                placeholder="Brand or generic… (Ctrl+K)"
                 disabled={!patient}
               />
             </label>
             {hits.length > 0 && (
               <ul className="search-results">
                 {hits.map((h) => (
-                  <li key={h.medicineId}>
-                    <button type="button" onClick={() => addHit(h)}>
+                  <li key={h.medicineId} className="actions-row" style={{ gap: 0, margin: 0 }}>
+                    <button type="button" style={{ flex: 1 }} onClick={() => addHit(h)}>
                       <strong>{h.brand}</strong> · {h.generic} {h.strength}{" "}
                       <span className="muted">({h.form})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      title="Toggle favorite"
+                      onClick={() => {
+                        toggleFavorite(h.medicineId);
+                        setPrefsTick((n) => n + 1);
+                      }}
+                    >
+                      {prefs.favorites.includes(h.medicineId) ? "★" : "☆"}
                     </button>
                   </li>
                 ))}
@@ -323,6 +624,38 @@ export function WorkbenchPage() {
                   <strong>{line.brand}</strong>
                   <div className="muted small">
                     {line.generic} {line.strength}
+                  </div>
+                  <div className="chip-row" style={{ marginTop: 4 }}>
+                    {FREQS.slice(0, 4).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        className={`chip chip-sm ${line.frequency === f ? "active" : ""}`}
+                        onClick={() =>
+                          setLines((prev) =>
+                            prev.map((l) => (l.key === line.key ? { ...l, frequency: f } : l))
+                          )
+                        }
+                      >
+                        {f}
+                      </button>
+                    ))}
+                    {DAY_CHIPS.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`chip chip-sm ${line.durationDays === d ? "active" : ""}`}
+                        onClick={() =>
+                          setLines((prev) =>
+                            prev.map((l) =>
+                              l.key === line.key ? { ...l, durationDays: d } : l
+                            )
+                          )
+                        }
+                      >
+                        {d}d
+                      </button>
+                    ))}
                   </div>
                 </div>
                 <input
@@ -345,7 +678,7 @@ export function WorkbenchPage() {
                     )
                   }
                 >
-                  {["OD", "BD", "TDS", "QDS", "HS", "STAT"].map((f) => (
+                  {FREQS.map((f) => (
                     <option key={f} value={f}>
                       {f}
                     </option>
@@ -373,14 +706,80 @@ export function WorkbenchPage() {
                 >
                   Remove
                 </button>
+                <div className="chip-row" style={{ gridColumn: "1 / -1" }}>
+                  {INSTR_CHIPS.map((c) => (
+                    <button
+                      key={c.en}
+                      type="button"
+                      className="chip chip-sm"
+                      onClick={() =>
+                        setLines((prev) =>
+                          prev.map((l) =>
+                            l.key === line.key ? { ...l, instruction: c.en } : l
+                          )
+                        )
+                      }
+                    >
+                      {c.en}
+                    </button>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
 
+          {alerts.length ? (
+            <div className="banner" role="alert">
+              <strong>CDSS</strong>
+              <div>{alerts.map((a) => <div key={a}>{a}</div>)}</div>
+              <label className="small">
+                <input
+                  type="checkbox"
+                  checked={forceCdss}
+                  onChange={(e) => setForceCdss(e.target.checked)}
+                />{" "}
+                Override (Y)
+              </label>
+            </div>
+          ) : null}
+
+          <div className="chip-row">
+            <span className="chip-label">Advice</span>
+            {ADVICE_PAIRS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setAdvice(p.en);
+                  setAdviceBn(p.bn);
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
           <label className="field">
-            <span>Advice</span>
+            <span>Advice (EN)</span>
             <textarea rows={2} value={advice} onChange={(e) => setAdvice(e.target.value)} />
           </label>
+          <label className="field">
+            <span>Advice (BN)</span>
+            <textarea rows={2} value={adviceBn} onChange={(e) => setAdviceBn(e.target.value)} />
+          </label>
+          <div className="chip-row">
+            <span className="chip-label">Follow-up</span>
+            {FOLLOWUP_CHIPS.map((c) => (
+              <button
+                key={String(c.days)}
+                type="button"
+                className="chip"
+                onClick={() => setFollowUp(c.days == null ? "" : addDaysIso(c.days))}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
           <label className="field">
             <span>Follow-up date</span>
             <input type="date" value={followUp} onChange={(e) => setFollowUp(e.target.value)} />
@@ -393,18 +792,50 @@ export function WorkbenchPage() {
               disabled={!patient || signing}
               onClick={() => void onSign()}
             >
-              {signing ? "Signing…" : "Sign prescription"}
+              {signing ? "Signing…" : "Sign + print"}
             </button>
             {lastShare?.url ? (
-              <button className="btn btn-secondary" type="button" onClick={() => void onShare()}>
-                Share / open patient link
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => {
+                  if (lastShare.id) {
+                    void api
+                      .sharePrescription(lastShare.id, {
+                        channel: "sms",
+                        phone: patient?.phone,
+                      })
+                      .then(() => toast("Share requested", "ok"))
+                      .catch((ex) =>
+                        toast(ex instanceof Error ? ex.message : "Share failed", "err")
+                      );
+                  }
+                  void openExternal(lastShare.url);
+                }}
+              >
+                Share / open link
+              </button>
+            ) : null}
+            {lastShare?.id ? (
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() =>
+                  void printSigned({
+                    id: lastShare.id!,
+                    shareToken: lastShare.url.split("token=")[1],
+                    verifyCode: lastShare.code,
+                  })
+                }
+              >
+                Re-print
               </button>
             ) : null}
           </div>
 
           {lastShare ? (
             <p className="muted small">
-              Verify code <kbd>{lastShare.code || "—"}</kbd>
+              Verify <kbd>{lastShare.code || "—"}</kbd>
               {lastShare.url ? (
                 <>
                   {" "}
@@ -413,8 +844,117 @@ export function WorkbenchPage() {
               ) : null}
             </p>
           ) : null}
+
+          {history.length ? (
+            <div>
+              <h3 style={{ fontSize: "0.95rem" }}>Recent Rx (local + API)</h3>
+              <ul className="muted small">
+                {history.slice(0, 5).map((rx) => (
+                  <li key={rx.id}>
+                    {String(rx.authoredOn).slice(0, 10)} · {rx.diagnosis || "—"} ·{" "}
+                    {rx.verifyCode || "local"}
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setComplaint(rx.chiefComplaint || "");
+                        setDiagnosis(rx.diagnosis || "");
+                        setAdvice(rx.advice || "");
+                        setAdviceBn(rx.adviceBn || "");
+                        setLines(
+                          (rx.medications || []).map((m) => ({
+                            key: `${m.drugId}-${Math.random().toString(16).slice(2)}`,
+                            medicineId: m.medicineId,
+                            brand: m.brand,
+                            generic: m.generic,
+                            strength: m.strength,
+                            dose: m.dose,
+                            frequency: m.frequency,
+                            durationDays: m.durationDays,
+                            instruction: m.instruction,
+                          }))
+                        );
+                        metrics.track("rerx", { rxId: rx.id });
+                      }}
+                    >
+                      Re-Rx
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <pre className="metrics-pre muted small">{metrics.report()}</pre>
         </div>
       </section>
+
+      {helpOpen ? (
+        <div className="wb-overlay" role="dialog" aria-modal="true">
+          <div className="wb-overlay-card">
+            <div className="actions-row" style={{ justifyContent: "space-between" }}>
+              <h2 style={{ margin: 0 }}>Keyboard shortcuts</h2>
+              <button className="btn btn-ghost" type="button" onClick={() => setHelpOpen(false)}>
+                Close
+              </button>
+            </div>
+            <table className="table">
+              <tbody>
+                <tr>
+                  <td>
+                    <kbd>N</kbd>/<kbd>J</kbd>
+                  </td>
+                  <td>Next queue patient</td>
+                </tr>
+                <tr>
+                  <td>
+                    <kbd>P</kbd>/<kbd>K</kbd>
+                  </td>
+                  <td>Previous queue patient</td>
+                </tr>
+                <tr>
+                  <td>
+                    <kbd>1</kbd>–<kbd>6</kbd>
+                  </td>
+                  <td>Apply visit template</td>
+                </tr>
+                <tr>
+                  <td>
+                    <kbd>Ctrl</kbd>+<kbd>K</kbd>
+                  </td>
+                  <td>Focus drug search</td>
+                </tr>
+                <tr>
+                  <td>
+                    <kbd>Y</kbd>
+                  </td>
+                  <td>CDSS override + sign</td>
+                </tr>
+                <tr>
+                  <td>
+                    <kbd>?</kbd>
+                  </td>
+                  <td>This help</td>
+                </tr>
+              </tbody>
+            </table>
+            <p className="muted small">Phase D metrics (local):</p>
+            <pre className="metrics-pre">{metrics.report()}</pre>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => {
+                metrics.resetMetrics();
+                toast("Metrics reset", "ok");
+              }}
+            >
+              Reset metrics
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <ConflictPanel open={conflictsOpen} onClose={() => setConflictsOpen(false)} />
     </div>
   );
 }

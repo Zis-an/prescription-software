@@ -1,41 +1,40 @@
 # Clinical OS — Doctor (React / Vite)
 
-JWT doctor shell ported from `app-templates/frontend/clinical-os-doctor`.
+JWT doctor shell — Electron **default** UI (pad print, Phase A–D speed UI, sync/EHR merge).
 
 ## Run
 
 ```bash
 cd apps/web-doctor
 npm install
-npm run dev
+npm run dev          # http://localhost:5177
+npm run build        # dist/ for Electron loadFile
 ```
-
-Dev server: `http://localhost:5177`
 
 ## Electron
 
-From `apps/desktop` (API should already be running):
-
 ```bash
-# Terminal A
-cd apps/web-doctor && npm run dev
+# Built dist (default)
+npm run build
+cd ../desktop && npm run build:main && npm start
 
-# Terminal B
-npm run start:doctor-vite
+# Hot reload
+npm run dev
+cd ../desktop && npm run start:doctor-vite
+
+# Legacy HTML prototype
+cd ../desktop && npm run start:doctor-html
 ```
 
-`CLINICAL_OS_URL=http://localhost:5177` loads this app; preload still exposes `window.clinicalOSDesktop`.
+Print assets: Electron IPC `readPrintAsset`, or Vite `/print-kit` → `templates/`.
 
-Set `CLINICAL_OS_DOCTOR_UI=vite` to prefer `apps/web-doctor/dist` over the HTML prototype when packaged / loadFile.
-
-## Scope (v0.1)
+## Scope
 
 - Login (OTP + BMDC)
-- Workbench queue → medicine search → sign Rx
-- Patients search + queue list
-- Desktop IPC bridge helpers
-- Online/offline sync (`src/sync/engine.ts`): JWT push/pull, outbox, offline sign fallback, Sync now chip
+- Workbench: queue, templates 1–6, chronic/fav chips, CDSS, advice/follow-up, keyboard path, metrics
+- PadRender print (A4/A5, EN+BN)
+- Patients / queue pages
+- Sync outbox + local EHR merge on pull + conflict panel
+- Desktop IPC bridge
 
-Still on HTML prototype until ported: pad print, Phase A–D speed UI, local demo DB merge UI.
-
-Sync smoke (API running): `powershell -File scripts/smoke-sync.ps1`
+Sync smoke: `powershell -File scripts/smoke-sync.ps1`

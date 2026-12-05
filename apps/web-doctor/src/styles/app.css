@@ -549,3 +549,74 @@ kbd {
   gap: 8px;
   margin-top: 8px;
 }
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.chip-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+.chip,
+.chip-sm {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.chip-sm {
+  padding: 2px 8px;
+  font-size: 0.72rem;
+}
+
+.chip:hover,
+.chip.active,
+.chip-sm.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.wb-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 28, 24, 0.45);
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.wb-overlay-card {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 18px;
+}
+
+.metrics-pre {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+.mono {
+  font-family: var(--mono);
+}

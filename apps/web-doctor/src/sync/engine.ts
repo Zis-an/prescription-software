@@ -3,6 +3,8 @@
  * (JWT push/pull, encrypted SQLite outbox via Electron preload when present).
  */
 
+import { applyPullToEhr, hydrateEhr } from "../lib/ehr";
+
 const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
 const META_KEY = "clinicalos.sync.meta.v1";
 const CONFLICTS_KEY = "clinicalos.sync.conflicts.v1";
@@ -310,24 +312,44 @@ async function pull(depth = 0): Promise<{
       cursor?: string;
       serverTime?: string;
       hasMore?: boolean;
-      patients?: unknown[];
-      prescriptions?: unknown[];
-      queue?: unknown[];
+      patients?: Array<Record<string, unknown>>;
+      prescriptions?: Array<Record<string, unknown>>;
+      queue?: Array<Record<string, unknown>>;
+      conflicts?: Array<Record<string, unknown>>;
     };
-    // React UI reads live API; pull still advances cursor + confirms auth path
-    const merged =
-      (body.patients?.length || 0) +
-      (body.prescriptions?.length || 0) +
-      (body.queue?.length || 0);
+
+    const pendingKeys = new Set<string>();
+    loadOutbox().forEach((op) => {
+      const p = op.payload || {};
+      if (op.type === "patient.upsert" && p.id) pendingKeys.add(`patient:${p.id}`);
+      if (op.type === "queue.upsert" && p.id) pendingKeys.add(`queue:${p.id}`);
+      if (op.type === "prescription.sign" && p.id) pendingKeys.add(`rx:${p.id}`);
+    });
+
+    await hydrateEhr();
+    const applied = applyPullToEhr(body, pendingKeys);
+    if (body.conflicts?.length) rememberConflicts(body.conflicts);
+    if (applied.conflicts.length) rememberConflicts(applied.conflicts);
+
+    const merged = applied.merged;
     let now = body.cursor || body.serverTime || new Date().toISOString();
     if (body.hasMore) {
       const t = new Date(now).getTime();
       if (!Number.isNaN(t)) now = new Date(t + 1).toISOString();
     }
-    saveMeta({ ...meta, lastPullAt: now, pullCursor: now, lastPullMerged: merged });
+    saveMeta({
+      ...meta,
+      lastPullAt: now,
+      pullCursor: now,
+      lastPullMerged: merged,
+      lastPullSkipped: applied.skippedPending,
+    });
     status.lastPullAt = now;
     status.state = "online";
-    status.message = merged ? `Online · pulled ${merged}` : "Online · synced";
+    status.message =
+      merged || applied.skippedPending
+        ? `Online · pulled ${merged} (skipped ${applied.skippedPending} pending)`
+        : "Online · synced";
     status.lastError = null;
     emit();
     if (body.hasMore && depth < 5) {
@@ -473,6 +495,20 @@ export async function flush(): Promise<{
   } finally {
     flushing = false;
   }
+}
+
+export function listConflicts(): Array<Record<string, unknown>> {
+  return loadConflicts();
+}
+
+export function clearConflicts() {
+  saveConflicts([]);
+  emit();
+}
+
+export function acknowledgeConflict(opId: string) {
+  saveConflicts(loadConflicts().filter((c) => String(c.opId || c.entityId) !== opId));
+  emit();
 }
 
 export function labelForChip(s?: SyncStatus): string {
