@@ -4,6 +4,9 @@
 **Goal:** Prove Admin → Assistant → Doctor → Admin on **one shared Postgres** system.  
 **Related:** [`PHASE1_ONE_MONTH_DELIVERY_PLAN.md`](./PHASE1_ONE_MONTH_DELIVERY_PLAN.md)
 
+> **Status (2026-12-05): PENDING — human run.**  
+> Kawsar will complete this checklist later with a non-tech reviewer. Engineering continues (OTP/BMDC done; next: sync pull/conflict polish). Agents should **remind** about this outstanding acceptance when discussing Phase 1 / Week 4 / release readiness.
+
 ---
 
 ## Prerequisites
