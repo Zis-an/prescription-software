@@ -834,7 +834,7 @@ export function WorkbenchPage() {
                     </div>
                   </div>
                 </div>
-                <div className="field dose-dictation" style={{ margin: 0, minWidth: 0, gap: 4 }}>
+                <div className="field rx-dose" style={{ margin: 0 }}>
                   <DictationMic
                     mode="text"
                     value={line.dose}
@@ -857,6 +857,7 @@ export function WorkbenchPage() {
                   />
                 </div>
                 <select
+                  className="rx-ctrl"
                   aria-label="Frequency"
                   value={line.frequency}
                   onChange={(e) =>
@@ -874,6 +875,7 @@ export function WorkbenchPage() {
                   ))}
                 </select>
                 <input
+                  className="rx-ctrl"
                   type="number"
                   min={1}
                   aria-label="Days"
@@ -889,7 +891,7 @@ export function WorkbenchPage() {
                   }
                 />
                 <button
-                  className="btn btn-ghost"
+                  className="btn btn-ghost rx-remove"
                   type="button"
                   onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
                 >

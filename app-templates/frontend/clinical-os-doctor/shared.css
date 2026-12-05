@@ -799,8 +799,39 @@ table.data tr.is-current td { background: #eef8f4; box-shadow: inset 3px 0 0 var
 /* ——— Meds table compact inputs ——— */
 .meds-table input,
 .meds-table select {
-  padding: 5px 6px;
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
+  padding: 0 8px;
   font-size: 0.82rem;
+  font: inherit;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  vertical-align: middle;
+  margin: 0;
+  line-height: 1.2;
+}
+.meds-table td {
+  vertical-align: middle;
+}
+.meds-table input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+  width: 64px;
+}
+.meds-table input[type="number"]::-webkit-outer-spin-button,
+.meds-table input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.meds-table .link-btn,
+.meds-table .actions button {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  vertical-align: middle;
 }
 
 .meds-table td.actions { white-space: nowrap; }

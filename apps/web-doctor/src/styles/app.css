@@ -187,10 +187,19 @@ kbd {
   color: var(--muted);
 }
 
-.dose-dictation .voice-mic {
-  align-self: flex-start;
-  height: 22px;
-  padding: 0 6px;
+/* Dose row: Mic sits beside the input (never stacked — that broke rx-line alignment). */
+.rx-dose {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rx-dose .voice-mic {
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0 8px;
+  flex-shrink: 0;
 }
 
 .field input,
@@ -644,12 +653,20 @@ kbd {
 .panel-rx .field input,
 .panel-rx .field select,
 .panel-rx .rx-line input,
-.panel-rx .rx-line select {
+.panel-rx .rx-line select,
+.panel-rx .rx-line .rx-ctrl {
+  box-sizing: border-box;
   height: var(--control-h);
+  min-height: var(--control-h);
+  max-height: var(--control-h);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  border-color: var(--line-strong);
   padding: 0 10px;
   background: #fbfcfb;
+  font: inherit;
+  line-height: 1.2;
+  width: 100%;
+  margin: 0;
 }
 
 .panel-rx .field textarea {
@@ -740,18 +757,53 @@ kbd {
 
 .rx-line {
   display: grid;
-  grid-template-columns: 1.4fr 0.7fr 0.6fr 0.5fr auto;
+  grid-template-columns: minmax(0, 1.5fr) minmax(120px, 0.85fr) minmax(72px, 0.55fr) minmax(56px, 0.45fr) auto;
   gap: 8px;
   align-items: center;
-  padding: 8px;
+  padding: 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
 
+.rx-line > .rx-dose,
+.rx-line > .rx-ctrl,
+.rx-line > .rx-remove {
+  align-self: center;
+}
+
+.rx-line .rx-remove {
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0 10px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.rx-line input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.rx-line input[type="number"]::-webkit-outer-spin-button,
+.rx-line input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.rx-line .rx-ctrl:focus,
+.rx-line .rx-dose input:focus {
+  outline: 2px solid rgba(31, 111, 235, 0.28);
+  border-color: var(--focus);
+}
+
 @media (max-width: 800px) {
   .rx-line {
     grid-template-columns: 1fr 1fr;
+  }
+  .rx-line > :first-child {
+    grid-column: 1 / -1;
+  }
+  .rx-line .chip-row[style*="grid-column"] {
+    grid-column: 1 / -1;
   }
 }
 
