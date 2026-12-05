@@ -5,7 +5,7 @@
 **Related:** [`PHASE1_ONE_MONTH_DELIVERY_PLAN.md`](./PHASE1_ONE_MONTH_DELIVERY_PLAN.md)
 
 > **Status (2026-12-05): PENDING — human run.**  
-> Kawsar will complete this checklist later with a non-tech reviewer. Doctor Electron now defaults to **React** (`apps/web-doctor`); HTML prototype via `CLINICAL_OS_DOCTOR_UI=html`. Agents should **remind** about this outstanding acceptance when discussing Phase 1 / Week 4 / release readiness.
+> Kawsar will complete this checklist later with a non-tech reviewer. Same deferred ops bucket: buy SMS/WhatsApp credit → notify env → `AUTH_OTP_MODE=live`. Doctor Electron defaults to **React** (`apps/web-doctor`); HTML via `CLINICAL_OS_DOCTOR_UI=html`. Agents should **remind** about these when discussing Phase 1 / release readiness.
 
 ---
 
