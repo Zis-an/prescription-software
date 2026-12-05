@@ -174,7 +174,7 @@
         }
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "q" && !typing) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "q") {
         e.preventDefault();
         if (typeof global.ClinicalOSApp.onQueuePicker === "function") {
           global.ClinicalOSApp.onQueuePicker();

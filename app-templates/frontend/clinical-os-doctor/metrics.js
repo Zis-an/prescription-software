@@ -53,7 +53,15 @@
 
   function track(event, props) {
     if (!event) return;
-    if (!session.startedAt) startVisit(props?.patientId || null);
+    // Post-sign / ambient events should not open a ghost visit session.
+    const ambient = /^(share_|chamber_switch)/.test(event);
+    if (!session.startedAt) {
+      if (ambient) {
+        bumpLifetime(event);
+        return;
+      }
+      startVisit(props?.patientId || null);
+    }
     const entry = {
       t: Date.now() - session.startedAt,
       event,

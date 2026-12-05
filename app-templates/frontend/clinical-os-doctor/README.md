@@ -62,8 +62,10 @@ Stay on the workbench without full page reloads:
 
 - **Pad language `Bilingual`** prints EN + BN labels, advice, and med instructions (`meta.locale: both`)
 - **Chamber** select in the header switches active chamber (queue/pad branding follow it)
-- **Share** after sign (or Share button): patient link (`localhost:5175/?token=`), QR, Copy, WhatsApp, SMS
+- **Share** after sign (or Share button): API → patient link + QR; local demo → verify-code honesty (patient app needs API token). Next patient loads when share closes.
 - **Phase D metrics**: local open→sign timing, keystrokes, reuse rate — open `?` → metrics box
+- **CDSS**: penicillin / NSAID / sulfa tags on API + local hits; partial re-Rx re-checks allergies
+- Demo formulary search stays **local** until JWT login (ranked PG search only when authed)
 
 ## Demo database
 

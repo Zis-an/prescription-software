@@ -276,6 +276,7 @@
       <p class="small muted" id="share-meta"></p>
       <div class="share-qr-wrap">
         <img id="share-qr" alt="Patient Rx QR" width="160" height="160" />
+        <div id="share-qr-fallback" class="qr-fallback-box" hidden></div>
       </div>
       <label class="field">
         <span>Patient link</span>
@@ -385,6 +386,7 @@
       apiMode: ClinicalOSApp.useApi(),
       pendingAllergyDrug: null,
       pendingSignOverride: false,
+      pendingAdvancePatientId: null,
       partialRx: null,
       partialMeds: [],
       phraseHits: { complaint: [], diagnosis: [] },
@@ -785,8 +787,35 @@
         if (rx.followUpDate) els.followUp.value = String(rx.followUpDate).slice(0, 10);
       }
       if (selected.length) {
-        state.meds = selected.slice();
+        const retagged = selected.map((m) => ({
+          ...m,
+          tags:
+            m.tags && m.tags.length
+              ? m.tags
+              : ClinicalOSApiClient?.clinicalTags
+                ? ClinicalOSApiClient.clinicalTags(m.generic, "", m.form)
+                : [],
+        }));
+        const safe = [];
+        let blocked = null;
+        retagged.forEach((m) => {
+          if (drugBlockedByAllergy(m)) {
+            if (!blocked) blocked = m;
+          } else safe.push(m);
+        });
+        state.meds = safe;
         renderMeds();
+        if (blocked) {
+          showPendingAllergy({
+            id: blocked.drugId || blocked.medicineId,
+            brand: blocked.brand,
+            generic: blocked.generic,
+            tags: blocked.tags,
+            strength: blocked.strength,
+            form: blocked.form,
+          });
+          ClinicalOSApp.toast("Skipped allergy-risk line(s) — override to add", "warn");
+        }
       } else if (!els.partialLoadClinical.checked) {
         ClinicalOSApp.toast("Select at least one line or enable clinical fields", "warn");
         return;
@@ -803,10 +832,29 @@
       }
     }
 
+    function retagDrugLike(drug) {
+      if (!drug) return drug;
+      const tags =
+        drug.tags && drug.tags.includes("penicillin")
+          ? drug.tags
+          : ClinicalOSApiClient?.clinicalTags
+            ? ClinicalOSApiClient.clinicalTags(drug.generic, drug.system, drug.form)
+            : drug.tags || [];
+      return { ...drug, tags };
+    }
+
     function drugBlockedByAllergy(drug) {
+      const d = retagDrugLike(drug);
       const allergies = (state.patient?.allergies || []).map((a) => a.toLowerCase());
       const penicillinAllergy = allergies.some((a) => a.includes("penicillin"));
-      return penicillinAllergy && (drug.tags || []).includes("penicillin");
+      if (penicillinAllergy && (d.tags || []).includes("penicillin")) return true;
+      const nsaidAllergy = allergies.some((a) => a.includes("nsaid"));
+      if (nsaidAllergy && ((d.tags || []).includes("nsaid") || /ibuprofen/i.test(d.generic || ""))) {
+        return true;
+      }
+      const sulfaAllergy = allergies.some((a) => a.includes("sulfa"));
+      if (sulfaAllergy && (d.tags || []).includes("sulfa")) return true;
+      return false;
     }
 
     async function applyTemplate(templateId) {
@@ -822,14 +870,19 @@
       let blocked = null;
       let added = 0;
       for (const item of tpl.meds || []) {
-        let drug = item.drugId ? ClinicalOSDB.drugById(item.drugId) : null;
-        if (!drug && item.query) {
+        let drug = null;
+        // Prefer ranked/search match in API mode; demo IDs are local-only.
+        if (item.query) {
           const hits = await ClinicalOSDB.searchDrugsAsync(item.query, {
             limit: 4,
             system: document.getElementById("drug-system")?.value || "Allopathic",
           });
           drug = hits[0] || null;
         }
+        if (!drug && item.drugId && !state.apiMode) {
+          drug = ClinicalOSDB.drugById(item.drugId);
+        }
+        drug = retagDrugLike(drug);
         if (!drug) continue;
         if (drugBlockedByAllergy(drug)) {
           if (!blocked) blocked = drug;
@@ -927,16 +980,14 @@
     }
 
     function evaluateCdss() {
-      const allergies = (state.patient?.allergies || []).map((a) => a.toLowerCase());
       const hits = [];
       state.meds.forEach((m) => {
-        const penicillinAllergy = allergies.some((a) => a.includes("penicillin"));
-        if (penicillinAllergy && (m.tags || []).includes("penicillin")) {
-          hits.push(`${m.brand} is penicillin-class — contraindicated with recorded penicillin allergy.`);
-        }
-        const nsaidAllergy = allergies.some((a) => a.includes("nsaid"));
-        if (nsaidAllergy && (m.generic || "").toLowerCase().includes("ibuprofen")) {
-          hits.push(`${m.brand} may be unsafe given NSAID history.`);
+        const tagged = retagDrugLike(m);
+        m.tags = tagged.tags;
+        if (drugBlockedByAllergy(tagged)) {
+          hits.push(
+            `${m.brand} conflicts with recorded allergy (${(state.patient?.allergies || []).join(", ")}).`
+          );
         }
       });
       if (hits.length) {
@@ -1052,7 +1103,7 @@
     function commitDrug(drug, overrides) {
       const opts = overrides || {};
       const quiet = !!opts.quiet;
-      const { quiet: _q, forceAllergy: _f, ...rawFields } = opts;
+      const { quiet: _q, forceAllergy: _f, fromFavorite: _fav, ...rawFields } = opts;
       const fieldOverrides = {};
       Object.keys(rawFields).forEach((k) => {
         if (rawFields[k] !== undefined && rawFields[k] !== null && rawFields[k] !== "") {
@@ -1060,14 +1111,16 @@
         }
       });
       const last = ClinicalOSDB.getLastUsed(drug.id);
+      const tagged = retagDrugLike(drug);
       const line = {
-        drugId: drug.id,
-        brand: drug.brand,
-        generic: drug.generic,
-        strength: drug.strength,
-        form: drug.form,
-        tags: drug.tags || [],
-        dose: last?.dose || defaultDoseForForm(drug.form),
+        drugId: tagged.id,
+        medicineId: tagged.medicineId || drug.medicineId,
+        brand: tagged.brand,
+        generic: tagged.generic,
+        strength: tagged.strength,
+        form: tagged.form,
+        tags: tagged.tags || [],
+        dose: last?.dose || defaultDoseForForm(tagged.form),
         frequency: last?.frequency || "OD",
         durationDays: last?.durationDays || 5,
         instruction: last?.instruction || "As directed",
@@ -1092,14 +1145,13 @@
 
     function addDrug(drug, overrides) {
       if (!drug) return;
-      const allergies = (state.patient?.allergies || []).map((a) => a.toLowerCase());
-      const penicillinAllergy = allergies.some((a) => a.includes("penicillin"));
-      if (penicillinAllergy && (drug.tags || []).includes("penicillin") && !overrides?.forceAllergy) {
-        showPendingAllergy(drug);
+      const tagged = retagDrugLike(drug);
+      if (drugBlockedByAllergy(tagged) && !overrides?.forceAllergy) {
+        showPendingAllergy(tagged);
         return;
       }
       const { forceAllergy, ...rest } = overrides || {};
-      commitDrug(drug, rest);
+      commitDrug(tagged, rest);
     }
 
     async function addChronicLine(line) {
@@ -1203,6 +1255,8 @@
       const i = Number(el.getAttribute("data-i"));
       const f = el.getAttribute("data-f");
       state.meds[i][f] = f === "durationDays" ? Number(el.value) : el.value;
+      // Manual EN instruction edit — clear stale BN unless chip-set.
+      if (f === "instruction") state.meds[i].instructionBn = "";
       const m = state.meds[i];
       if (m?.drugId) ClinicalOSDB.rememberLastUsed(m.drugId, m);
     });
@@ -1334,10 +1388,8 @@
       if (!btn) return;
       const drug = ClinicalOSDB.drugById(btn.getAttribute("data-quick-drug"));
       if (drug) {
-        addDrug(drug);
-        if (window.ClinicalOSMetrics && ClinicalOSDB.isFavorite(drug.id)) {
-          ClinicalOSMetrics.track("favorite_add", { brand: drug.brand });
-        }
+        const fav = ClinicalOSDB.isFavorite(drug.id);
+        addDrug(drug, { fromFavorite: fav });
       }
     });
 
@@ -1410,6 +1462,15 @@
 
     let shareTargetRx = null;
 
+    function normalizeBdPhone(raw) {
+      const digits = String(raw || "").replace(/\D/g, "");
+      if (!digits) return "";
+      if (digits.startsWith("880") && digits.length >= 13) return digits;
+      if (digits.startsWith("0") && digits.length === 11) return "880" + digits.slice(1);
+      if (digits.length === 10 && digits.startsWith("1")) return "880" + digits;
+      return digits;
+    }
+
     function openShareOverlay(rx) {
       const target = rx || latestShareableRx();
       if (!target?.shareToken && !target?.verifyCode) {
@@ -1419,46 +1480,76 @@
       shareTargetRx = target;
       const shareToken = target.shareToken || "";
       const verifyCode = target.verifyCode || "";
-      const url = shareToken
-        ? ClinicalOSPadPrint.patientShareUrl(shareToken)
-        : "";
+      const apiShare = state.apiMode && shareToken && !String(shareToken).startsWith("share-");
+      const url = apiShare ? ClinicalOSPadPrint.patientShareUrl(shareToken) : "";
+      const patientName =
+        document.getElementById("share-meta")?.dataset?.patientName ||
+        state.patient?.name ||
+        "";
       document.getElementById("share-meta").textContent = `${String(target.id).slice(
         0,
         12
-      )} · ${state.patient?.name || ""}`;
-      document.getElementById("share-url").value = url || "(no share token)";
+      )} · ${patientName}${apiShare ? "" : " · local demo (patient app needs API sign)"}`;
+      document.getElementById("share-url").value = url ||
+        (verifyCode
+          ? `(Local demo) Pharmacy verify code: ${verifyCode} — patient link requires API sign`
+          : "(no share token)");
       document.getElementById("share-verify").value = verifyCode || "—";
       const qr = document.getElementById("share-qr");
+      const qrFallback = document.getElementById("share-qr-fallback");
       if (url) {
         qr.hidden = false;
+        if (qrFallback) qrFallback.hidden = true;
+        qr.onerror = () => {
+          qr.hidden = true;
+          if (qrFallback) {
+            qrFallback.hidden = false;
+            qrFallback.textContent = url;
+          }
+        };
         qr.src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=8&data=${encodeURIComponent(
           url
         )}`;
       } else {
         qr.hidden = true;
         qr.removeAttribute("src");
+        if (qrFallback) {
+          qrFallback.hidden = false;
+          qrFallback.textContent = verifyCode
+            ? `Offline / local · verify ${verifyCode}`
+            : "No QR";
+        }
       }
       const wa = document.getElementById("share-wa");
       const sms = document.getElementById("share-sms");
       const openLink = document.getElementById("share-open");
-      const phone = String(state.patient?.phone || "").replace(/[^\d+]/g, "");
+      const phone = normalizeBdPhone(state.patient?.phone);
       const msg = url
-        ? `Clinical OS prescription for ${state.patient?.name || "patient"}: ${url}\nPharmacy code: ${verifyCode || "—"}`
-        : `Verify code: ${verifyCode}`;
-      wa.href = `https://wa.me/${phone.replace(/^\+/, "")}?text=${encodeURIComponent(msg)}`;
-      if (!phone) wa.href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
-      sms.href = `sms:${phone}?body=${encodeURIComponent(msg)}`;
+        ? `Clinical OS prescription for ${patientName || "patient"}: ${url}\nPharmacy code: ${verifyCode || "—"}`
+        : `Clinical OS pharmacy verify code: ${verifyCode}`;
+      wa.href = phone
+        ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      sms.href = phone
+        ? `sms:+${phone}?body=${encodeURIComponent(msg)}`
+        : `sms:?body=${encodeURIComponent(msg)}`;
       openLink.href = url || "#";
       openLink.style.pointerEvents = url ? "" : "none";
+      openLink.style.opacity = url ? "" : "0.5";
       const hint = document.getElementById("share-gateway-hint");
-      if (hint && state.apiMode && ClinicalOSApiClient?.notifyStatus) {
-        ClinicalOSApiClient.notifyStatus()
-          .then((st) => {
-            hint.textContent = `Gateway: SMS=${st.smsProvider} · WA=${st.whatsappProvider} · ${st.mode}. Buy credit later — set keys in .env to go live.`;
-          })
-          .catch(() => {
-            hint.textContent = "Gateway status unavailable — is the API running?";
-          });
+      if (hint) {
+        if (!apiShare) {
+          hint.textContent =
+            "Local demo: use verify code for pharmacy. Patient web link works after API sign.";
+        } else if (state.apiMode && ClinicalOSApiClient?.notifyStatus) {
+          ClinicalOSApiClient.notifyStatus()
+            .then((st) => {
+              hint.textContent = `Gateway: SMS=${st.smsProvider} · WA=${st.whatsappProvider} · ${st.mode}. Buy credit later — set keys in .env to go live.`;
+            })
+            .catch(() => {
+              hint.textContent = "Gateway status unavailable — is the API running?";
+            });
+        }
       }
       openOverlay("share");
       if (window.ClinicalOSMetrics) ClinicalOSMetrics.track("share_open", { rxId: target.id });
@@ -1595,10 +1686,12 @@
         frequency: m.frequency,
         duration: m.durationDays ? m.durationDays + " days" : m.duration,
         instructions: m.instruction || m.instructions,
+        instructionsBn: m.instructionBn || undefined,
         medicineId: m.medicineId || undefined,
       }));
 
       const signedPatientId = state.patient.id;
+      const sharePatientName = state.patient.name;
 
       if (state.apiMode) {
         try {
@@ -1606,8 +1699,11 @@
           const signed = await ClinicalOSApiClient.signPrescription({
             patientId: state.patient.id,
             chamberId: chamberId || undefined,
+            chiefComplaint: els.complaint.value,
             diagnosis: els.diagnosis.value,
             advice: els.advice.value,
+            adviceBn: els.adviceBn.value,
+            followUpDate: els.followUp.value || undefined,
             lines,
           });
           state.rxHistory = [signed, ...state.rxHistory];
@@ -1629,7 +1725,6 @@
           renderQueue();
           if (window.ClinicalOSMetrics) {
             ClinicalOSMetrics.track("sign", { mode: "api", rxId: signed.id });
-            ClinicalOSMetrics.endVisit({ rxId: signed.id });
           }
           await printPad({
             id: signed.id,
@@ -1638,8 +1733,11 @@
             shareToken: signed.shareToken,
             verifyCode: signed.verifyCode,
           });
+          if (window.ClinicalOSMetrics) ClinicalOSMetrics.endVisit({ rxId: signed.id });
+          state.pendingAdvancePatientId = signedPatientId;
+          const meta = document.getElementById("share-meta");
+          if (meta) meta.dataset.patientName = sharePatientName;
           openShareOverlay(signed);
-          await advanceToNextPatient(signedPatientId);
           return;
         } catch (ex) {
           ClinicalOSApp.toast(ex.message || "Sign failed", "err");
@@ -1697,7 +1795,6 @@
 
       if (window.ClinicalOSMetrics) {
         ClinicalOSMetrics.track("sign", { mode: "local", rxId });
-        ClinicalOSMetrics.endVisit({ rxId });
       }
       renderHistory();
       await printPad({
@@ -1707,8 +1804,11 @@
         shareToken,
         verifyCode,
       });
+      if (window.ClinicalOSMetrics) ClinicalOSMetrics.endVisit({ rxId });
+      state.pendingAdvancePatientId = signedPatientId;
+      const meta = document.getElementById("share-meta");
+      if (meta) meta.dataset.patientName = sharePatientName;
       openShareOverlay(rx);
-      await advanceToNextPatient(signedPatientId);
     }
 
     document.getElementById("btn-sign").addEventListener("click", () => void signAndPrint());
@@ -1744,12 +1844,18 @@
     let activeOverlay = null;
 
     function closeOverlay() {
+      const wasShare = activeOverlay === "share";
       Object.values(overlays).forEach((el) => {
         if (el) el.hidden = true;
       });
       activeOverlay = null;
       overlayHits = [];
       overlayIndex = 0;
+      if (wasShare && state.pendingAdvancePatientId) {
+        const nextId = state.pendingAdvancePatientId;
+        state.pendingAdvancePatientId = null;
+        void advanceToNextPatient(nextId);
+      }
     }
 
     function openOverlay(name) {
@@ -1863,6 +1969,11 @@
     ClinicalOSApp.onQueuePicker = () => openOverlay("queue");
     ClinicalOSApp.onShortcutHelp = () => openOverlay("help");
     ClinicalOSApp.onChamberChange = async (chamberId) => {
+      const chamber = ClinicalOSDB.activeChamber();
+      if (chamber?.paperDefault) {
+        const paper = document.getElementById("paper");
+        if (paper) paper.value = chamber.paperDefault === "a4" ? "a4" : "a5";
+      }
       renderPrescriber();
       if (state.apiMode) {
         try {
@@ -1878,6 +1989,9 @@
         }
       } else {
         renderQueue();
+        const rows = ClinicalOSDB.queueToday(chamberId);
+        const next = rows.find((q) => q.status === "current") || rows[0];
+        if (next?.patientId) await loadPatient(next.patientId);
       }
     };
 
