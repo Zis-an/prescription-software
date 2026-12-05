@@ -16,8 +16,12 @@ export class AuthService {
     private readonly bmdc: BmdcService
   ) {}
 
-  requestOtp(phone: string) {
-    return this.otp.requestOtp(phone);
+  requestOtp(phone: string, emailHint?: string) {
+    return this.otp.requestOtp(phone, { purpose: "login", emailHint });
+  }
+
+  listOtpLogs(opts: { take?: number; phone?: string; q?: string }) {
+    return this.otp.listLogs(opts);
   }
 
   authStatus() {

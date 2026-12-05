@@ -221,3 +221,32 @@ model OrgSetting {
 
   @@map("org_settings")
 }
+
+/// Support log of issued OTPs — ADMIN/SUPER_ADMIN can read codes when a recipient claims non-delivery.
+model OtpDeliveryLog {
+  id             String    @id @default(uuid())
+  purpose        String    @default("login")
+  phone          String?
+  email          String?
+  code           String
+  userId         String?   @map("user_id")
+  recipientName  String?   @map("recipient_name")
+  role           String?
+  expiresAt      DateTime  @map("expires_at")
+  consumedAt     DateTime? @map("consumed_at")
+  smsOk          Boolean   @default(false) @map("sms_ok")
+  smsDryRun      Boolean   @default(true) @map("sms_dry_run")
+  smsProvider    String?   @map("sms_provider")
+  smsError       String?   @map("sms_error")
+  emailOk        Boolean   @default(false) @map("email_ok")
+  emailDryRun    Boolean   @default(true) @map("email_dry_run")
+  emailProvider  String?   @map("email_provider")
+  emailError     String?   @map("email_error")
+  emailSkipped   Boolean   @default(false) @map("email_skipped")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([phone])
+  @@index([email])
+  @@map("otp_delivery_logs")
+}

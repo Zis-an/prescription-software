@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { randomInt } from "node:crypto";
 import { NotifyService } from "../notify/notify.service";
+import { PrismaService } from "../prisma/prisma.service";
 
 type OtpEntry = {
   code: string;
@@ -10,14 +11,14 @@ type OtpEntry = {
   windowStartedAt: number;
   sendCount: number;
   lastSentAt: number;
+  logId?: string;
 };
 
 export type OtpMode = "demo" | "live";
 
 /**
- * In-memory OTP store (swap for Redis later).
- * demo mode: issued codes work, and static AUTH_OTP_DEMO_CODE (123456) still accepted.
- * live mode: only issued, unexpired codes (after SMS credit is configured).
+ * In-memory OTP challenge store + durable delivery log for admin support.
+ * Sends SMS always; also email when the recipient has an email on file.
  */
 @Injectable()
 export class OtpService {
@@ -30,7 +31,8 @@ export class OtpService {
 
   constructor(
     private readonly config: ConfigService,
-    private readonly notify: NotifyService
+    private readonly notify: NotifyService,
+    private readonly prisma: PrismaService
   ) {
     this.ttlMs = Number(this.config.get("AUTH_OTP_TTL_SEC") || 300) * 1000;
     this.maxAttempts = Number(this.config.get("AUTH_OTP_MAX_ATTEMPTS") || 5);
@@ -57,12 +59,18 @@ export class OtpService {
     return `+${digits}`;
   }
 
-  async requestOtp(rawPhone: string): Promise<{
+  async requestOtp(
+    rawPhone: string,
+    opts: { purpose?: string; emailHint?: string } = {}
+  ): Promise<{
     ok: boolean;
     phone: string;
+    email?: string | null;
     expiresInSec: number;
     mode: OtpMode;
+    channels: string[];
     dryRun: boolean;
+    logId: string;
     demoHint?: string;
   }> {
     const phone = this.normalizePhone(rawPhone);
@@ -82,7 +90,67 @@ export class OtpService {
       throw new BadRequestException("Too many OTP requests — try again later");
     }
 
+    const user = await this.prisma.user.findFirst({
+      where: {
+        OR: [{ phone }, { phone: rawPhone.trim() }],
+        isActive: true,
+      },
+    });
+    const email = (opts.emailHint || user?.email || "").trim() || null;
+
     const code = String(randomInt(100000, 999999));
+    const expiresAt = new Date(now + this.ttlMs);
+    const purpose = opts.purpose || "login";
+    const ttlSec = Math.round(this.ttlMs / 1000);
+    const body = `Clinical OS ${purpose} code: ${code}. Valid for ${ttlSec} seconds. Do not share.`;
+
+    const sms = await this.notify.send({ to: phone, channel: "sms", body });
+    let emailResult: {
+      ok: boolean;
+      dryRun: boolean;
+      provider?: string;
+      error?: string;
+      skipped: boolean;
+    } = { ok: false, dryRun: true, skipped: true };
+
+    if (email) {
+      const em = await this.notify.send({
+        to: email,
+        channel: "email",
+        body,
+        meta: { subject: `Clinical OS verification code: ${code}` },
+      });
+      emailResult = {
+        ok: em.ok,
+        dryRun: em.dryRun,
+        provider: em.provider,
+        error: em.error,
+        skipped: false,
+      };
+    }
+
+    const logRow = await this.prisma.otpDeliveryLog.create({
+      data: {
+        purpose,
+        phone,
+        email,
+        code,
+        userId: user?.id,
+        recipientName: user?.fullName,
+        role: user?.role,
+        expiresAt,
+        smsOk: sms.ok,
+        smsDryRun: sms.dryRun,
+        smsProvider: sms.provider,
+        smsError: sms.error,
+        emailOk: emailResult.ok,
+        emailDryRun: emailResult.dryRun,
+        emailProvider: emailResult.provider,
+        emailError: emailResult.error,
+        emailSkipped: emailResult.skipped,
+      },
+    });
+
     this.store.set(phone, {
       code,
       expiresAt: now + this.ttlMs,
@@ -90,39 +158,34 @@ export class OtpService {
       windowStartedAt: existing?.windowStartedAt || now,
       sendCount: (existing?.sendCount || 0) + 1,
       lastSentAt: now,
+      logId: logRow.id,
     });
 
-    const body = `Clinical OS login code: ${code}. Valid for ${Math.round(this.ttlMs / 1000)} seconds. Do not share.`;
-    const delivery = await this.notify.send({
-      to: phone,
-      channel: "sms",
-      body,
-    });
-
+    const channels = ["sms", ...(email ? ["email"] : [])];
     this.log.log(
-      `OTP issued for ${phone} mode=${this.mode()} dryRun=${delivery.dryRun} provider=${delivery.provider}`
+      `OTP ${logRow.id} → phone=${phone} email=${email || "(none)"} channels=${channels.join("+")} mode=${this.mode()}`
     );
 
     return {
       ok: true,
       phone,
-      expiresInSec: Math.round(this.ttlMs / 1000),
+      email,
+      expiresInSec: ttlSec,
       mode: this.mode(),
-      dryRun: delivery.dryRun,
+      channels,
+      dryRun: sms.dryRun && (emailResult.skipped || emailResult.dryRun),
+      logId: logRow.id,
       demoHint: this.mode() === "demo" ? `Demo also accepts ${this.demoCode()}` : undefined,
     };
   }
 
-  /**
-   * Returns true if OTP is valid. Consumes the issued code on success.
-   * In demo mode, AUTH_OTP_DEMO_CODE (default 123456) always works without a prior request.
-   */
   verify(rawPhone: string, otp: string): boolean {
     const phone = this.normalizePhone(rawPhone);
     const code = String(otp || "").trim();
     if (!phone || !code) return false;
 
     if (this.mode() === "demo" && code === this.demoCode()) {
+      void this.markConsumedByCode(phone, code);
       return true;
     }
 
@@ -146,7 +209,63 @@ export class OtpService {
     }
 
     this.store.delete(phone);
+    if (entry.logId) {
+      void this.prisma.otpDeliveryLog
+        .update({
+          where: { id: entry.logId },
+          data: { consumedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
     return true;
+  }
+
+  private async markConsumedByCode(phone: string, code: string) {
+    try {
+      const latest = await this.prisma.otpDeliveryLog.findFirst({
+        where: { phone, code, consumedAt: null },
+        orderBy: { createdAt: "desc" },
+      });
+      if (latest) {
+        await this.prisma.otpDeliveryLog.update({
+          where: { id: latest.id },
+          data: { consumedAt: new Date() },
+        });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async listLogs(opts: { take?: number; phone?: string; q?: string } = {}) {
+    const take = Math.min(Math.max(opts.take || 50, 1), 200);
+    const phone = opts.phone ? this.normalizePhone(opts.phone) : undefined;
+    const q = (opts.q || "").trim();
+
+    const rows = await this.prisma.otpDeliveryLog.findMany({
+      where: {
+        ...(phone ? { phone } : {}),
+        ...(q
+          ? {
+              OR: [
+                { phone: { contains: q } },
+                { email: { contains: q, mode: "insensitive" } },
+                { recipientName: { contains: q, mode: "insensitive" } },
+                { code: { contains: q } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take,
+    });
+
+    const now = Date.now();
+    return rows.map((r) => ({
+      ...r,
+      expired: r.expiresAt.getTime() < now,
+      active: !r.consumedAt && r.expiresAt.getTime() >= now,
+    }));
   }
 
   status() {
@@ -155,6 +274,7 @@ export class OtpService {
       ttlSec: Math.round(this.ttlMs / 1000),
       demoCodeAccepted: this.mode() === "demo",
       demoCode: this.mode() === "demo" ? this.demoCode() : undefined,
+      dualChannel: true,
     };
   }
 }

@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
-import { User } from "@prisma/client";
+import { Body, Controller, Get, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Role, User } from "@prisma/client";
 import { AuthService } from "./auth.service";
 import { LoginDto, RequestOtpDto, VerifyBmdcDto } from "./dto/login.dto";
 import { JwtAuthGuard } from "./jwt-auth.guard";
+import { Roles } from "./roles.decorator";
+import { RolesGuard } from "./roles.guard";
 
 @Controller("auth")
 export class AuthController {
@@ -14,10 +16,29 @@ export class AuthController {
     return this.auth.authStatus();
   }
 
-  /** Request SMS OTP (console dry-run until notify provider credentials are set). */
+  /** Request SMS OTP (+ email when available). Console dry-run until notify credentials are set. */
   @Post("otp/request")
   requestOtp(@Body() dto: RequestOtpDto) {
-    return this.auth.requestOtp(dto.phone);
+    return this.auth.requestOtp(dto.phone, dto.email);
+  }
+
+  /**
+   * Support inbox: ADMIN / SUPER_ADMIN can read issued OTP codes
+   * when a recipient claims they never got the message.
+   */
+  @Get("otp/logs")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
+  listOtpLogs(
+    @Query("take") take?: string,
+    @Query("phone") phone?: string,
+    @Query("q") q?: string
+  ) {
+    return this.auth.listOtpLogs({
+      take: take ? Number(take) : 50,
+      phone,
+      q,
+    });
   }
 
   /** Check BMDC format / on-file match without logging in. */

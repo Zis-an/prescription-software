@@ -1,13 +1,14 @@
-export type NotifyChannel = "sms" | "whatsapp";
+export type NotifyChannel = "sms" | "whatsapp" | "email";
 
 export type SmsProviderName = "console" | "twilio" | "msg91";
 export type WhatsAppProviderName = "console" | "meta";
+export type EmailProviderName = "console" | "resend";
 
 export interface NotifyMessage {
   to: string;
   body: string;
   channel: NotifyChannel;
-  /** Optional provider template vars (MSG91 / Meta). */
+  /** Optional provider template vars (MSG91 / Meta / email subject). */
   meta?: Record<string, string>;
 }
 
@@ -35,6 +36,8 @@ export interface NotifyStatus {
   smsConfigured: boolean;
   whatsappProvider: WhatsAppProviderName;
   whatsappConfigured: boolean;
+  emailProvider: EmailProviderName;
+  emailConfigured: boolean;
   patientShareBaseUrl: string;
   mode: "live" | "dry-run";
 }

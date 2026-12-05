@@ -2,9 +2,11 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ConsoleNotifyProvider } from "./providers/console.provider";
 import { Msg91SmsProvider } from "./providers/msg91.provider";
+import { ResendEmailProvider } from "./providers/resend-email.provider";
 import { TwilioSmsProvider } from "./providers/twilio.provider";
 import { WhatsAppMetaProvider } from "./providers/whatsapp-meta.provider";
 import type {
+  EmailProviderName,
   NotifyChannel,
   NotifyMessage,
   NotifyProvider,
@@ -19,21 +21,26 @@ export class NotifyService {
   private readonly log = new Logger(NotifyService.name);
   private readonly sms: NotifyProvider;
   private readonly whatsapp: NotifyProvider;
+  private readonly email: NotifyProvider;
   private readonly smsName: SmsProviderName;
   private readonly waName: WhatsAppProviderName;
+  private readonly emailName: EmailProviderName;
 
   constructor(private readonly config: ConfigService) {
     this.smsName = (this.config.get<string>("NOTIFY_SMS_PROVIDER") ||
       this.config.get<string>("NOTIFY_PROVIDER") ||
       "console") as SmsProviderName;
     this.waName = (this.config.get<string>("NOTIFY_WHATSAPP_PROVIDER") || "console") as WhatsAppProviderName;
+    this.emailName = (this.config.get<string>("NOTIFY_EMAIL_PROVIDER") || "console") as EmailProviderName;
 
     this.sms = this.buildSmsProvider(this.smsName);
     this.whatsapp = this.buildWhatsAppProvider(this.waName);
+    this.email = this.buildEmailProvider(this.emailName);
 
     this.log.log(
       `Notify ready — SMS=${this.sms.name}(configured=${this.sms.isConfigured()}) ` +
         `WA=${this.whatsapp.name}(configured=${this.whatsapp.isConfigured()}) ` +
+        `Email=${this.email.name}(configured=${this.email.isConfigured()}) ` +
         `shareBase=${this.patientShareBaseUrl()}`
     );
   }
@@ -41,14 +48,18 @@ export class NotifyService {
   status(): NotifyStatus {
     const smsConfigured = this.smsName === "console" ? true : this.sms.isConfigured();
     const whatsappConfigured = this.waName === "console" ? true : this.whatsapp.isConfigured();
+    const emailConfigured = this.emailName === "console" ? true : this.email.isConfigured();
     const live =
       (this.smsName !== "console" && this.sms.isConfigured()) ||
-      (this.waName !== "console" && this.whatsapp.isConfigured());
+      (this.waName !== "console" && this.whatsapp.isConfigured()) ||
+      (this.emailName !== "console" && this.email.isConfigured());
     return {
       smsProvider: this.smsName,
       smsConfigured,
       whatsappProvider: this.waName,
       whatsappConfigured,
+      emailProvider: this.emailName,
+      emailConfigured,
       patientShareBaseUrl: this.patientShareBaseUrl(),
       mode: live ? "live" : "dry-run",
     };
@@ -80,7 +91,12 @@ export class NotifyService {
   }
 
   async send(message: NotifyMessage): Promise<NotifyResult> {
-    const provider = message.channel === "whatsapp" ? this.whatsapp : this.sms;
+    const provider =
+      message.channel === "whatsapp"
+        ? this.whatsapp
+        : message.channel === "email"
+          ? this.email
+          : this.sms;
     const effective =
       provider.isConfigured() || provider.name === "console"
         ? provider
@@ -137,5 +153,15 @@ export class NotifyService {
       );
     }
     return new ConsoleNotifyProvider("whatsapp");
+  }
+
+  private buildEmailProvider(name: EmailProviderName): NotifyProvider {
+    if (name === "resend") {
+      return new ResendEmailProvider(
+        this.config.get<string>("RESEND_API_KEY") || "",
+        this.config.get<string>("EMAIL_FROM") || this.config.get<string>("RESEND_FROM") || ""
+      );
+    }
+    return new ConsoleNotifyProvider("email");
   }
 }
