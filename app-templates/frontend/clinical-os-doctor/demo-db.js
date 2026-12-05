@@ -267,15 +267,18 @@
       { id: "D-024", brand: "Ecosprin", generic: "Aspirin", strength: "75 mg", form: "Tablet", company: "USV", tags: ["antiplatelet"] },
     ],
     queue: [
-      { serial: 44, patientId: "P-10115", status: "done", checkedInAt: "17:42", vitals: { bp: "118/76", pulse: 78, tempC: 36.8, spo2: 99 } },
-      { serial: 45, patientId: "P-10108", status: "done", checkedInAt: "17:55", vitals: { bp: "132/84", pulse: 80, tempC: 36.9, spo2: 98 } },
-      { serial: 46, patientId: "P-10091", status: "done", checkedInAt: "18:10", vitals: { bp: "110/70", pulse: 88, tempC: 36.7, spo2: 99 } },
-      { serial: 47, patientId: "P-10088", status: "current", checkedInAt: "18:28", vitals: { bp: "128/82", pulse: 84, tempC: 37.8, spo2: 98 } },
-      { serial: 48, patientId: "P-10094", status: "waiting", checkedInAt: "18:35", vitals: { bp: "138/88", pulse: 92, tempC: 36.9, spo2: 96 } },
-      { serial: 49, patientId: "P-10130", status: "waiting", checkedInAt: "18:41", vitals: { bp: "122/78", pulse: 70, tempC: 36.6, spo2: 97 } },
-      { serial: 50, patientId: "P-10138", status: "waiting", checkedInAt: "18:50", vitals: null },
-      { serial: 51, patientId: "P-10145", status: "waiting", checkedInAt: "18:58", vitals: null },
-      { serial: 52, patientId: "P-10102", status: "waiting", checkedInAt: "19:05", vitals: { bp: null, pulse: 96, tempC: 38.2, spo2: 98 } },
+      { serial: 44, patientId: "P-10115", chamberId: "CH-01", status: "done", checkedInAt: "17:42", vitals: { bp: "118/76", pulse: 78, tempC: 36.8, spo2: 99 } },
+      { serial: 45, patientId: "P-10108", chamberId: "CH-01", status: "done", checkedInAt: "17:55", vitals: { bp: "132/84", pulse: 80, tempC: 36.9, spo2: 98 } },
+      { serial: 46, patientId: "P-10091", chamberId: "CH-01", status: "done", checkedInAt: "18:10", vitals: { bp: "110/70", pulse: 88, tempC: 36.7, spo2: 99 } },
+      { serial: 47, patientId: "P-10088", chamberId: "CH-01", status: "current", checkedInAt: "18:28", vitals: { bp: "128/82", pulse: 84, tempC: 37.8, spo2: 98 } },
+      { serial: 48, patientId: "P-10094", chamberId: "CH-01", status: "waiting", checkedInAt: "18:35", vitals: { bp: "138/88", pulse: 92, tempC: 36.9, spo2: 96 } },
+      { serial: 49, patientId: "P-10130", chamberId: "CH-01", status: "waiting", checkedInAt: "18:41", vitals: { bp: "122/78", pulse: 70, tempC: 36.6, spo2: 97 } },
+      { serial: 50, patientId: "P-10138", chamberId: "CH-01", status: "waiting", checkedInAt: "18:50", vitals: null },
+      { serial: 51, patientId: "P-10145", chamberId: "CH-01", status: "waiting", checkedInAt: "18:58", vitals: null },
+      { serial: 52, patientId: "P-10102", chamberId: "CH-01", status: "waiting", checkedInAt: "19:05", vitals: { bp: null, pulse: 96, tempC: 38.2, spo2: 98 } },
+      { serial: 1, patientId: "P-10122", chamberId: "CH-02", status: "current", checkedInAt: "10:05", vitals: { bp: "118/76", pulse: 72, tempC: 36.6, spo2: 99 } },
+      { serial: 2, patientId: "P-10152", chamberId: "CH-02", status: "waiting", checkedInAt: "10:20", vitals: null },
+      { serial: 3, patientId: "P-10160", chamberId: "CH-02", status: "waiting", checkedInAt: "10:35", vitals: null },
     ],
     prescriptions: [
       {
@@ -546,12 +549,16 @@
     return searchDrugs(query, opts);
   }
 
-  function queueToday() {
+  function queueToday(chamberId) {
     const db = ensure();
-    return db.queue.map((row) => ({
-      ...row,
-      patient: patientById(row.patientId),
-    }));
+    const activeId = chamberId || db.session.activeChamberId || db.chambers[0]?.id;
+    return db.queue
+      .filter((row) => !row.chamberId || row.chamberId === activeId)
+      .map((row) => ({
+        ...row,
+        chamberId: row.chamberId || activeId,
+        patient: patientById(row.patientId),
+      }));
   }
 
   function prescriptionsFor(patientId) {
@@ -724,10 +731,14 @@
 
   function markQueueDone(patientId) {
     const db = ensure();
-    const row = db.queue.find((q) => q.patientId === patientId && q.status !== "done");
+    const chamberId = db.session.activeChamberId || db.chambers[0]?.id;
+    const inChamber = (q) => !q.chamberId || q.chamberId === chamberId;
+    const row = db.queue.find(
+      (q) => q.patientId === patientId && q.status !== "done" && inChamber(q)
+    );
     if (!row) return null;
     row.status = "done";
-    const next = db.queue.find((q) => q.status === "waiting");
+    const next = db.queue.find((q) => q.status === "waiting" && inChamber(q));
     if (next) next.status = "current";
     save(db);
     return next || null;
