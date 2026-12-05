@@ -52,7 +52,7 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "web-admin",
         "path": "apps/web-admin",
-        "role": "SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking)",
+        "role": "SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking, doctor library)",
         "maturity": "Implemented (foundation)",
     },
     {
@@ -76,7 +76,7 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "web-doctor",
         "path": "apps/web-doctor",
-        "role": "Doctor React/Vite shell (JWT login, queue, sign Rx, IPC bridge)",
+        "role": "Doctor React/Vite shell (JWT login, queue, sign Rx, library, helper dock)",
         "maturity": "Implemented (foundation port)",
     },
     {
