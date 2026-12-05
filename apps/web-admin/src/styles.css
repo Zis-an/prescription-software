@@ -8,7 +8,9 @@
   --line: #d7e2dd;
   --line-strong: #c9d5cf;
   --danger: #b42318;
-  --control-h: 40px;
+  --control-h: 34px;
+  --radius: 6px;
+  --radius-sm: 4px;
 }
 * { box-sizing: border-box; }
 /* Author display rules (grid/flex) override the UA [hidden] stylesheet — force hide */
@@ -29,12 +31,12 @@ body {
   width: min(400px, 100%);
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius);
   padding: 24px;
   display: grid;
   gap: 12px;
 }
-.login-card h1 { margin: 0; color: var(--accent); font-size: 1.4rem; }
+.login-card h1 { margin: 0; color: var(--accent); font-size: 1.35rem; font-weight: 600; }
 label,
 .field {
   display: grid;
@@ -54,17 +56,24 @@ label > span,
   min-height: 1.2em;
 }
 input,
-select {
+select,
+textarea {
   width: 100%;
   height: var(--control-h);
   padding: 0 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font: inherit;
   background: #fff;
 }
+textarea {
+  height: auto;
+  min-height: 120px;
+  padding: 8px 12px;
+}
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(11, 95, 75, 0.16);
@@ -74,18 +83,29 @@ button {
   background: var(--accent);
   color: #fff;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 0 14px;
   font: inherit;
   font-weight: 600;
+  font-size: 0.86rem;
   cursor: pointer;
   white-space: nowrap;
 }
-button.ghost {
+aside button.ghost {
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.25);
   color: #dff7ee;
   margin-top: auto;
+}
+button.ghost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+}
+button.ghost:hover {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: #fff;
 }
 button.secondary {
   background: #fff;
@@ -101,21 +121,22 @@ button.secondary {
   min-height: 100vh;
 }
 aside {
-  background: linear-gradient(180deg, #0d3f34, var(--aside));
+  background: var(--aside);
   color: #dff7ee;
   padding: 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.brand { font-weight: 700; font-size: 1.1rem; }
+.brand { font-weight: 700; font-size: 1.05rem; }
 aside nav { display: grid; gap: 4px; margin-top: 12px; }
 aside .nav {
   text-align: left;
   background: transparent;
   color: #b7e8d6;
-  height: auto;
-  padding: 10px 12px;
+  height: var(--control-h);
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
 }
 .otp-code {
   font-size: 1.05rem;
@@ -140,11 +161,11 @@ main { padding: 24px; }
   gap: 12px;
   flex-wrap: wrap;
 }
-.bar h2 { margin: 0; }
+.bar h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
 .card {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 16px;
   margin-top: 16px;
 }
@@ -157,7 +178,7 @@ main { padding: 24px; }
 .stat {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   padding: 10px 12px;
   min-width: 120px;
 }
@@ -176,7 +197,8 @@ table {
   border-collapse: collapse;
   margin-top: 12px;
   background: #fff;
-  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 th,
@@ -191,6 +213,27 @@ th {
   background: #eef5f1;
   color: var(--muted);
 }
+.stack {
+  display: grid;
+  gap: 12px;
+}
+.stack .row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.stack label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.stack textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+}
 .row-actions {
   display: flex;
   gap: 6px;
@@ -198,12 +241,12 @@ th {
 }
 .row-actions input {
   width: 72px;
-  height: 34px;
+  height: var(--control-h);
 }
 .badge {
   display: inline-block;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: #e7f5ef;
   color: var(--accent);
   font-size: 0.75rem;

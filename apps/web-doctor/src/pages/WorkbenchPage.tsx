@@ -438,59 +438,61 @@ export function WorkbenchPage() {
 
   return (
     <div className="workbench">
-      <aside className="panel">
-        <div className="actions-row" style={{ justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0 }}>Today&apos;s queue</h2>
-          <button className="btn btn-secondary" type="button" onClick={() => void refreshQueue()}>
+      <aside className="panel panel-queue">
+        <div className="panel-head">
+          <h2>Today&apos;s queue</h2>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={() => void refreshQueue()}>
             Refresh
           </button>
         </div>
-        {!chamberId ? (
-          <p className="muted">No chamber on session.</p>
-        ) : queue.length === 0 ? (
-          <p className="muted">No patients waiting.</p>
-        ) : (
-          <ul className="queue-list">
-            {queue.map((row) => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  className={`queue-item ${selected?.id === row.id ? "active" : ""}`}
-                  onClick={() => void selectRow(row)}
-                >
-                  <div>
-                    <span className="serial">#{row.serial}</span> · {row.status}
-                  </div>
-                  <strong>{row.patient?.name || "Patient"}</strong>
-                  <div className="muted small">{row.checkedInAt}</div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="actions-row" style={{ marginTop: 12 }}>
-          <button className="btn btn-ghost" type="button" onClick={() => setHelpOpen(true)}>
+        <div className="panel-body">
+          {!chamberId ? (
+            <p className="muted empty-hint">No chamber on session.</p>
+          ) : queue.length === 0 ? (
+            <p className="muted empty-hint">No patients waiting.</p>
+          ) : (
+            <ul className="queue-list">
+              {queue.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className={`queue-item ${selected?.id === row.id ? "active" : ""}`}
+                    onClick={() => void selectRow(row)}
+                  >
+                    <div>
+                      <span className="serial">#{row.serial}</span> · {row.status}
+                    </div>
+                    <strong>{row.patient?.name || "Patient"}</strong>
+                    <div className="muted small">{row.checkedInAt}</div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="panel-foot">
+          <button className="btn btn-ghost btn-sm" type="button" onClick={() => setHelpOpen(true)}>
             Shortcuts (?)
           </button>
-          <button className="btn btn-ghost" type="button" onClick={() => setConflictsOpen(true)}>
+          <button className="btn btn-ghost btn-sm" type="button" onClick={() => setConflictsOpen(true)}>
             Conflicts ({conflictCount || getStatus().lastConflicts})
           </button>
         </div>
       </aside>
 
-      <section className="panel">
-        <div className="actions-row" style={{ justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0 }}>Prescription</h2>
-          <div className="actions-row">
-            <label className="field" style={{ margin: 0 }}>
-              <span className="small">Pad</span>
+      <section className="panel panel-rx">
+        <div className="panel-head">
+          <h2>Prescription</h2>
+          <div className="panel-head-tools">
+            <label className="field field-inline">
+              <span>Pad</span>
               <select value={paper} onChange={(e) => setPaper(e.target.value as "a5" | "a4")}>
                 <option value="a5">A5</option>
                 <option value="a4">A4</option>
               </select>
             </label>
-            <label className="field" style={{ margin: 0 }}>
-              <span className="small">Locale</span>
+            <label className="field field-inline">
+              <span>Locale</span>
               <select
                 value={locale}
                 onChange={(e) => setLocale(e.target.value as "en" | "both")}
@@ -516,41 +518,45 @@ export function WorkbenchPage() {
             )}
           </div>
         ) : (
-          <p className="muted">Select a patient from the queue (N/J next, P/K prev).</p>
+          <p className="muted empty-hint">Select a patient from the queue (N/J next, P/K prev).</p>
         )}
 
         {patient?.chronicMeds?.length ? (
           <div className="chip-row" style={{ marginBottom: 10 }}>
             <span className="chip-label">Chronic</span>
-            {patient.chronicMeds.map((line) => (
-              <button
-                key={line}
-                type="button"
-                className="chip"
-                onClick={() => {
-                  setDrugQ(line.split(" ")[0] || line);
-                  metrics.track("chronic_add", { line });
-                }}
-              >
-                {line}
-              </button>
-            ))}
+            <div className="seg-group" role="group" aria-label="Chronic medicines">
+              {patient.chronicMeds.map((line) => (
+                <button
+                  key={line}
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setDrugQ(line.split(" ")[0] || line);
+                    metrics.track("chronic_add", { line });
+                  }}
+                >
+                  {line}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
 
         <div className="chip-row" style={{ marginBottom: 10 }}>
           <span className="chip-label">Templates</span>
-          {RX_TEMPLATES.map((t, i) => (
-            <button
-              key={t.id}
-              type="button"
-              className="chip"
-              title={`Key ${i + 1}`}
-              onClick={() => void applyTemplate(t.id)}
-            >
-              <span className="mono">{i + 1}</span> {t.label}
-            </button>
-          ))}
+          <div className="seg-group" role="group" aria-label="Rx templates">
+            {RX_TEMPLATES.map((t, i) => (
+              <button
+                key={t.id}
+                type="button"
+                className="chip"
+                title={`Key ${i + 1}`}
+                onClick={() => void applyTemplate(t.id)}
+              >
+                <span className="mono">{i + 1}</span> {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="rx-grid">
@@ -625,37 +631,41 @@ export function WorkbenchPage() {
                   <div className="muted small">
                     {line.generic} {line.strength}
                   </div>
-                  <div className="chip-row" style={{ marginTop: 4 }}>
-                    {FREQS.slice(0, 4).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        className={`chip chip-sm ${line.frequency === f ? "active" : ""}`}
-                        onClick={() =>
-                          setLines((prev) =>
-                            prev.map((l) => (l.key === line.key ? { ...l, frequency: f } : l))
-                          )
-                        }
-                      >
-                        {f}
-                      </button>
-                    ))}
-                    {DAY_CHIPS.map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`chip chip-sm ${line.durationDays === d ? "active" : ""}`}
-                        onClick={() =>
-                          setLines((prev) =>
-                            prev.map((l) =>
-                              l.key === line.key ? { ...l, durationDays: d } : l
+                  <div className="chip-row" style={{ marginTop: 6 }}>
+                    <div className="seg-group" role="group" aria-label="Frequency shortcuts">
+                      {FREQS.slice(0, 4).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          className={`chip chip-sm ${line.frequency === f ? "active" : ""}`}
+                          onClick={() =>
+                            setLines((prev) =>
+                              prev.map((l) => (l.key === line.key ? { ...l, frequency: f } : l))
                             )
-                          )
-                        }
-                      >
-                        {d}d
-                      </button>
-                    ))}
+                          }
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="seg-group" role="group" aria-label="Duration shortcuts">
+                      {DAY_CHIPS.map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`chip chip-sm ${line.durationDays === d ? "active" : ""}`}
+                          onClick={() =>
+                            setLines((prev) =>
+                              prev.map((l) =>
+                                l.key === line.key ? { ...l, durationDays: d } : l
+                              )
+                            )
+                          }
+                        >
+                          {d}d
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
                 <input
@@ -707,22 +717,25 @@ export function WorkbenchPage() {
                   Remove
                 </button>
                 <div className="chip-row" style={{ gridColumn: "1 / -1" }}>
-                  {INSTR_CHIPS.map((c) => (
-                    <button
-                      key={c.en}
-                      type="button"
-                      className="chip chip-sm"
-                      onClick={() =>
-                        setLines((prev) =>
-                          prev.map((l) =>
-                            l.key === line.key ? { ...l, instruction: c.en } : l
+                  <span className="chip-label">Instr.</span>
+                  <div className="seg-group" role="group" aria-label="Instructions">
+                    {INSTR_CHIPS.map((c) => (
+                      <button
+                        key={c.en}
+                        type="button"
+                        className="chip chip-sm"
+                        onClick={() =>
+                          setLines((prev) =>
+                            prev.map((l) =>
+                              l.key === line.key ? { ...l, instruction: c.en } : l
+                            )
                           )
-                        )
-                      }
-                    >
-                      {c.en}
-                    </button>
-                  ))}
+                        }
+                      >
+                        {c.en}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             ))}
@@ -745,19 +758,21 @@ export function WorkbenchPage() {
 
           <div className="chip-row">
             <span className="chip-label">Advice</span>
-            {ADVICE_PAIRS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className="chip"
-                onClick={() => {
-                  setAdvice(p.en);
-                  setAdviceBn(p.bn);
-                }}
-              >
-                {p.label}
-              </button>
-            ))}
+            <div className="seg-group" role="group" aria-label="Advice templates">
+              {ADVICE_PAIRS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setAdvice(p.en);
+                    setAdviceBn(p.bn);
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
           </div>
           <label className="field">
             <span>Advice (EN)</span>
@@ -769,16 +784,18 @@ export function WorkbenchPage() {
           </label>
           <div className="chip-row">
             <span className="chip-label">Follow-up</span>
-            {FOLLOWUP_CHIPS.map((c) => (
-              <button
-                key={String(c.days)}
-                type="button"
-                className="chip"
-                onClick={() => setFollowUp(c.days == null ? "" : addDaysIso(c.days))}
-              >
-                {c.label}
-              </button>
-            ))}
+            <div className="seg-group" role="group" aria-label="Follow-up shortcuts">
+              {FOLLOWUP_CHIPS.map((c) => (
+                <button
+                  key={String(c.days)}
+                  type="button"
+                  className="chip"
+                  onClick={() => setFollowUp(c.days == null ? "" : addDaysIso(c.days))}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
           </div>
           <label className="field">
             <span>Follow-up date</span>
