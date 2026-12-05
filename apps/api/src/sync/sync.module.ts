@@ -69,6 +69,36 @@ class SyncController {
     };
   }
 
+  /** Recent sync conflict notes from audit (admin resolution board). */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
+  @Get("conflicts")
+  async conflicts(@Query("take") take?: string) {
+    const limit = Math.min(Math.max(Number(take) || 50, 1), 200);
+    const rows = await this.prisma.auditLog.findMany({
+      where: { action: { startsWith: "sync." } },
+      orderBy: { createdAt: "desc" },
+      take: limit * 3,
+      include: { actor: { select: { id: true, fullName: true, role: true } } },
+    });
+    const conflicts = rows
+      .map((r) => {
+        const meta = (r.meta || {}) as Record<string, unknown>;
+        const conflict = meta.conflict as Record<string, unknown> | undefined;
+        if (!conflict) return null;
+        return {
+          id: r.id,
+          createdAt: r.createdAt,
+          action: r.action,
+          actor: r.actor,
+          ...conflict,
+        };
+      })
+      .filter(Boolean)
+      .slice(0, limit);
+    return { conflicts, serverTime: new Date().toISOString() };
+  }
+
   /**
    * Accept offline outbox ops (JWT required).
    * Conflict policy: LWW by updatedAt; signed Rx create is idempotent by id.

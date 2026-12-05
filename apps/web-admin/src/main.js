@@ -122,6 +122,7 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "chambers") await renderChambers();
     if (view === "medicines") await renderMedicines();
     if (view === "otp") await renderOtpLogs();
+    if (view === "sync") await renderSyncConflicts();
     if (view === "audit") await renderAudit();
   });
 });
@@ -496,6 +497,51 @@ async function renderOtpLogs(q = "") {
     e.preventDefault();
     const fd = new FormData(e.target);
     await renderOtpLogs(String(fd.get("q") || ""));
+  });
+}
+
+async function renderSyncConflicts() {
+  const el = document.getElementById("view-sync");
+  const data = await api("/sync/conflicts?take=80");
+  const rows = data.conflicts || [];
+  el.innerHTML = `
+    <div class="bar">
+      <h2>Sync conflict board</h2>
+      <button type="button" class="secondary" id="sync-conflicts-refresh">Refresh</button>
+    </div>
+    <p class="muted">Server-recorded conflict notes from JWT sync push (LWW / idempotent Rx). Resolution already applied on push; use this to investigate multi-device issues.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Actor</th>
+          <th>Op</th>
+          <th>Entity</th>
+          <th>Resolution</th>
+          <th>Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${
+          rows.length
+            ? rows
+                .map(
+                  (r) => `<tr>
+            <td>${new Date(r.createdAt).toLocaleString()}</td>
+            <td>${r.actor?.fullName || "—"} <span class="muted small">${r.actor?.role || ""}</span></td>
+            <td><code>${r.type || r.action || "—"}</code></td>
+            <td>${r.entityType || "—"} <code class="small">${(r.entityId || "").slice(0, 8)}</code></td>
+            <td><strong>${r.resolution || "—"}</strong></td>
+            <td class="small">${r.reason || ""}</td>
+          </tr>`
+                )
+                .join("")
+            : `<tr><td colspan="6" class="muted">No conflict notes yet.</td></tr>`
+        }
+      </tbody>
+    </table>`;
+  document.getElementById("sync-conflicts-refresh")?.addEventListener("click", () => {
+    void renderSyncConflicts();
   });
 }
 
