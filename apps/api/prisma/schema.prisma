@@ -22,6 +22,14 @@ enum PrescriptionStatus {
   SUPERSEDED
 }
 
+enum LibraryKind {
+  GUIDELINE
+  ANATOMY
+  JOURNAL
+  HOWTO
+  CASE_STUDY
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String?   @unique
@@ -41,6 +49,8 @@ model User {
   auditLogs              AuditLog[]
   patientsAsOwner        Patient[]           @relation("PatientOwnerDoctor")
   syncConflictsResolved  SyncConflictCase[]  @relation("ConflictResolver")
+  libraryItemsCreated    LibraryItem[]       @relation("LibraryAuthor")
+  helperMessages         HelperMessage[]
 
   @@index([role])
   @@map("users")
@@ -273,4 +283,44 @@ model OtpDeliveryLog {
   @@index([phone])
   @@index([email])
   @@map("otp_delivery_logs")
+}
+
+/// Guidelines, anatomy, journals, how-tos, and case studies (admin-curated).
+/// `meta` holds author/source/DOI, PDF URLs, and anatomy studio kit ids.
+model LibraryItem {
+  id          String      @id @default(uuid())
+  kind        LibraryKind
+  title       String
+  summary     String
+  body        String
+  tags        String[]    @default([])
+  coverAccent String      @default("#0b5f4b") @map("cover_accent")
+  sourceUrl   String?     @map("source_url")
+  meta        Json?
+  published   Boolean     @default(true)
+  sortOrder   Int         @default(0) @map("sort_order")
+  createdById String?     @map("created_by_id")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  createdBy User? @relation("LibraryAuthor", fields: [createdById], references: [id])
+
+  @@index([kind, published, sortOrder])
+  @@map("library_items")
+}
+
+/// Doctor helper conversation turns (text; voice is a client playback preference).
+model HelperMessage {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  role      String // user | assistant
+  content   String
+  replyMode String   @default("text") @map("reply_mode") // text | voice
+  meta      Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("helper_messages")
 }

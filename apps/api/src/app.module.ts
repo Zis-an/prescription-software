@@ -4,6 +4,8 @@ import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
 import { ChambersModule } from "./chambers/chambers.module";
 import { HealthController } from "./health/health.controller";
+import { HelperModule } from "./helper/helper.module";
+import { LibraryModule } from "./library/library.module";
 import { MedicinesModule } from "./medicines/medicines.module";
 import { NotifyModule } from "./notify/notify.module";
 import { PatientsModule } from "./patients/patients.module";
@@ -27,6 +29,8 @@ import { UsersModule } from "./users/users.module";
     QueueModule,
     AuditModule,
     SyncModule,
+    LibraryModule,
+    HelperModule,
   ],
   controllers: [HealthController],
 })
