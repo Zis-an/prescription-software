@@ -172,6 +172,7 @@
   <script src="drug-kb.js"></script>
   <script src="demo-db.js"></script>
   <script src="sync-engine.js"></script>
+  <script src="pad-print.js"></script>
   <script src="app.js"></script>
   <script>
     ClinicalOSApp.initPage("workbench");
@@ -643,14 +644,42 @@
       ClinicalOSApp.toast(`Loaded ${String(rx.id).slice(0, 8)}`, "ok");
     });
 
-    function printPad() {
-      setTimeout(() => {
-        if (window.clinicalOSDesktop?.print) {
-          window.clinicalOSDesktop.print({ printBackground: true });
+    async function printPad(rxMeta) {
+      const doctor = ClinicalOSApiClient?.getSession()?.doctor || ClinicalOSDB.ensure().doctor;
+      const chamber = ClinicalOSDB.activeChamber();
+      const localeSel = document.getElementById("locale")?.value || "en";
+      const paperSel = document.getElementById("paper")?.value || "a5";
+      const ctx = {
+        patient: state.patient,
+        meds: state.meds,
+        diagnosis: els.diagnosis.value,
+        advice: els.advice.value,
+        adviceBn: els.adviceBn?.value || "",
+        complaint: els.complaint.value,
+        followUp: els.followUp?.value || "",
+        chamber,
+        doctor,
+        queueRow: state.queueRow,
+        rxMeta: rxMeta || {},
+        paper: paperSel,
+        locale: localeSel === "bn" ? "bn" : "en",
+      };
+      try {
+        if (window.ClinicalOSPadPrint) {
+          await ClinicalOSPadPrint.print(ctx);
+        } else if (window.clinicalOSDesktop?.print) {
+          await clinicalOSDesktop.print({ printBackground: true });
         } else {
           window.print();
         }
-      }, 300);
+      } catch (ex) {
+        ClinicalOSApp.toast(ex.message || "Pad print failed — falling back", "warn");
+        if (window.clinicalOSDesktop?.print) {
+          await clinicalOSDesktop.print({ printBackground: true });
+        } else {
+          window.print();
+        }
+      }
     }
 
     async function signAndPrint() {
@@ -706,7 +735,13 @@
           );
           renderHistory();
           renderQueue();
-          printPad();
+          await printPad({
+            id: signed.id,
+            version: 1,
+            authoredOn: signed.authoredOn,
+            shareToken: signed.shareToken,
+            verifyCode: signed.verifyCode,
+          });
           return;
         } catch (ex) {
           ClinicalOSApp.toast(ex.message || "Sign failed", "err");
@@ -757,7 +792,13 @@
         ClinicalOSApp.toast("Prescription signed (local only)", "ok");
       }
 
-      printPad();
+      await printPad({
+        id: rxId,
+        version: 1,
+        authoredOn: rx.signedAt,
+        shareToken,
+        verifyCode,
+      });
     }
 
     document.getElementById("btn-sign").addEventListener("click", () => void signAndPrint());

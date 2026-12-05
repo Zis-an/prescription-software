@@ -42,13 +42,13 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
 
   win.once("ready-to-show", () => win.show());
 
-  const injectApiUrl = () => {
+  const injectRuntimeGlobals = () => {
     const api = process.env.CLINICAL_OS_API_URL || "http://localhost:3001";
     win.webContents
       .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
       .catch(() => undefined);
   };
-  win.webContents.on("did-finish-load", injectApiUrl);
+  win.webContents.on("did-finish-load", injectRuntimeGlobals);
 
   const load = async () => {
     if (options.remoteUrl) {

@@ -1,7 +1,9 @@
 import { BrowserWindow, ipcMain, shell, app } from "electron";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { IpcChannels } from "../shared/channels";
 import type { AppInfo, PrintOptions, SyncStatus } from "../shared/types";
-import { ensureDataDirs } from "./paths";
+import { ensureDataDirs, resolveUiRoot } from "./paths";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
 let syncStatus: SyncStatus = {
@@ -22,6 +24,24 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
   }));
 
   ipcMain.handle(IpcChannels.DATA_PATH, async () => ensureDataDirs().root);
+
+  ipcMain.handle(IpcChannels.PRINT_ROOT, async () => resolveUiRoot("print"));
+
+  ipcMain.handle(IpcChannels.READ_PRINT_ASSET, async (_event, relativePath: string) => {
+    if (typeof relativePath !== "string" || !relativePath.trim()) {
+      throw new Error("relativePath required");
+    }
+    const root = path.resolve(resolveUiRoot("print"));
+    const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (normalized.includes("..") || path.isAbsolute(normalized)) {
+      throw new Error("Invalid print asset path");
+    }
+    const full = path.resolve(root, normalized);
+    if (!full.startsWith(root + path.sep) && full !== root) {
+      throw new Error("Print asset path escapes templates root");
+    }
+    return fs.readFile(full, "utf8");
+  });
 
   ipcMain.handle(IpcChannels.SYNC_STATUS, async (): Promise<SyncStatus> => syncStatus);
 

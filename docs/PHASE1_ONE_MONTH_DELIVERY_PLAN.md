@@ -89,12 +89,12 @@ Advanced CDSS, SMS/WhatsApp, pharmacy/patient apps, hospital/lab, billing suite,
 
 ## 9. Four-week schedule
 
-| Week | Focus | Outcome |
-|---|---|---|
-| 1 | Connect three apps; stabilize login/roles | Role access on one system |
-| 2 | Assistant queue + Admin ops | Arrival→serial→vitals→fee; admin controls |
-| 3 | Doctor shared-data prescribe path | Prescribe→save→print from shared records |
-| 4 | Harden + demo + acceptance | Signed-off skeleton baseline |
+| Week | Focus | Outcome | Status (2026-12-05) |
+|---|---|---|---|
+| 1 | Connect three apps; stabilize login/roles | Role access on one system | Done (foundation) |
+| 2 | Assistant queue + Admin ops | Arrival→serial→vitals→fee; admin controls | Done (foundation) |
+| 3 | Doctor shared-data prescribe path | Prescribe→save→print from shared records | Done (JWT + shared Postgres) |
+| 4 | Harden + demo + acceptance | Signed-off skeleton baseline | In progress — PadRender print + [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md) |
 
 ## 10–11. Team & acceptance
 

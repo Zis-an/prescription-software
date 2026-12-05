@@ -26,6 +26,9 @@ export interface PrintOptions {
 export interface ClinicalOSDesktopApi {
   getAppInfo: () => Promise<AppInfo>;
   getDataPath: () => Promise<string>;
+  getPrintRoot: () => Promise<string>;
+  /** Read a file under the print templates root (relative path only). */
+  readPrintAsset: (relativePath: string) => Promise<string>;
   getSyncStatus: () => Promise<SyncStatus>;
   reportSyncStatus: (status: SyncStatus) => Promise<void>;
   print: (options?: PrintOptions) => Promise<boolean>;
