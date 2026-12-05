@@ -252,6 +252,30 @@ th {
   font-size: 0.75rem;
   font-weight: 600;
 }
+.chamber-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 6px;
+}
+.chamber-picks .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.86rem;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: var(--ink);
+}
+.field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
 .form-inline {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) auto;

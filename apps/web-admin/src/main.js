@@ -130,21 +130,42 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
 
 async function renderDashboard() {
   const el = document.getElementById("view-dashboard");
-  const [users, chambers, medStats, audit, prescriptions] = await Promise.all([
-    api("/users"),
-    api("/chambers"),
+  const [ops, medStats, audit, prescriptions, ready] = await Promise.all([
+    api("/ops/summary").catch(() => null),
     api("/medicines/stats"),
     api("/audit?take=5"),
     api("/prescriptions?take=8").catch(() => []),
+    fetch((window.CLINICAL_OS_API_URL || "http://127.0.0.1:3001").replace(/\/$/, "") + "/ready")
+      .then((r) => r.json().catch(() => ({ status: r.ok ? "ready" : "not_ready" })))
+      .catch(() => ({ status: "unreachable" })),
   ]);
   const medTotal = medStats.reduce((n, s) => n + s._count._all, 0);
+  const c = ops?.counts || {};
   el.innerHTML = `
     <div class="bar"><h2>Dashboard</h2></div>
     <div class="stats">
-      <div class="stat"><div class="k">Users</div><div class="v">${users.length}</div></div>
-      <div class="stat"><div class="k">Chambers</div><div class="v">${chambers.length}</div></div>
-      <div class="stat"><div class="k">Medicines</div><div class="v">${medTotal}</div></div>
-      <div class="stat"><div class="k">Signed Rx (recent)</div><div class="v">${prescriptions.length}</div></div>
+      <div class="stat"><div class="k">API / DB</div><div class="v">${ready.status || "—"} / ${ops?.db ? "up" : ops ? "down" : "—"}</div></div>
+      <div class="stat"><div class="k">Active users</div><div class="v">${c.activeUsers ?? "—"}</div></div>
+      <div class="stat"><div class="k">Chambers</div><div class="v">${c.chambers ?? "—"}</div></div>
+      <div class="stat"><div class="k">Medicines</div><div class="v">${c.medicines ?? medTotal}</div></div>
+      <div class="stat"><div class="k">Signed today</div><div class="v">${c.signedRxToday ?? "—"}</div></div>
+      <div class="stat"><div class="k">Open conflicts</div><div class="v">${c.openConflicts ?? "—"}</div></div>
+      <div class="stat"><div class="k">Unassigned staff</div><div class="v">${c.staffWithoutChamber ?? "—"}</div></div>
+    </div>
+    <div class="card">
+      <strong>Ops signals</strong>
+      <p class="muted small">
+        OTP mode <code>${ops?.auth?.otpMode || "—"}</code>
+        · BMDC <code>${ops?.auth?.bmdcVerifyMode || "—"}</code>
+        · Notify <code>${ops?.notify?.mode || "—"}</code>
+        (SMS <code>${ops?.notify?.smsProvider || "—"}</code>
+        / WA <code>${ops?.notify?.whatsappProvider || "—"}</code>)
+      </p>
+      ${
+        (c.staffWithoutChamber || 0) > 0
+          ? `<p class="error">Assign chambers to ${c.staffWithoutChamber} active doctor/assistant account(s) under Users.</p>`
+          : `<p class="muted">All active doctors/assistants have at least one chamber.</p>`
+      }
     </div>
     <div class="card">
       <strong>Recent prescriptions</strong>
@@ -178,49 +199,82 @@ async function renderDashboard() {
 
 async function renderUsers() {
   const el = document.getElementById("view-users");
-  const users = await api("/users");
+  const [users, chambers] = await Promise.all([api("/users"), api("/chambers")]);
   const canSuper = state.user.role === "SUPER_ADMIN";
+  const chamberChecks = (name, selected = []) =>
+    chambers.length
+      ? `<div class="chamber-picks" data-name="${name}">
+          ${chambers
+            .map(
+              (c) => `<label class="check"><input type="checkbox" value="${c.id}" ${
+                selected.includes(c.id) ? "checked" : ""
+              }/> ${c.name}</label>`
+            )
+            .join("")}
+        </div>`
+      : `<p class="muted small">Create a chamber first, then assign staff.</p>`;
+
   el.innerHTML = `
     <div class="bar"><h2>Users</h2></div>
-    <form id="create-user" class="card form-inline">
-      <label><span>Name</span><input name="fullName" required /></label>
-      <label><span>Email</span><input name="email" type="email" /></label>
-      <label><span>Phone</span><input name="phone" /></label>
-      <label><span>Password</span><input name="password" type="password" minlength="6" /></label>
-      <label><span>Role</span>
-        <select name="role">
-          ${canSuper ? '<option value="SUPER_ADMIN">SUPER_ADMIN</option>' : ""}
-          <option value="ADMIN">ADMIN</option>
-          <option value="DOCTOR" selected>DOCTOR</option>
-          <option value="ASSISTANT">ASSISTANT</option>
-          <option value="PATIENT">PATIENT</option>
-          <option value="PHARMACIST">PHARMACIST</option>
-        </select>
-      </label>
+    <form id="create-user" class="card stack">
+      <div class="row">
+        <label><span>Name</span><input name="fullName" required /></label>
+        <label><span>Email</span><input name="email" type="email" /></label>
+        <label><span>Phone</span><input name="phone" /></label>
+        <label><span>Password</span><input name="password" type="password" minlength="6" /></label>
+        <label><span>Role</span>
+          <select name="role">
+            ${canSuper ? '<option value="SUPER_ADMIN">SUPER_ADMIN</option>' : ""}
+            <option value="ADMIN">ADMIN</option>
+            <option value="DOCTOR" selected>DOCTOR</option>
+            <option value="ASSISTANT">ASSISTANT</option>
+            <option value="PATIENT">PATIENT</option>
+            <option value="PHARMACIST">PHARMACIST</option>
+          </select>
+        </label>
+      </div>
+      <div>
+        <span class="field-label">Chambers (doctors / assistants)</span>
+        ${chamberChecks("create")}
+      </div>
       <div class="field-action"><span>Action</span><button type="submit">Create user</button></div>
     </form>
     <table>
-      <thead><tr><th>Name</th><th>Role</th><th>Email / Phone</th><th>Active</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Role</th><th>Chambers</th><th>Email / Phone</th><th>Active</th><th></th></tr></thead>
       <tbody>
         ${users
-          .map(
-            (u) => `<tr>
+          .map((u) => {
+            const assigned = (u.chambers || []).map((c) => c.id);
+            const names = (u.chambers || []).map((c) => c.name).join(", ") || "—";
+            return `<tr data-user="${u.id}">
             <td>${u.fullName}</td>
             <td><span class="badge">${u.role}</span></td>
+            <td class="small">${names}</td>
             <td>${u.email || "—"}<br/><span class="muted small">${u.phone || ""}</span></td>
             <td>${u.isActive ? "yes" : "no"}</td>
-            <td><button type="button" class="secondary" data-toggle="${u.id}" data-active="${u.isActive}">${
-              u.isActive ? "Disable" : "Enable"
-            }</button></td>
-          </tr>`
-          )
+            <td class="row-actions">
+              <button type="button" class="secondary" data-toggle="${u.id}" data-active="${u.isActive}">${
+                u.isActive ? "Disable" : "Enable"
+              }</button>
+              ${
+                u.role === "DOCTOR" || u.role === "ASSISTANT"
+                  ? `<button type="button" class="secondary" data-assign="${u.id}" data-selected="${assigned.join(",")}">Assign chambers</button>`
+                  : ""
+              }
+            </td>
+          </tr>`;
+          })
           .join("")}
       </tbody>
-    </table>`;
+    </table>
+    <div id="assign-box" class="card" hidden style="margin-top:12px"></div>`;
 
   document.getElementById("create-user").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const chamberIds = [
+      ...el.querySelectorAll('.chamber-picks[data-name="create"] input:checked'),
+    ].map((i) => i.value);
     await api("/users", {
       method: "POST",
       body: JSON.stringify({
@@ -229,6 +283,7 @@ async function renderUsers() {
         phone: fd.get("phone") || undefined,
         password: fd.get("password") || undefined,
         role: fd.get("role"),
+        chamberIds,
       }),
     });
     await renderUsers();
@@ -241,6 +296,38 @@ async function renderUsers() {
         body: JSON.stringify({ isActive: btn.dataset.active !== "true" }),
       });
       await renderUsers();
+    });
+  });
+
+  el.querySelectorAll("[data-assign]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const box = document.getElementById("assign-box");
+      const selected = String(btn.dataset.selected || "")
+        .split(",")
+        .filter(Boolean);
+      const user = users.find((u) => u.id === btn.dataset.assign);
+      box.hidden = false;
+      box.innerHTML = `
+        <strong>Assign chambers — ${user?.fullName || ""}</strong>
+        ${chamberChecks("assign", selected)}
+        <div class="row-actions" style="margin-top:10px">
+          <button type="button" id="save-assign">Save assignment</button>
+          <button type="button" class="ghost" id="cancel-assign">Cancel</button>
+        </div>`;
+      document.getElementById("cancel-assign").onclick = () => {
+        box.hidden = true;
+        box.innerHTML = "";
+      };
+      document.getElementById("save-assign").onclick = async () => {
+        const chamberIds = [
+          ...box.querySelectorAll('.chamber-picks[data-name="assign"] input:checked'),
+        ].map((i) => i.value);
+        await api(`/users/${btn.dataset.assign}`, {
+          method: "PATCH",
+          body: JSON.stringify({ chamberIds }),
+        });
+        await renderUsers();
+      };
     });
   });
 }
