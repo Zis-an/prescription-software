@@ -202,12 +202,31 @@
     };
   }
 
+  async function requestOtp(phone) {
+    return request("/auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    });
+  }
+
+  async function authStatus() {
+    return request("/auth/status");
+  }
+
+  async function verifyBmdc(bmdc, phone) {
+    return request("/auth/bmdc/verify", {
+      method: "POST",
+      body: JSON.stringify({ bmdc, phone }),
+    });
+  }
+
   async function login(credentials) {
     const body = {};
     if (credentials.email) body.email = credentials.email;
     if (credentials.phone) body.phone = credentials.phone;
     if (credentials.password) body.password = credentials.password;
     if (credentials.otp) body.otp = credentials.otp;
+    if (credentials.bmdc) body.bmdc = credentials.bmdc;
 
     const data = await request("/auth/login", {
       method: "POST",
@@ -225,6 +244,7 @@
       chambers: mapChambers(me),
       activeChamberId: mapChambers(me)[0]?.id || null,
       loggedInAt: new Date().toISOString(),
+      auth: data.auth || null,
     };
     setSession(session);
     hydrateLocalDemo(session);
@@ -394,6 +414,9 @@
     getToken,
     getSession,
     login,
+    requestOtp,
+    authStatus,
+    verifyBmdc,
     logout,
     refreshSession,
     hydrateLocalDemo,

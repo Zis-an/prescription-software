@@ -40,7 +40,7 @@
     <section class="login-panel">
       <form class="login-card" id="login-form" autocomplete="on">
         <h2>Doctor sign-in</h2>
-        <p class="lede">Authenticate against the Clinical OS API (JWT). Demo OTP still works for the seeded doctor.</p>
+        <p class="lede">JWT login with BM&amp;DC check + SMS OTP. Demo mode still accepts <kbd>123456</kbd>; use Send OTP to exercise the gateway.</p>
 
         <div class="stack">
           <label class="field">
@@ -55,12 +55,14 @@
             <span>One-time password</span>
             <input id="otp" type="text" name="otp" inputmode="numeric" maxlength="6" placeholder="123456" value="123456" required />
           </label>
+          <button class="btn btn-secondary btn-block" type="button" id="btn-send-otp">Send OTP</button>
           <button class="btn btn-block" type="submit" id="btn-submit">Continue to workbench</button>
-          <button class="btn btn-secondary btn-block" type="button" id="btn-demo">Local demo only (no API)</button>
+          <button class="btn btn-ghost btn-block" type="button" id="btn-demo">Local demo only (no API)</button>
         </div>
 
         <p class="muted small" id="login-hint" style="margin:16px 0 0">
-          Seed doctor: <kbd>+8801711000000</kbd> · OTP <kbd>123456</kbd> · API <span id="api-base-label"></span>
+          Seed: <kbd>+8801711000000</kbd> · BMDC <kbd>A-54321</kbd> · demo OTP <kbd>123456</kbd> · API <span id="api-base-label"></span>
+          · auth <span id="auth-mode-label">…</span>
         </p>
         <p class="muted small" id="login-error" style="margin:8px 0 0;color:#b42318" hidden></p>
       </form>
@@ -81,6 +83,16 @@
     const form = document.getElementById("login-form");
     const errEl = document.getElementById("login-error");
     const submitBtn = document.getElementById("btn-submit");
+    const sendOtpBtn = document.getElementById("btn-send-otp");
+    const modeLabel = document.getElementById("auth-mode-label");
+
+    ClinicalOSApiClient.authStatus()
+      .then((st) => {
+        modeLabel.textContent = `OTP ${st.otp?.mode || "?"} · BMDC ${st.bmdc?.mode || "?"}`;
+      })
+      .catch(() => {
+        modeLabel.textContent = "API offline";
+      });
 
     // Already signed in → workbench
     if (ClinicalOSApiClient.isAuthed()) {
@@ -99,6 +111,28 @@
       location.href = "workbench.html";
     }
 
+    sendOtpBtn.addEventListener("click", async () => {
+      showError("");
+      const phone = document.getElementById("phone").value.trim();
+      sendOtpBtn.disabled = true;
+      sendOtpBtn.textContent = "Sending…";
+      try {
+        const res = await ClinicalOSApiClient.requestOtp(phone);
+        const hint = res.dryRun
+          ? `OTP dry-run (check API logs)${res.demoHint ? " · " + res.demoHint : ""}`
+          : `OTP sent · expires in ${res.expiresInSec}s`;
+        ClinicalOSApp.toast(hint, "ok");
+        document.getElementById("otp").value = "";
+        document.getElementById("otp").focus();
+      } catch (ex) {
+        showError(ex.message || "OTP request failed");
+        ClinicalOSApp.toast(ex.message || "OTP request failed", "err");
+      } finally {
+        sendOtpBtn.disabled = false;
+        sendOtpBtn.textContent = "Send OTP";
+      }
+    });
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       showError("");
@@ -109,10 +143,11 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "Signing in…";
       try {
-        const session = await ClinicalOSApiClient.login({ phone, otp });
-        if (bmdc && session.doctor.bmdc && session.doctor.bmdc !== bmdc) {
-          ClinicalOSApp.toast("BM&DC on file differs from form — using server value", "warn");
+        const pre = await ClinicalOSApiClient.verifyBmdc(bmdc, phone).catch(() => null);
+        if (pre && pre.ok === false) {
+          throw new Error(pre.reason || "BMDC check failed");
         }
+        const session = await ClinicalOSApiClient.login({ phone, otp, bmdc });
         ClinicalOSApp.toast(`Signed in as ${session.doctor.name}`, "ok");
         location.href = "workbench.html";
       } catch (ex) {
