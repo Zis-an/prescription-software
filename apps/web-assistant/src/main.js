@@ -1,3 +1,5 @@
+import { enableVoiceFields } from "./voice-field.js";
+
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
   import.meta.env.VITE_API_URL ||
@@ -51,6 +53,7 @@ async function boot() {
     const sel = document.getElementById("chamber");
     sel.innerHTML = chambers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
     await refreshQueue();
+    enableVoiceFields(document);
     // Prefill seeded Karim for the clinic-day demo loop
     const pq = document.getElementById("pq");
     if (pq?.value) await fillPatients(pq.value).catch(() => {});

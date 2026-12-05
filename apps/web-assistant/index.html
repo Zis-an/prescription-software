@@ -59,6 +59,40 @@
         line-height: 1.2;
         min-height: 1.2em;
       }
+      .field-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 1.2em;
+      }
+      .field-head > span {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+      }
+      .voice-mic {
+        height: 26px;
+        padding: 0 8px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        border-radius: 4px;
+        background: #fff;
+        color: var(--accent);
+        border: 1px solid var(--line-strong);
+      }
+      .voice-mic.listening {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      .voice-tip {
+        margin: 0 0 10px;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
       input,
       select {
         width: 100%;
@@ -188,6 +222,8 @@
         </div>
         <div class="card">
           <h3>Register patient</h3>
+          <p class="voice-tip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically.</p>
+          <p id="voice-tip" class="voice-tip error" hidden>Voice dictation needs Chrome/Edge and microphone permission.</p>
           <form id="create-patient" class="row row-register">
             <label class="field"><span>Name</span><input name="name" required placeholder="Karim Hossain" /></label>
             <label class="field"><span>Phone</span><input name="phone" placeholder="+8801811000001" /></label>
@@ -198,6 +234,7 @@
                 <option value="">—</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
+                <option value="others">Others</option>
               </select>
             </label>
             <div class="field-action">
