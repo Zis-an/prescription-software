@@ -132,15 +132,18 @@ model Prescription {
   patientId     String             @map("patient_id")
   doctorId      String             @map("doctor_id")
   chamberId     String?            @map("chamber_id")
-  status        PrescriptionStatus @default(DRAFT)
-  version       Int                @default(1)
-  diagnosis     String?
-  advice        String?
-  shareToken    String?            @unique @map("share_token")
-  verifyCode    String?            @unique @map("verify_code")
-  signedAt      DateTime?          @map("signed_at")
-  createdAt     DateTime           @default(now()) @map("created_at")
-  updatedAt     DateTime           @updatedAt @map("updated_at")
+  status          PrescriptionStatus @default(DRAFT)
+  version         Int                @default(1)
+  chiefComplaint  String?            @map("chief_complaint")
+  diagnosis       String?
+  advice          String?
+  adviceBn        String?            @map("advice_bn")
+  followUpDate    String?            @map("follow_up_date")
+  shareToken      String?            @unique @map("share_token")
+  verifyCode      String?            @unique @map("verify_code")
+  signedAt        DateTime?          @map("signed_at")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
 
   patient Patient          @relation(fields: [patientId], references: [id])
   doctor  User             @relation("DoctorPrescriptions", fields: [doctorId], references: [id])
@@ -164,6 +167,7 @@ model MedicationLine {
   frequency      String?
   duration       String?
   instructions   String?
+  instructionsBn String? @map("instructions_bn")
   sortOrder      Int     @default(0) @map("sort_order")
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)

@@ -31,14 +31,18 @@ class MedLineDto {
   @IsOptional() @IsString() frequency?: string;
   @IsOptional() @IsString() duration?: string;
   @IsOptional() @IsString() instructions?: string;
+  @IsOptional() @IsString() instructionsBn?: string;
   @IsOptional() @IsString() medicineId?: string;
 }
 
 class SignPrescriptionDto {
   @IsUUID() patientId!: string;
   @IsOptional() @IsUUID() chamberId?: string;
+  @IsOptional() @IsString() chiefComplaint?: string;
   @IsOptional() @IsString() diagnosis?: string;
   @IsOptional() @IsString() advice?: string;
+  @IsOptional() @IsString() adviceBn?: string;
+  @IsOptional() @IsString() followUpDate?: string;
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => MedLineDto)
@@ -98,15 +102,26 @@ class PrescriptionsController {
         patientId: dto.patientId,
         doctorId: req.user.id,
         chamberId: dto.chamberId,
+        chiefComplaint: dto.chiefComplaint,
         diagnosis: dto.diagnosis,
         advice: dto.advice,
+        adviceBn: dto.adviceBn,
+        followUpDate: dto.followUpDate,
         status: PrescriptionStatus.SIGNED,
         signedAt: new Date(),
         shareToken,
         verifyCode,
         lines: {
           create: dto.lines.map((line, i) => ({
-            ...line,
+            brand: line.brand,
+            generic: line.generic,
+            strength: line.strength,
+            dose: line.dose,
+            frequency: line.frequency,
+            duration: line.duration,
+            instructions: line.instructions,
+            instructionsBn: line.instructionsBn,
+            medicineId: line.medicineId,
             sortOrder: i,
           })),
         },
