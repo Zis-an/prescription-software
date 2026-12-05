@@ -54,6 +54,7 @@ function apiBase(): string {
   if (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) {
     return String(window.CLINICAL_OS_API_URL).replace(/\/$/, "");
   }
+  if (import.meta.env.DEV) return "/api";
   if (import.meta.env.VITE_API_URL) {
     return String(import.meta.env.VITE_API_URL).replace(/\/$/, "");
   }

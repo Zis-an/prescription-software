@@ -1,6 +1,11 @@
 import type {
   Chamber,
   DoctorSession,
+  HelperAskResult,
+  HelperContact,
+  HelperMessage,
+  LibraryItem,
+  LibraryKind,
   MedicineHit,
   Patient,
   Prescription,
@@ -27,6 +32,8 @@ export function apiBase(): string {
   if (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) {
     return String(window.CLINICAL_OS_API_URL).replace(/\/$/, "");
   }
+  // Browser/dev: Vite `/api` proxy first (avoids cross-origin / private-network blocks).
+  if (import.meta.env.DEV) return "/api";
   if (import.meta.env.VITE_API_URL) {
     return String(import.meta.env.VITE_API_URL).replace(/\/$/, "");
   }
@@ -376,4 +383,38 @@ export async function probeHealth(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function listLibrary(opts: { kind?: LibraryKind | ""; q?: string } = {}): Promise<LibraryItem[]> {
+  const params = new URLSearchParams();
+  if (opts.kind) params.set("kind", opts.kind);
+  if (opts.q) params.set("q", opts.q);
+  const qs = params.toString();
+  return request<LibraryItem[]>(`/library${qs ? `?${qs}` : ""}`);
+}
+
+export async function getLibraryItem(id: string): Promise<LibraryItem> {
+  return request<LibraryItem>(`/library/${encodeURIComponent(id)}`);
+}
+
+export async function helperContacts(): Promise<HelperContact[]> {
+  return request<HelperContact[]>("/helper/contacts");
+}
+
+export async function helperHistory(): Promise<HelperMessage[]> {
+  return request<HelperMessage[]>("/helper/history");
+}
+
+export async function clearHelperHistory(): Promise<void> {
+  await request("/helper/history", { method: "DELETE" });
+}
+
+export async function askHelper(
+  message: string,
+  replyMode: "text" | "voice" = "text"
+): Promise<HelperAskResult> {
+  return request<HelperAskResult>("/helper/ask", {
+    method: "POST",
+    body: JSON.stringify({ message, replyMode }),
+  });
 }

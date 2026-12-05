@@ -77,6 +77,64 @@ export interface MedicineHit {
   tags: string[];
 }
 
+export type LibraryKind = "GUIDELINE" | "ANATOMY" | "JOURNAL" | "HOWTO" | "CASE_STUDY";
+
+export type LibraryMeta = {
+  author?: string;
+  source?: string;
+  doi?: string;
+  specialty?: string;
+  previewUrl?: string;
+  downloadUrl?: string;
+  /** Interactive 3D kit id: heart | lungs | abdomen | brain | coronary */
+  modelKit?: string;
+  embedUrl?: string;
+  [key: string]: unknown;
+};
+
+export interface LibraryItem {
+  id: string;
+  kind: LibraryKind;
+  title: string;
+  summary: string;
+  body: string;
+  tags: string[];
+  coverAccent: string;
+  sourceUrl: string | null;
+  meta?: LibraryMeta | null;
+  published: boolean;
+  sortOrder: number;
+  updatedAt?: string;
+}
+
+export interface HelperContact {
+  id: string;
+  fullName: string;
+  role: string;
+  phone: string | null;
+  email: string | null;
+  label: string;
+}
+
+export interface HelperMessage {
+  id: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  replyMode: string;
+  meta?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface HelperAskResult {
+  reply: HelperMessage;
+  speak: boolean;
+  contacts: HelperContact[];
+  libraryHits: Array<{ id: string; title: string; kind: string; summary?: string }>;
+  steps: string[];
+  suggestions?: string[];
+  intent: string;
+}
+
 export interface RxLineDraft {
   key: string;
   medicineId?: string;
