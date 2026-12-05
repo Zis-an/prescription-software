@@ -1,12 +1,34 @@
 import { BrowserWindow, Menu, shell } from "electron";
 import { openPanelWindow } from "./window";
-import { resolveDoctorPage } from "./paths";
+import {
+  DOCTOR_VITE_DEV_URL,
+  resolveDoctorLoadTarget,
+  resolveDoctorPage,
+  useViteDoctorUi,
+} from "./paths";
 
 export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
-  const navigateDoctor = (page: string) => {
+  const navigateDoctor = (page: string, hashRoute?: string) => {
     const win = getWindow();
     if (!win) return;
-    win.loadFile(resolveDoctorPage(page)).catch(console.error);
+
+    if (useViteDoctorUi() || process.env.CLINICAL_OS_URL) {
+      const remote = process.env.CLINICAL_OS_URL;
+      const target = resolveDoctorLoadTarget(page);
+      const base =
+        remote ||
+        (target.type === "url" ? target.target : null) ||
+        DOCTOR_VITE_DEV_URL;
+      const route = hashRoute || "/login";
+      if (remote || target.type === "url") {
+        void win.loadURL(`${base.replace(/\/$/, "")}/#${route}`);
+      } else {
+        void win.loadFile(target.target, { hash: route });
+      }
+    } else {
+      win.loadFile(resolveDoctorPage(page)).catch(console.error);
+    }
+
     if (win.isMinimized()) win.restore();
     win.focus();
   };
@@ -56,10 +78,26 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
     {
       label: "Doctor",
       submenu: [
-        { label: "Sign in", accelerator: "CmdOrCtrl+0", click: () => navigateDoctor("login.html") },
-        { label: "Workbench", accelerator: "CmdOrCtrl+1", click: () => navigateDoctor("workbench.html") },
-        { label: "Patients", accelerator: "CmdOrCtrl+2", click: () => navigateDoctor("patients.html") },
-        { label: "Queue", accelerator: "CmdOrCtrl+3", click: () => navigateDoctor("queue.html") },
+        {
+          label: "Sign in",
+          accelerator: "CmdOrCtrl+0",
+          click: () => navigateDoctor("login.html", "/login"),
+        },
+        {
+          label: "Workbench",
+          accelerator: "CmdOrCtrl+1",
+          click: () => navigateDoctor("workbench.html", "/workbench"),
+        },
+        {
+          label: "Patients",
+          accelerator: "CmdOrCtrl+2",
+          click: () => navigateDoctor("patients.html", "/patients"),
+        },
+        {
+          label: "Queue",
+          accelerator: "CmdOrCtrl+3",
+          click: () => navigateDoctor("queue.html", "/queue"),
+        },
       ],
     },
     {

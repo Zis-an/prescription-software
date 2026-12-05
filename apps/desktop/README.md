@@ -72,12 +72,23 @@ Local data folders (created on boot):
 
 Panels call the API at `CLINICAL_OS_API_URL` (default `http://localhost:3001`).
 
+## Doctor React/Vite
+
+```bash
+# Terminal A
+cd ../web-doctor && npm install && npm run dev
+
+# Terminal B
+npm run start:doctor-vite
+```
+
+Or load built dist: `npm run build --prefix ../web-doctor` then `npm run start:doctor-vite-dist`.
+
 ## Next development steps
 
-1. Port doctor HTML stubs → React/Vite (or load Next PWA via `CLINICAL_OS_URL`)
-2. Wire SQLite / encrypted local DB under `getDataPath()`
-3. Conflict-aware sync polish + PgBouncer at scale
-4. Hook print CSS from `templates/` print pads
-5. Add auto-update when staging builds exist
+1. Finish React doctor port (pad print, Phase A–D, sync UI) then cut default off HTML prototype
+2. Hook print CSS from `templates/` print pads in React workbench
+3. Add auto-update when staging builds exist
+4. PgBouncer at scale when multi-clinic load requires it
 
 See root `DEVELOPMENT_PLAN.md` for product scope.

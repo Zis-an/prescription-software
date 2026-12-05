@@ -9,7 +9,7 @@
   "productName": "Clinical OS",
   "scripts": {
     "postinstall": "node scripts/ensure-electron.js",
-    "build:panels": "npm run build --prefix ../web-admin && npm run build --prefix ../web-assistant && npm run build --prefix ../web-patient && npm run build --prefix ../web-pharmacy",
+    "build:panels": "npm run build --prefix ../web-admin && npm run build --prefix ../web-assistant && npm run build --prefix ../web-patient && npm run build --prefix ../web-pharmacy && npm run build --prefix ../web-doctor",
     "dev": "npm run build:panels && npm run build:main && electron .",
     "dev:main": "npm run build:main && electron .",
     "dev:watch": "tsc -p tsconfig.json --watch",
@@ -17,6 +17,8 @@
     "start": "electron .",
     "start:doctor": "cross-env CLINICAL_OS_ENTRY=doctor electron .",
     "start:remote": "cross-env CLINICAL_OS_URL=http://localhost:3000 electron .",
+    "start:doctor-vite": "cross-env CLINICAL_OS_DOCTOR_UI=vite CLINICAL_OS_URL=http://localhost:5177 electron .",
+    "start:doctor-vite-dist": "cross-env CLINICAL_OS_DOCTOR_UI=vite electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pack": "npm run build:panels && npm run build:main && electron-builder --dir",
     "dist": "npm run build:panels && npm run build:main && electron-builder",

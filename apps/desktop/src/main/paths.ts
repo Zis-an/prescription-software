@@ -11,6 +11,15 @@ const PANEL_DEV_PORTS: Record<PanelKind, number> = {
   pharmacy: 5176,
 };
 
+/** Prefer React/Vite doctor when CLINICAL_OS_DOCTOR_UI=vite|react */
+export function useViteDoctorUi(): boolean {
+  const v = String(process.env.CLINICAL_OS_DOCTOR_UI || "").toLowerCase();
+  return v === "vite" || v === "react";
+}
+
+export const DOCTOR_VITE_DEV_URL = "http://localhost:5177";
+
+
 function repoRoot(): string {
   return path.resolve(__dirname, "..", "..", "..", "..");
 }
@@ -35,6 +44,9 @@ export function resolveUiRoot(kind: "doctor" | "print" | PanelKind): string {
 
   const root = repoRoot();
   if (kind === "doctor") {
+    if (useViteDoctorUi()) {
+      return path.join(root, "apps", "web-doctor", "dist");
+    }
     return path.join(root, "app-templates", "frontend", "clinical-os-doctor");
   }
   if (kind === "print") {
@@ -45,6 +57,20 @@ export function resolveUiRoot(kind: "doctor" | "print" | PanelKind): string {
 
 export function resolveDoctorPage(page = "workbench.html"): string {
   return path.join(resolveUiRoot("doctor"), page);
+}
+
+/** Prefer built web-doctor dist; fall back to Vite dev URL when dist is missing. */
+export function resolveDoctorLoadTarget(
+  page = "login.html"
+): { type: "file" | "url"; target: string } {
+  if (useViteDoctorUi()) {
+    const index = path.join(resolveUiRoot("doctor"), "index.html");
+    if (fs.existsSync(index)) {
+      return { type: "file", target: index };
+    }
+    return { type: "url", target: DOCTOR_VITE_DEV_URL };
+  }
+  return { type: "file", target: resolveDoctorPage(page) };
 }
 
 export function resolvePanelIndex(kind: PanelKind): string {

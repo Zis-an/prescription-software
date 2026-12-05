@@ -2,6 +2,7 @@ import { BrowserWindow } from "electron";
 import path from "node:path";
 import {
   PanelKind,
+  resolveDoctorLoadTarget,
   resolveDoctorPage,
   resolvePanelLoadTarget,
 } from "./paths";
@@ -75,12 +76,17 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     }
 
     try {
-      await win.loadFile(resolveDoctorPage(page || "login.html"));
+      const doctorTarget = resolveDoctorLoadTarget(page || "login.html");
+      if (doctorTarget.type === "url") {
+        await win.loadURL(doctorTarget.target);
+      } else {
+        await win.loadFile(doctorTarget.target);
+      }
     } catch (err) {
       console.error("Failed to load doctor UI:", err);
       await win.loadURL(
         `data:text/html,${encodeURIComponent(
-          `<h1>Clinical OS</h1><p>Could not load UI. Run from repo root and ensure doctor templates exist.</p><pre>${String(err)}</pre>`
+          `<h1>Clinical OS</h1><p>Could not load UI. Run from repo root and ensure doctor templates exist, or start apps/web-doctor (port 5177) with CLINICAL_OS_DOCTOR_UI=vite.</p><pre>${String(err)}</pre>`
         )}`
       );
     }
