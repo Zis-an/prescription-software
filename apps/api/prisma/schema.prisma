@@ -28,11 +28,13 @@ model User {
   phone        String?   @unique
   passwordHash String?   @map("password_hash")
   fullName     String    @map("full_name")
-  bmdcNumber   String?   @map("bmdc_number")
-  role         Role
-  isActive     Boolean   @default(true) @map("is_active")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  bmdcNumber     String?   @map("bmdc_number")
+  /// Set when BMDC number passes format (or external) verification
+  bmdcVerifiedAt DateTime? @map("bmdc_verified_at")
+  role           Role
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
   chambers         UserChamber[]
   prescriptions    Prescription[] @relation("DoctorPrescriptions")
