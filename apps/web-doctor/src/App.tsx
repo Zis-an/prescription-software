@@ -1,0 +1,46 @@
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "./components/AppShell";
+import { AuthProvider, useAuth } from "./lib/auth";
+import { ToastProvider } from "./lib/toast";
+import { LoginPage } from "./pages/LoginPage";
+import { PatientsPage } from "./pages/PatientsPage";
+import { QueuePage } from "./pages/QueuePage";
+import { WorkbenchPage } from "./pages/WorkbenchPage";
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { session, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="login-panel">
+        <p className="muted">Restoring session…</p>
+      </div>
+    );
+  }
+  if (!session) return <Navigate to="/login" replace />;
+  return children;
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            element={
+              <RequireAuth>
+                <AppShell />
+              </RequireAuth>
+            }
+          >
+            <Route path="/workbench" element={<WorkbenchPage />} />
+            <Route path="/patients" element={<PatientsPage />} />
+            <Route path="/queue" element={<QueuePage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/workbench" replace />} />
+        </Routes>
+      </AuthProvider>
+    </ToastProvider>
+  );
+}

@@ -1,0 +1,379 @@
+import type {
+  Chamber,
+  DoctorSession,
+  MedicineHit,
+  Patient,
+  Prescription,
+  QueueRow,
+} from "./types";
+
+const TOKEN_KEY = "cos.doctor.token";
+const SESSION_KEY = "cos.doctor.session";
+
+const PENICILLIN_RE =
+  /\b(penicillin|amoxicillin|ampicillin|flucloxacillin|cloxacillin|piperacillin|benzathine|phenoxymethylpenicillin)\b/i;
+
+function clinicalTags(generic: string, system?: string, form?: string): string[] {
+  const tags = [system, form].filter(Boolean) as string[];
+  if (PENICILLIN_RE.test(String(generic || ""))) tags.push("penicillin");
+  if (/\bibuprofen\b/i.test(String(generic || ""))) tags.push("nsaid");
+  if (/\bsulfa|sulfamethoxazole|co-?trimoxazole\b/i.test(String(generic || ""))) {
+    tags.push("sulfa");
+  }
+  return tags;
+}
+
+export function apiBase(): string {
+  if (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) {
+    return String(window.CLINICAL_OS_API_URL).replace(/\/$/, "");
+  }
+  if (import.meta.env.VITE_API_URL) {
+    return String(import.meta.env.VITE_API_URL).replace(/\/$/, "");
+  }
+  const meta = document.querySelector('meta[name="clinical-os-api"]');
+  if (meta?.getAttribute("content")) {
+    return String(meta.getAttribute("content")).replace(/\/$/, "");
+  }
+  return "http://localhost:3001";
+}
+
+export function getToken(): string {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+
+function setToken(token: string) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem("cos.sync.token", token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem("cos.sync.token");
+  }
+}
+
+export function getSession(): DoctorSession | null {
+  try {
+    return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function setSession(session: DoctorSession | null) {
+  if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  else localStorage.removeItem(SESSION_KEY);
+}
+
+export function isAuthed(): boolean {
+  return !!getToken();
+}
+
+export function clearAuth() {
+  setToken("");
+  setSession(null);
+}
+
+async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`${apiBase()}${path}`, { ...options, headers });
+  if (res.status === 401) {
+    clearAuth();
+    throw new Error("Session expired — sign in again");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: res.statusText }));
+    const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+    throw new Error(msg || res.statusText || "API request failed");
+  }
+  if (res.status === 204) return null as T;
+  const text = await res.text();
+  if (!text) return null as T;
+  return JSON.parse(text) as T;
+}
+
+function mapUserToDoctor(user: Record<string, unknown>) {
+  return {
+    id: String(user.id),
+    name: String(user.fullName || ""),
+    qualification: String(user.qualification || "MBBS"),
+    bmdc: String(user.bmdcNumber || "—"),
+    phone: String(user.phone || ""),
+    email: String(user.email || ""),
+    specialty: String(user.specialty || ""),
+    role: String(user.role || ""),
+  };
+}
+
+function mapChambers(user: Record<string, unknown>): Chamber[] {
+  const links = (user.chambers as Array<Record<string, unknown>>) || [];
+  return links.map((uc, i) => {
+    const c = (uc.chamber as Record<string, unknown>) || uc;
+    return {
+      id: String(c.id),
+      name: String(c.name || ""),
+      address: String(c.address || ""),
+      phone: String(c.phone || ""),
+      hours: String(c.hours || ""),
+      fee: Number(c.feeBdt ?? 0),
+      feeBdt: Number(c.feeBdt ?? 0),
+      logoUrl: String(c.logoUrl || ""),
+      padAccent: String(c.padAccent || "#0b5f4b"),
+      paperDefault: String(c.paperDefault || "a5"),
+      active: i === 0 || !!c.isActive,
+      isActive: c.isActive !== false,
+    };
+  });
+}
+
+function mapPatient(p: Record<string, unknown> | null): Patient | null {
+  if (!p) return null;
+  return {
+    id: String(p.id),
+    name: String(p.name || ""),
+    nameBn: String(p.nameBn || ""),
+    ageYears: (p.ageYears as number | null) ?? null,
+    sex: String(p.sex || ""),
+    phone: String(p.phone || ""),
+    allergies: (p.allergies as string[]) || [],
+    conditions: (p.conditions as string[]) || [],
+    lastVisit: p.updatedAt ? String(p.updatedAt).slice(0, 10) : "",
+    weightKg: (p.weightKg as number | null) ?? null,
+    heightCm: (p.heightCm as number | null) ?? null,
+    bloodGroup: String(p.bloodGroup || ""),
+    address: String(p.address || ""),
+    chronicMeds: (p.chronicMeds as string[]) || [],
+  };
+}
+
+function mapQueueRow(row: Record<string, unknown>): QueueRow {
+  const vitals = (row.vitalsJson || row.vitals || null) as Record<string, unknown> | null;
+  return {
+    id: String(row.id),
+    serial: Number(row.serial),
+    status: String(row.status || ""),
+    feeBdt: (row.feeBdt as number | null) ?? null,
+    patientId: String(row.patientId || (row.patient as { id?: string })?.id || ""),
+    patient: mapPatient((row.patient as Record<string, unknown>) || null),
+    vitals,
+    checkedInAt: row.createdAt
+      ? new Date(String(row.createdAt)).toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "—",
+    chamberId: String(row.chamberId || ""),
+  };
+}
+
+function mapPrescription(rx: Record<string, unknown>): Prescription {
+  const lines = (rx.lines as Array<Record<string, unknown>>) || [];
+  return {
+    id: String(rx.id),
+    patientId: String(rx.patientId),
+    chamberId: String(rx.chamberId),
+    status: String(rx.status || "").toLowerCase(),
+    chiefComplaint: String(rx.chiefComplaint || ""),
+    diagnosis: String(rx.diagnosis || ""),
+    advice: String(rx.advice || ""),
+    adviceBn: String(rx.adviceBn || ""),
+    followUpDate: rx.followUpDate ? String(rx.followUpDate).slice(0, 10) : "",
+    authoredOn: String(rx.signedAt || rx.createdAt || new Date().toISOString()),
+    shareToken: rx.shareToken ? String(rx.shareToken) : undefined,
+    verifyCode: rx.verifyCode ? String(rx.verifyCode) : undefined,
+    medications: lines.map((l, i) => ({
+      drugId: String(l.medicineId || l.externalId || `line-${i}`),
+      medicineId: l.medicineId ? String(l.medicineId) : undefined,
+      brand: String(l.brand || ""),
+      generic: String(l.generic || ""),
+      strength: String(l.strength || ""),
+      dose: String(l.dose || ""),
+      frequency: String(l.frequency || "OD"),
+      durationDays: parseInt(String(l.duration || "").replace(/\D/g, ""), 10) || 5,
+      instruction: String(l.instructions || ""),
+    })),
+  };
+}
+
+export async function authStatus() {
+  return request<{ otp?: { mode?: string }; bmdc?: { mode?: string } }>("/auth/status");
+}
+
+export async function requestOtp(phone: string) {
+  return request<{
+    channels?: string[];
+    dryRun?: boolean;
+    demoHint?: string;
+    email?: string;
+    expiresInSec?: number;
+  }>("/auth/otp/request", {
+    method: "POST",
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function verifyBmdc(bmdc: string, phone: string) {
+  return request<{ ok?: boolean; reason?: string }>("/auth/bmdc/verify", {
+    method: "POST",
+    body: JSON.stringify({ bmdc, phone }),
+  });
+}
+
+export async function login(credentials: {
+  phone: string;
+  otp: string;
+  bmdc: string;
+}): Promise<DoctorSession> {
+  const data = await request<{ accessToken: string; auth?: Record<string, unknown> }>(
+    "/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }
+  );
+  setToken(data.accessToken);
+  const me = await request<Record<string, unknown>>("/auth/me");
+  if (me.role !== "DOCTOR" && me.role !== "SUPER_ADMIN" && me.role !== "ADMIN") {
+    clearAuth();
+    throw new Error("Doctor access required");
+  }
+  const chambers = mapChambers(me);
+  const session: DoctorSession = {
+    user: me,
+    doctor: mapUserToDoctor(me),
+    chambers,
+    activeChamberId: chambers[0]?.id || null,
+    loggedInAt: new Date().toISOString(),
+    auth: data.auth || null,
+  };
+  setSession(session);
+  return session;
+}
+
+export async function refreshSession(): Promise<DoctorSession | null> {
+  if (!getToken()) return null;
+  const me = await request<Record<string, unknown>>("/auth/me");
+  const chambers = mapChambers(me);
+  const prev = getSession();
+  const session: DoctorSession = {
+    user: me,
+    doctor: mapUserToDoctor(me),
+    chambers,
+    activeChamberId: prev?.activeChamberId || chambers[0]?.id || null,
+    loggedInAt: prev?.loggedInAt || new Date().toISOString(),
+  };
+  setSession(session);
+  return session;
+}
+
+export function logout() {
+  clearAuth();
+}
+
+export function activeChamberId(): string | null {
+  const session = getSession();
+  return session?.activeChamberId || session?.chambers?.[0]?.id || null;
+}
+
+export function setActiveChamberId(id: string): string | null {
+  const session = getSession();
+  if (!session || !id) return null;
+  if (session.chambers.length && !session.chambers.some((c) => c.id === id)) return null;
+  const next = { ...session, activeChamberId: id };
+  setSession(next);
+  return id;
+}
+
+export async function searchMedicines(query: string, limit = 12): Promise<MedicineHit[]> {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  params.set("limit", String(limit));
+  const rows = await request<Array<Record<string, unknown>>>(`/medicines/search?${params}`);
+  return rows.map((m) => ({
+    id: String(m.externalId || m.id),
+    medicineId: String(m.id),
+    brand: String(m.brand || ""),
+    generic: String(m.generic || ""),
+    strength: String(m.strength || ""),
+    form: String(m.form || ""),
+    company: String(m.company || ""),
+    dar: String(m.dar || ""),
+    system: String(m.system || ""),
+    useFor: String(m.useFor || ""),
+    priceBdt: (m.priceBdt as number | null) ?? null,
+    tags: clinicalTags(String(m.generic || ""), String(m.system || ""), String(m.form || "")),
+  }));
+}
+
+export async function searchPatients(q: string): Promise<Patient[]> {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  const rows = await request<Array<Record<string, unknown>>>(`/patients?${params}`);
+  return rows.map((p) => mapPatient(p)!).filter(Boolean);
+}
+
+export async function getPatient(id: string): Promise<Patient | null> {
+  return mapPatient(await request<Record<string, unknown>>(`/patients/${id}`));
+}
+
+export async function listQueue(chamberId: string): Promise<QueueRow[]> {
+  if (!chamberId) return [];
+  const rows = await request<Array<Record<string, unknown>>>(
+    `/queue?chamberId=${encodeURIComponent(chamberId)}`
+  );
+  return rows.map(mapQueueRow);
+}
+
+export async function updateQueueStatus(id: string, status: string) {
+  return request(`/queue/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function prescriptionsForPatient(patientId: string): Promise<Prescription[]> {
+  const rows = await request<Array<Record<string, unknown>>>(
+    `/prescriptions?patientId=${encodeURIComponent(patientId)}&take=30`
+  );
+  return rows.map(mapPrescription);
+}
+
+export async function signPrescription(payload: Record<string, unknown>): Promise<Prescription> {
+  const rx = await request<Record<string, unknown>>("/prescriptions/sign", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return mapPrescription(rx);
+}
+
+export async function sharePrescription(id: string, opts: { channel?: string; phone?: string } = {}) {
+  return request(`/prescriptions/${encodeURIComponent(id)}/share`, {
+    method: "POST",
+    body: JSON.stringify({
+      channel: opts.channel || "sms",
+      phone: opts.phone || undefined,
+    }),
+  });
+}
+
+export function patientShareUrl(shareToken: string): string {
+  const base =
+    window.CLINICAL_OS_PATIENT_URL ||
+    import.meta.env.VITE_PATIENT_URL ||
+    (apiBase().includes("3001") ? "http://localhost:5175" : apiBase());
+  return `${String(base).replace(/\/$/, "")}/?token=${encodeURIComponent(shareToken)}`;
+}
+
+export async function probeHealth(): Promise<boolean> {
+  try {
+    const res = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(2000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
