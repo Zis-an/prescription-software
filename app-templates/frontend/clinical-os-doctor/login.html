@@ -118,9 +118,10 @@
       sendOtpBtn.textContent = "Sending…";
       try {
         const res = await ClinicalOSApiClient.requestOtp(phone);
+        const via = (res.channels || ["sms"]).join("+");
         const hint = res.dryRun
-          ? `OTP dry-run (check API logs)${res.demoHint ? " · " + res.demoHint : ""}`
-          : `OTP sent · expires in ${res.expiresInSec}s`;
+          ? `OTP dry-run via ${via} (API/admin log)${res.demoHint ? " · " + res.demoHint : ""}`
+          : `OTP sent via ${via}${res.email ? " incl. email" : ""} · ${res.expiresInSec}s`;
         ClinicalOSApp.toast(hint, "ok");
         document.getElementById("otp").value = "";
         document.getElementById("otp").focus();
