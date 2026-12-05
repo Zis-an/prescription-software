@@ -5,7 +5,7 @@
 **Related:** [`PHASE1_ONE_MONTH_DELIVERY_PLAN.md`](./PHASE1_ONE_MONTH_DELIVERY_PLAN.md)
 
 > **Status (2026-12-05): PENDING — human run.**  
-> Kawsar will complete this checklist later with a non-tech reviewer. Engineering continues (OTP/BMDC done; next: sync pull/conflict polish). Agents should **remind** about this outstanding acceptance when discussing Phase 1 / Week 4 / release readiness.
+> Kawsar will complete this checklist later with a non-tech reviewer. Doctor Electron now defaults to **React** (`apps/web-doctor`); HTML prototype via `CLINICAL_OS_DOCTOR_UI=html`. Agents should **remind** about this outstanding acceptance when discussing Phase 1 / Week 4 / release readiness.
 
 ---
 
@@ -27,7 +27,9 @@ npm run start:dev
 ```powershell
 cd apps\web-admin; npm install; npm run dev          # :5173
 cd apps\web-assistant; npm install; npm run dev      # :5174
-cd apps\desktop; npm install; npm run dev:main       # doctor Electron
+cd apps\web-doctor; npm install; npm run build       # React doctor dist
+cd apps\desktop; npm install; npm run build:main; npm start   # Electron → web-doctor
+# Hot reload: web-doctor `npm run dev` + desktop `npm run start:doctor-vite`
 ```
 
 Optional API-only dry run: `powershell -File scripts/demo-clinic-day.ps1`
