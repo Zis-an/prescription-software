@@ -117,6 +117,16 @@ aside .nav {
   height: auto;
   padding: 10px 12px;
 }
+.otp-code {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent, #0b5f4b);
+}
+tr.is-active-otp td {
+  background: #f3faf6;
+}
+
 aside .nav.active,
 aside .nav:hover {
   background: rgba(255, 255, 255, 0.08);

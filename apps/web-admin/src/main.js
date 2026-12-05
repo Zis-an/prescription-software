@@ -121,6 +121,7 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "users") await renderUsers();
     if (view === "chambers") await renderChambers();
     if (view === "medicines") await renderMedicines();
+    if (view === "otp") await renderOtpLogs();
     if (view === "audit") await renderAudit();
   });
 });
@@ -422,6 +423,80 @@ async function renderMedicines(q = "") {
       });
     });
   }
+}
+
+async function renderOtpLogs(q = "") {
+  const el = document.getElementById("view-otp");
+  const rows = await api(`/auth/otp/logs?take=80&q=${encodeURIComponent(q)}`);
+  el.innerHTML = `
+    <div class="bar">
+      <h2>OTP support log</h2>
+      <form id="otp-search" class="form-inline">
+        <label><span>Search</span><input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Phone / email / name / code" /></label>
+        <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
+      </form>
+    </div>
+    <p class="muted">
+      When a doctor or patient says they never got the code, look up the row and read the <strong>OTP</strong> column.
+      Codes go to <strong>SMS</strong> and also <strong>email</strong> when an address is on file (dry-run until providers are configured).
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Recipient</th>
+          <th>OTP</th>
+          <th>Channels</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${
+          rows.length
+            ? rows
+                .map((r) => {
+                  const channels = [
+                    r.smsOk || r.smsProvider
+                      ? `SMS ${r.smsDryRun ? "(dry-run)" : "sent"}${r.smsError ? " · fail" : ""}`
+                      : null,
+                    r.emailSkipped
+                      ? "Email skipped (none on file)"
+                      : r.email
+                        ? `Email ${r.emailDryRun ? "(dry-run)" : r.emailOk ? "sent" : "fail"}`
+                        : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  const status = r.consumedAt
+                    ? "used"
+                    : r.active
+                      ? "active"
+                      : r.expired
+                        ? "expired"
+                        : "—";
+                  return `<tr class="${r.active ? "is-active-otp" : ""}">
+                    <td>${new Date(r.createdAt).toLocaleString()}</td>
+                    <td>
+                      <div>${r.recipientName || "—"} <span class="muted small">${r.role || ""}</span></div>
+                      <div class="muted small">${r.phone || "—"}</div>
+                      <div class="muted small">${r.email || "no email"}</div>
+                    </td>
+                    <td><code class="otp-code">${r.code}</code></td>
+                    <td class="small">${channels}</td>
+                    <td>${status}</td>
+                  </tr>`;
+                })
+                .join("")
+            : `<tr><td colspan="5" class="muted">No OTP sends yet — use doctor login “Send OTP”.</td></tr>`
+        }
+      </tbody>
+    </table>`;
+
+  document.getElementById("otp-search").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await renderOtpLogs(String(fd.get("q") || ""));
+  });
 }
 
 async function renderAudit() {
