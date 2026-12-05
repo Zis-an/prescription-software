@@ -103,17 +103,19 @@ Seeded patient: **Karim Hossain** · `+8801811000001` · Green Life Chamber
 | 4 | Assistant privacy (no full chart) | ☐ |
 | 5 | One shared system end-to-end | ☐ |
 | 6 | This demo script used with a non-tech reviewer | ☐ |
-| 7 | Deferred features still out of scope (CDSS depth, SMS, FHIR, SQLite encrypt) | ☐ |
+| 7 | Deferred features still out of scope (see [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md)) | ☐ |
 
 ---
 
 ## Deferred (do not demo as “done”)
 
+Canonical list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
+
 - Advanced CDSS / DDI
-- SMS / WhatsApp share
+- Live SMS / WhatsApp (dry-run gateway only until credit + `AUTH_OTP_MODE=live`)
 - Pharmacy/lab ecosystem polish
-- Encrypted on-device SQLite
-- National health ID / full FHIR export
+- Full FHIR Bundle export / national health ID
+- External BMDC registry (format check only today)
 
 ---
 
