@@ -381,6 +381,7 @@ kbd {
 .app-nav {
   display: inline-flex;
   align-items: stretch;
+  align-self: center;
   gap: 0;
   margin-left: 4px;
   padding: 0;
@@ -389,6 +390,9 @@ kbd {
   border: 1px solid var(--line-strong);
   overflow: hidden;
   height: var(--control-h);
+  width: fit-content;
+  max-width: 100%;
+  flex: 0 0 auto;
 }
 
 .app-nav a {
@@ -397,6 +401,7 @@ kbd {
   justify-content: center;
   color: var(--ink-2);
   text-decoration: none;
+  height: var(--control-h);
   padding: 0 14px;
   border-radius: 0;
   border-right: 1px solid var(--line-strong);
@@ -804,10 +809,15 @@ kbd {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: stretch;
+  align-self: flex-start;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  overflow: visible;
+  overflow: hidden;
   background: var(--surface);
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  flex: 0 0 auto;
 }
 
 .chip,
@@ -904,6 +914,7 @@ kbd {
   display: grid;
   gap: 18px;
   max-width: 1200px;
+  align-content: start;
 }
 
 .lib-hero {
@@ -949,7 +960,7 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
 }
 
@@ -957,26 +968,36 @@ kbd {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: stretch;
+  align-self: flex-start;
   gap: 0;
-  min-height: var(--control-h);
+  height: auto;
+  min-height: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  overflow: visible;
+  overflow: hidden;
   background: var(--surface);
+  width: fit-content;
+  max-width: 100%;
+  flex: 0 0 auto;
 }
 
 .lib-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-right: 1px solid var(--line-strong);
   background: transparent;
   border-radius: 0;
-  height: 100%;
+  height: var(--control-h);
+  min-height: var(--control-h);
   padding: 0 12px;
   font-size: 0.8rem;
   font-weight: 500;
   color: var(--ink-2);
   cursor: pointer;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .lib-tabs button:last-child {
@@ -1160,6 +1181,7 @@ kbd {
   display: inline-grid;
   grid-template-columns: 1fr 1fr;
   flex-shrink: 0;
+  align-self: flex-start;
   width: 168px;
   height: var(--control-h);
   border: 1px solid var(--line-strong);
@@ -1169,12 +1191,15 @@ kbd {
 }
 
 .helper-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-right: 1px solid var(--line-strong);
   background: transparent;
   border-radius: 0;
   width: 100%;
-  height: 100%;
+  height: var(--control-h);
   padding: 0 8px;
   font-size: 0.78rem;
   font-weight: 500;
@@ -1273,29 +1298,38 @@ kbd {
 
 .helper-chips,
 .helper-chips-compose {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
+  align-items: stretch;
+  align-self: flex-start;
   gap: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  overflow: visible;
+  overflow: hidden;
   width: fit-content;
   max-width: 100%;
+  height: auto;
+  flex: 0 0 auto;
 }
 
 .helper-chips button,
 .helper-chips-compose button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-right: 1px solid var(--line-strong);
   background: var(--surface);
   border-radius: 0;
   height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
   padding: 0 10px;
   font-size: 0.72rem;
   font-weight: 500;
   cursor: pointer;
   color: var(--ink-2);
   line-height: 1;
+  white-space: nowrap;
 }
 
 .helper-chips button:last-child,
@@ -1581,15 +1615,22 @@ kbd {
   z-index: 2;
   display: inline-flex;
   flex-wrap: wrap;
+  align-items: stretch;
   gap: 0;
   padding: 0;
   border: 1px solid rgba(126, 224, 200, 0.22);
   border-radius: 6px;
   overflow: hidden;
   background: rgba(8, 20, 26, 0.88);
+  width: fit-content;
+  max-width: calc(100% - 20px);
+  height: auto;
 }
 
 .anat-canvas-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-right: 1px solid rgba(126, 224, 200, 0.18);
   background: transparent;
@@ -1597,9 +1638,13 @@ kbd {
   font-size: 0.72rem;
   font-weight: 500;
   letter-spacing: 0.01em;
-  padding: 7px 11px;
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 0 11px;
   border-radius: 0;
   cursor: pointer;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .anat-canvas-toolbar button:last-child {
