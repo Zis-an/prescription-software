@@ -116,8 +116,9 @@
   function qrMarkup(payload) {
     if (!payload) return "";
     const safe = encodeURIComponent(payload);
-    // External QR image when online; URL text always available as title/fallback.
-    return `<img src="https://api.qrserver.com/v1/create-qr-code/?size=136x136&amp;margin=8&amp;data=${safe}" width="68" height="68" alt="QR" title="${escapeHtml(payload)}" />`;
+    const short = escapeHtml(payload.length > 48 ? payload.slice(0, 45) + "…" : payload);
+    // Online QR image; onerror → offline text fallback (URL still in title).
+    return `<img src="https://api.qrserver.com/v1/create-qr-code/?size=136x136&amp;margin=8&amp;data=${safe}" width="68" height="68" alt="QR" title="${escapeHtml(payload)}" onerror="this.style.display='none';this.nextElementSibling&&(this.nextElementSibling.hidden=false)" /><div class="qr-fallback" hidden style="width:68px;height:68px;font-size:7px;line-height:1.2;word-break:break-all;padding:4px;border:1px solid #ccc;background:#fafafa">${short}</div>`;
   }
 
   function fill(root, data, labels, options) {

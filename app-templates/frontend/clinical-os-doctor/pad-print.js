@@ -188,6 +188,7 @@
     host.setAttribute("aria-hidden", "true");
     host.style.cssText =
       "position:fixed;left:-10000px;top:0;width:148mm;background:#fff;z-index:-1;";
+    host.dataset.paper = "a5";
     document.body.appendChild(host);
 
     if (!document.getElementById("pad-print-style")) {
@@ -233,6 +234,8 @@
     const labelsBn = locale === "both" || locale === "bn" ? await ensureLocale("bn") : null;
     const labels = locale === "bn" ? labelsBn : labelsEn;
     const host = ensureHost();
+    host.dataset.paper = paper;
+    host.style.width = paper === "a4" ? "210mm" : "148mm";
     PadRender.mount(host, html, payload, labels, {
       paper,
       locale,
