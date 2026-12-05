@@ -5,6 +5,7 @@ import { AuthModule } from "./auth/auth.module";
 import { ChambersModule } from "./chambers/chambers.module";
 import { HealthController } from "./health/health.controller";
 import { MedicinesModule } from "./medicines/medicines.module";
+import { NotifyModule } from "./notify/notify.module";
 import { PatientsModule } from "./patients/patients.module";
 import { PrescriptionsModule } from "./prescriptions/prescriptions.module";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -21,6 +22,7 @@ import { UsersModule } from "./users/users.module";
     MedicinesModule,
     ChambersModule,
     PatientsModule,
+    NotifyModule,
     PrescriptionsModule,
     QueueModule,
     AuditModule,
@@ -29,3 +31,4 @@ import { UsersModule } from "./users/users.module";
   controllers: [HealthController],
 })
 export class AppModule {}
+
