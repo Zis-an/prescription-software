@@ -122,6 +122,7 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "chambers") await renderChambers();
     if (view === "medicines") await renderMedicines();
     if (view === "otp") await renderOtpLogs();
+    if (view === "library") await renderLibrary();
     if (view === "sync") await renderSyncConflicts();
     if (view === "audit") await renderAudit();
   });
@@ -497,6 +498,168 @@ async function renderOtpLogs(q = "") {
     e.preventDefault();
     const fd = new FormData(e.target);
     await renderOtpLogs(String(fd.get("q") || ""));
+  });
+}
+
+async function renderLibrary() {
+  const el = document.getElementById("view-library");
+  const items = await api("/library?take=200");
+  el.innerHTML = `
+    <div class="bar">
+      <h2>Doctor library</h2>
+      <button type="button" id="lib-refresh" class="secondary">Refresh</button>
+    </div>
+    <p class="muted">Publish guidelines, 3D anatomy kits, case studies, journals, and how-tos. Doctors see them under Library (+ interactive Anatomy studio).</p>
+    <div class="card">
+      <form id="lib-form" class="stack">
+        <div class="row">
+          <label><span>Kind</span>
+            <select name="kind" required>
+              <option value="GUIDELINE">Guideline</option>
+              <option value="ANATOMY">Anatomy</option>
+              <option value="CASE_STUDY">Case study</option>
+              <option value="JOURNAL">Journal</option>
+              <option value="HOWTO">How-to</option>
+            </select>
+          </label>
+          <label><span>Title</span><input name="title" required placeholder="e.g. Hypertension quick start" /></label>
+          <label><span>Cover accent</span><input name="coverAccent" type="color" value="#0b5f4b" /></label>
+        </div>
+        <label><span>Summary</span><input name="summary" required placeholder="One-line teaser for the card" /></label>
+        <label><span>Body (markdown-ish)</span><textarea name="body" rows="8" required placeholder="# Heading&#10;&#10;- bullet&#10;- bullet"></textarea></label>
+        <div class="row">
+          <label><span>Tags (comma)</span><input name="tags" placeholder="hypertension, guideline" /></label>
+          <label><span>Source / PDF URL</span><input name="sourceUrl" placeholder="https://…" /></label>
+          <label><span>Author</span><input name="author" placeholder="Case / journal author" /></label>
+          <label><span>Source label</span><input name="sourceLabel" placeholder="Journal or pack name" /></label>
+        </div>
+        <div class="row">
+          <label><span>3D kit (anatomy)</span>
+            <select name="modelKit">
+              <option value="">—</option>
+              <option value="heart">heart</option>
+              <option value="coronary">coronary</option>
+              <option value="lungs">lungs</option>
+              <option value="abdomen">abdomen</option>
+              <option value="brain">brain</option>
+            </select>
+          </label>
+          <label><span>Sort</span><input name="sortOrder" type="number" value="100" /></label>
+          <label class="check"><input name="published" type="checkbox" checked /> Published</label>
+        </div>
+        <button type="submit">Publish article</button>
+        <p id="lib-form-error" class="error" hidden></p>
+      </form>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Kind</th>
+          <th>Title</th>
+          <th>Published</th>
+          <th>Updated</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${
+          items.length
+            ? items
+                .map(
+                  (item) => `<tr data-id="${item.id}">
+            <td><code>${item.kind}</code></td>
+            <td>
+              <strong>${item.title}</strong>
+              <div class="muted small">${item.summary || ""}</div>
+            </td>
+            <td>${item.published ? "yes" : "draft"}</td>
+            <td class="small">${new Date(item.updatedAt).toLocaleString()}</td>
+            <td>
+              <button type="button" class="secondary" data-toggle-pub="${item.published ? "0" : "1"}">
+                ${item.published ? "Unpublish" : "Publish"}
+              </button>
+              <button type="button" class="ghost" data-delete="1">Delete</button>
+            </td>
+          </tr>`
+                )
+                .join("")
+            : `<tr><td colspan="5" class="muted">No library items yet — seed or publish above.</td></tr>`
+        }
+      </tbody>
+    </table>`;
+
+  document.getElementById("lib-refresh")?.addEventListener("click", () => void renderLibrary());
+  document.getElementById("lib-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("lib-form-error");
+    errEl.hidden = true;
+    const fd = new FormData(e.target);
+    const tags = String(fd.get("tags") || "")
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    try {
+      const meta = {};
+      const author = String(fd.get("author") || "").trim();
+      const sourceLabel = String(fd.get("sourceLabel") || "").trim();
+      const modelKit = String(fd.get("modelKit") || "").trim();
+      const sourceUrl = String(fd.get("sourceUrl") || "").trim();
+      if (author) meta.author = author;
+      if (sourceLabel) meta.source = sourceLabel;
+      if (modelKit) meta.modelKit = modelKit;
+      if (sourceUrl) {
+        meta.previewUrl = sourceUrl;
+        meta.downloadUrl = sourceUrl;
+      }
+      await api("/library", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: fd.get("kind"),
+          title: fd.get("title"),
+          summary: fd.get("summary"),
+          body: fd.get("body"),
+          tags,
+          coverAccent: fd.get("coverAccent") || "#0b5f4b",
+          sourceUrl: sourceUrl || undefined,
+          meta: Object.keys(meta).length ? meta : undefined,
+          sortOrder: Number(fd.get("sortOrder") || 100),
+          published: fd.get("published") === "on",
+        }),
+      });
+      await renderLibrary();
+    } catch (err) {
+      errEl.textContent = err.message || String(err);
+      errEl.hidden = false;
+    }
+  });
+
+  el.querySelectorAll("[data-toggle-pub]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.closest("tr")?.dataset.id;
+      if (!id) return;
+      try {
+        await api(`/library/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ published: btn.dataset.togglePub === "1" }),
+        });
+        await renderLibrary();
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
+  });
+
+  el.querySelectorAll("[data-delete]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.closest("tr")?.dataset.id;
+      if (!id || !window.confirm("Delete this library article?")) return;
+      try {
+        await api(`/library/${id}`, { method: "DELETE" });
+        await renderLibrary();
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
   });
 }
 
