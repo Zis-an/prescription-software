@@ -24,7 +24,7 @@ function loadDgdaSubset(limit: number): Array<{
   useFor: string | null;
   priceBdt: number | null;
 }> {
-  if (limit <= 0) return [];
+  // limit <= 0 means import the entire DGDA pack
   const candidates = [
     process.env.DGDA_DRUGS_PATH?.trim(),
     path.resolve(process.cwd(), "../../app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js"),
@@ -49,7 +49,7 @@ function loadDgdaSubset(limit: number): Array<{
   const cols = kb.meta.cols;
   const idx = (name: string) => cols.indexOf(name);
 
-  return kb.rows.slice(0, limit).map((row) => ({
+  const mapped = kb.rows.map((row) => ({
     externalId: String(row[idx("id")] ?? ""),
     brand: String(row[idx("brand")] ?? ""),
     generic: String(row[idx("generic")] ?? ""),
@@ -64,6 +64,37 @@ function loadDgdaSubset(limit: number): Array<{
         ? Number(row[idx("priceBdt")])
         : null,
   }));
+  if (limit > 0) return mapped.slice(0, limit);
+  return mapped;
+}
+
+async function linkStaff(userId: string, chamberIds: string[]) {
+  for (const chamberId of chamberIds) {
+    await prisma.userChamber.upsert({
+      where: { userId_chamberId: { userId, chamberId } },
+      create: { userId, chamberId },
+      update: {},
+    });
+  }
+}
+
+async function upsertChamber(data: {
+  name: string;
+  address: string;
+  phone: string;
+  hours: string;
+  feeBdt: number;
+  padAccent: string;
+  paperDefault: string;
+}) {
+  const existing = await prisma.chamber.findFirst({ where: { name: data.name } });
+  if (existing) {
+    return prisma.chamber.update({
+      where: { id: existing.id },
+      data: { ...data, isActive: true },
+    });
+  }
+  return prisma.chamber.create({ data });
 }
 
 async function upsertUser(data: {
@@ -115,7 +146,12 @@ async function upsertUser(data: {
 }
 
 async function main() {
-  const medicineLimit = Number(process.env.MEDICINE_SEED_LIMIT ?? 3000);
+  // 0 / unset = entire DGDA pack (~50k). Set MEDICINE_SEED_LIMIT=3000 for a smaller demo.
+  const medicineLimitRaw = process.env.MEDICINE_SEED_LIMIT;
+  const medicineLimit =
+    medicineLimitRaw === undefined || medicineLimitRaw === ""
+      ? 0
+      : Number(medicineLimitRaw);
 
   const superAdmin = await upsertUser({
     email: "superadmin@clinicalos.local",
@@ -133,6 +169,15 @@ async function main() {
     password: "Admin123!",
   });
 
+  await upsertUser({
+    email: "clinic.admin@clinicalos.local",
+    phone: "+8801711000087",
+    fullName: "Green Life Clinic Admin",
+    role: Role.ADMIN,
+    password: "Admin123!",
+  });
+
+  // Primary demo doctor (clinic-day OTP login)
   const doctor = await upsertUser({
     email: "ayesha.rahman@clinicalos.demo",
     phone: "+8801711000000",
@@ -143,6 +188,73 @@ async function main() {
     specialty: "general",
   });
 
+  const doctors = [
+    doctor,
+    await upsertUser({
+      email: "imran.cardiology@clinicalos.demo",
+      phone: "+8801711000010",
+      fullName: "Dr. Imran Hossain",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61001",
+      specialty: "cardiology",
+    }),
+    await upsertUser({
+      email: "sabrina.pediatrics@clinicalos.demo",
+      phone: "+8801711000011",
+      fullName: "Dr. Sabrina Kabir",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61002",
+      specialty: "pediatrics",
+    }),
+    await upsertUser({
+      email: "nabil.medicine@clinicalos.demo",
+      phone: "+8801711000012",
+      fullName: "Dr. Nabil Chowdhury",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61003",
+      specialty: "medicine",
+    }),
+    await upsertUser({
+      email: "farhana.gynae@clinicalos.demo",
+      phone: "+8801711000013",
+      fullName: "Dr. Farhana Ahmed",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61004",
+      specialty: "gynecology",
+    }),
+    await upsertUser({
+      email: "tariq.ortho@clinicalos.demo",
+      phone: "+8801711000014",
+      fullName: "Dr. Tariq Hasan",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61005",
+      specialty: "orthopedics",
+    }),
+    await upsertUser({
+      email: "laila.derm@clinicalos.demo",
+      phone: "+8801711000015",
+      fullName: "Dr. Laila Sultana",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61006",
+      specialty: "dermatology",
+    }),
+    await upsertUser({
+      email: "reza.ent@clinicalos.demo",
+      phone: "+8801711000016",
+      fullName: "Dr. Rezaul Karim",
+      role: Role.DOCTOR,
+      password: "Doctor123!",
+      bmdcNumber: "A-61007",
+      specialty: "ent",
+    }),
+  ];
+
   const assistant = await upsertUser({
     email: "assistant@clinicalos.local",
     phone: "+8801711222333",
@@ -150,6 +262,38 @@ async function main() {
     role: Role.ASSISTANT,
     password: "Assistant123!",
   });
+
+  const assistants = [
+    assistant,
+    await upsertUser({
+      email: "shila.desk@clinicalos.local",
+      phone: "+8801711222334",
+      fullName: "Shila Banu",
+      role: Role.ASSISTANT,
+      password: "Assistant123!",
+    }),
+    await upsertUser({
+      email: "masud.desk@clinicalos.local",
+      phone: "+8801711222335",
+      fullName: "Masud Rana",
+      role: Role.ASSISTANT,
+      password: "Assistant123!",
+    }),
+    await upsertUser({
+      email: "joya.uttara@clinicalos.local",
+      phone: "+8801711222336",
+      fullName: "Joya Sarker",
+      role: Role.ASSISTANT,
+      password: "Assistant123!",
+    }),
+    await upsertUser({
+      email: "kabir.mirpur@clinicalos.local",
+      phone: "+8801711222337",
+      fullName: "Kabir Uddin",
+      role: Role.ASSISTANT,
+      password: "Assistant123!",
+    }),
+  ];
 
   const patientUser = await upsertUser({
     phone: "+8801811000001",
@@ -164,43 +308,89 @@ async function main() {
     role: Role.PHARMACIST,
     password: "Pharmacy123!",
   });
-
-  let chamber = await prisma.chamber.findFirst({ where: { name: "Green Life Chamber" } });
-  if (!chamber) {
-    chamber = await prisma.chamber.create({
-      data: {
-        name: "Green Life Chamber",
-        address: "House 12, Road 4, Dhanmondi, Dhaka-1209",
-        phone: "+8802-55000000",
-        hours: "Sat–Thu 18:00–21:00",
-        feeBdt: 800,
-        padAccent: "#0b5f4b",
-        paperDefault: "a5",
-        logoUrl: null,
-      },
-    });
-  } else {
-    chamber = await prisma.chamber.update({
-      where: { id: chamber.id },
-      data: {
-        padAccent: chamber.padAccent || "#0b5f4b",
-        paperDefault: chamber.paperDefault || "a5",
-      },
-    });
-  }
-  if (!chamber) throw new Error("Failed to seed Green Life Chamber");
-  const primaryChamber = chamber;
-
-  await prisma.userChamber.upsert({
-    where: { userId_chamberId: { userId: doctor.id, chamberId: primaryChamber.id } },
-    create: { userId: doctor.id, chamberId: primaryChamber.id },
-    update: {},
+  await upsertUser({
+    email: "pharmacy.uttara@clinicalos.local",
+    phone: "+8801711333444",
+    fullName: "Uttara Pharmacy Counter",
+    role: Role.PHARMACIST,
+    password: "Pharmacy123!",
   });
-  await prisma.userChamber.upsert({
-    where: { userId_chamberId: { userId: assistant.id, chamberId: primaryChamber.id } },
-    create: { userId: assistant.id, chamberId: primaryChamber.id },
-    update: {},
+  await upsertUser({
+    email: "pharmacy.dhanmondi@clinicalos.local",
+    phone: "+8801711333445",
+    fullName: "Dhanmondi Pharmacy Counter",
+    role: Role.PHARMACIST,
+    password: "Pharmacy123!",
   });
+
+  const primaryChamber = await upsertChamber({
+    name: "Green Life Chamber",
+    address: "House 12, Road 4, Dhanmondi, Dhaka-1209",
+    phone: "+8802-55000000",
+    hours: "Sat–Thu 18:00–21:00",
+    feeBdt: 800,
+    padAccent: "#0b5f4b",
+    paperDefault: "a5",
+  });
+  const chamberUttara = await upsertChamber({
+    name: "Uttara Evening Clinic",
+    address: "Sector 7, Road 12, Uttara, Dhaka-1230",
+    phone: "+8802-48900000",
+    hours: "Sat–Thu 17:00–20:30",
+    feeBdt: 600,
+    padAccent: "#0b4f6c",
+    paperDefault: "a4",
+  });
+  const chamberMirpur = await upsertChamber({
+    name: "Mirpur Family Care",
+    address: "Plot 5, Road 2, Section 10, Mirpur, Dhaka-1216",
+    phone: "+8802-9001100",
+    hours: "Sat–Thu 16:00–21:00",
+    feeBdt: 500,
+    padAccent: "#5b2c6f",
+    paperDefault: "a5",
+  });
+  const chamberGulshan = await upsertChamber({
+    name: "Gulshan Specialty Desk",
+    address: "Road 53, Gulshan-2, Dhaka-1212",
+    phone: "+8802-9882200",
+    hours: "Sat–Thu 10:00–13:00, 18:00–21:00",
+    feeBdt: 1200,
+    padAccent: "#1a5276",
+    paperDefault: "a4",
+  });
+  const chamberMotijheel = await upsertChamber({
+    name: "Motijheel Corporate Clinic",
+    address: "Dilusha Center, Motijheel C/A, Dhaka-1000",
+    phone: "+8802-9564400",
+    hours: "Sun–Thu 09:00–14:00",
+    feeBdt: 700,
+    padAccent: "#117a65",
+    paperDefault: "a5",
+  });
+  const chambers = [
+    primaryChamber,
+    chamberUttara,
+    chamberMirpur,
+    chamberGulshan,
+    chamberMotijheel,
+  ];
+
+  // Staff ↔ chamber matrix (doctors cover specialties; assistants cover desks)
+  await linkStaff(doctor.id, [primaryChamber.id, chamberUttara.id, chamberGulshan.id]);
+  await linkStaff(doctors[1].id, [primaryChamber.id, chamberGulshan.id]); // cardio
+  await linkStaff(doctors[2].id, [chamberMirpur.id, primaryChamber.id]); // peds
+  await linkStaff(doctors[3].id, [chamberMotijheel.id, primaryChamber.id]); // medicine
+  await linkStaff(doctors[4].id, [chamberGulshan.id, chamberUttara.id]); // gynae
+  await linkStaff(doctors[5].id, [chamberMirpur.id, chamberMotijheel.id]); // ortho
+  await linkStaff(doctors[6].id, [chamberUttara.id, chamberMirpur.id]); // derm
+  await linkStaff(doctors[7].id, [chamberMotijheel.id, chamberGulshan.id]); // ent
+
+  await linkStaff(assistant.id, [primaryChamber.id, chamberUttara.id]);
+  await linkStaff(assistants[1].id, [primaryChamber.id, chamberMirpur.id]);
+  await linkStaff(assistants[2].id, [chamberMotijheel.id, primaryChamber.id]);
+  await linkStaff(assistants[3].id, [chamberUttara.id, chamberGulshan.id]);
+  await linkStaff(assistants[4].id, [chamberMirpur.id, chamberMotijheel.id]);
 
   async function upsertPatient(data: {
     name: string;
@@ -210,7 +400,9 @@ async function main() {
     sex?: string;
     allergies?: string[];
     conditions?: string[];
+    ownerDoctorId?: string;
   }) {
+    const ownerId = data.ownerDoctorId || doctor.id;
     const existing = await prisma.patient.findFirst({ where: { phone: data.phone } });
     if (existing) {
       return prisma.patient.update({
@@ -222,7 +414,7 @@ async function main() {
           sex: data.sex ?? existing.sex,
           allergies: data.allergies ?? existing.allergies,
           conditions: data.conditions ?? existing.conditions,
-          ownerDoctorId: doctor.id,
+          ownerDoctorId: ownerId,
         },
       });
     }
@@ -235,7 +427,7 @@ async function main() {
         sex: data.sex,
         allergies: data.allergies || [],
         conditions: data.conditions || [],
-        ownerDoctorId: doctor.id,
+        ownerDoctorId: ownerId,
       },
     });
   }
@@ -312,38 +504,87 @@ async function main() {
     sex: "female",
     allergies: ["Seafood", "Prawn"],
     conditions: ["Atopic dermatitis"],
+    ownerDoctorId: doctors[6].id,
+  });
+  await upsertPatient({
+    name: "Shahidul Alam",
+    nameBn: "শাহিদুল আলম",
+    phone: "+8801811000009",
+    ageYears: 58,
+    sex: "male",
+    allergies: ["ACE inhibitor cough (history)"],
+    conditions: ["Ischemic heart disease", "Dyslipidemia"],
+    ownerDoctorId: doctors[1].id,
+  });
+  await upsertPatient({
+    name: "Tania Akter",
+    nameBn: "তানিয়া আক্তার",
+    phone: "+8801811000010",
+    ageYears: 33,
+    sex: "female",
+    allergies: [],
+    conditions: ["PCOS", "Infertility workup"],
+    ownerDoctorId: doctors[4].id,
+  });
+  await upsertPatient({
+    name: "Hasan Mahmud",
+    nameBn: "হাসান মাহমুদ",
+    phone: "+8801811000011",
+    ageYears: 45,
+    sex: "male",
+    allergies: ["Diclofenac"],
+    conditions: ["Lumbar spondylosis"],
+    ownerDoctorId: doctors[5].id,
+  });
+  await upsertPatient({
+    name: "Riya Das",
+    nameBn: "রিয়া দাস",
+    phone: "+8801811000012",
+    ageYears: 9,
+    sex: "female",
+    allergies: ["Peanut"],
+    conditions: ["Childhood asthma"],
+    ownerDoctorId: doctors[2].id,
+  });
+  await upsertPatient({
+    name: "Anwar Hossain",
+    nameBn: "আনোয়ার হোসেন",
+    phone: "+8801811000013",
+    ageYears: 62,
+    sex: "male",
+    allergies: [],
+    conditions: ["Type 2 DM", "Peripheral neuropathy"],
+    ownerDoctorId: doctors[3].id,
+  });
+  await upsertPatient({
+    name: "Priya Sultana",
+    nameBn: "প্রিয়া সুলতানা",
+    phone: "+8801811000014",
+    ageYears: 24,
+    sex: "female",
+    allergies: ["Nickel"],
+    conditions: ["Acne vulgaris", "Contact dermatitis"],
+    ownerDoctorId: doctors[6].id,
+  });
+  await upsertPatient({
+    name: "Kamrul Hasan",
+    nameBn: "কামরুল হাসান",
+    phone: "+8801811000015",
+    ageYears: 40,
+    sex: "male",
+    allergies: [],
+    conditions: ["Chronic sinusitis", "Allergic rhinitis"],
+    ownerDoctorId: doctors[7].id,
   });
 
-  let chamber2 = await prisma.chamber.findFirst({ where: { name: "Uttara Evening Clinic" } });
-  if (!chamber2) {
-    chamber2 = await prisma.chamber.create({
-      data: {
-        name: "Uttara Evening Clinic",
-        address: "Sector 7, Road 12, Uttara, Dhaka-1230",
-        phone: "+8802-48900000",
-        hours: "Sat–Thu 17:00–20:30",
-        feeBdt: 600,
-        padAccent: "#0b4f6c",
-        paperDefault: "a4",
-      },
-    });
-  }
-  await prisma.userChamber.upsert({
-    where: { userId_chamberId: { userId: doctor.id, chamberId: chamber2.id } },
-    create: { userId: doctor.id, chamberId: chamber2.id },
-    update: {},
-  });
-  await prisma.userChamber.upsert({
-    where: { userId_chamberId: { userId: assistant.id, chamberId: chamber2.id } },
-    create: { userId: assistant.id, chamberId: chamber2.id },
-    update: {},
-  });
-
-  // Import / top-up DGDA pack whenever the catalog is thin (old seeds stopped at 3 fallbacks).
-  const medicineCount = await prisma.medicine.count();
+  // Import / top-up full DGDA formulary (skipDuplicates keeps Super Admin ranking).
+  const medicineCountBefore = await prisma.medicine.count();
   const rows = loadDgdaSubset(medicineLimit);
-  if (rows.length === 0 && medicineCount === 0) {
-    // Fallback sample medicines if DGDA file unavailable
+  // eslint-disable-next-line no-console
+  console.log(
+    `Medicines: loading ${rows.length || 0} DGDA rows (limit=${medicineLimit || "ALL"}; db had ${medicineCountBefore})…`
+  );
+  if (rows.length === 0 && medicineCountBefore === 0) {
     await prisma.medicine.createMany({
       data: [
         {
@@ -398,10 +639,10 @@ async function main() {
         },
       ],
     });
-  } else if (rows.length > 0 && medicineCount < Math.min(medicineLimit, 500)) {
-    const chunk = 500;
+  } else if (rows.length > 0) {
+    const chunk = 1000;
     for (let i = 0; i < rows.length; i += chunk) {
-      const slice = rows.slice(i, i + chunk).filter((r) => r.externalId && r.brand);
+      const slice = rows.slice(i, i + chunk).filter((r) => r.externalId && (r.brand || r.generic));
       await prisma.medicine.createMany({
         data: slice.map((r, idx) => ({
           ...r,
@@ -410,6 +651,10 @@ async function main() {
         })),
         skipDuplicates: true,
       });
+      if ((i / chunk) % 10 === 0) {
+        // eslint-disable-next-line no-console
+        console.log(`  …medicines ${Math.min(i + chunk, rows.length)}/${rows.length}`);
+      }
     }
   }
 
@@ -715,13 +960,13 @@ async function main() {
     await prisma.queueItem.upsert({
       where: {
         chamberId_visitDate_serial: {
-          chamberId: chamber2.id,
+          chamberId: chamberUttara.id,
           visitDate,
           serial: q.serial,
         },
       },
       create: {
-        chamberId: chamber2.id,
+        chamberId: chamberUttara.id,
         patientId: q.patientId,
         serial: q.serial,
         status: q.status,
@@ -1208,28 +1453,27 @@ Numbers are also in Helper → Contacts.`,
   console.log("Seed complete:", {
     superAdmin: superAdmin.email,
     admin: admin.email,
-    doctor: doctor.email,
-    assistant: assistant.email,
-    patientUser: patientUser.phone,
+    doctors: doctors.map((d) => `${d.fullName} (${d.specialty || "general"})`),
+    assistants: assistants.map((a) => a.fullName),
     pharmacist: pharmacist.email,
-    chambers: await prisma.chamber.count(),
-    patients: await prisma.patient.count(),
-    queueToday: await prisma.queueItem.count({ where: { visitDate } }),
-    prescriptions: await prisma.prescription.count(),
-    medicines: await prisma.medicine.count(),
-    libraryItems: await prisma.libraryItem.count(),
+    patientUser: patientUser.phone,
+    chambers: chambers.map((c) => c.name),
+    counts: {
+      users: await prisma.user.count(),
+      chambers: await prisma.chamber.count(),
+      patients: await prisma.patient.count(),
+      queueToday: await prisma.queueItem.count({ where: { visitDate } }),
+      prescriptions: await prisma.prescription.count(),
+      medicines: await prisma.medicine.count(),
+      libraryItems: await prisma.libraryItem.count(),
+    },
     demoShare: "/prescriptions/share/demo-share-karim",
     demoVerify: "/prescriptions/verify/DEMO01",
-    allergySamples: [
-      "Karim: Penicillin + Sulfa",
-      "Nusrat: NSAID/Aspirin",
-      "Ayaan: Egg",
-      "Abdul: Opioids",
-      "Fatema: NKDA (pregnant)",
-      "Rafiul: multi-drug",
-      "Samira: Latex/Iodine",
-      "Meherun: Seafood",
-    ],
+    loginHints: {
+      doctorOtp: "+8801711000000 / OTP 123456 / BMDC A-54321",
+      assistant: "assistant@clinicalos.local / Assistant123!",
+      admin: "admin@clinicalos.local / Admin123!",
+    },
   });
 }
 
