@@ -139,11 +139,17 @@
         toast("Syncing…", "ok", 1200);
         const result = await ClinicalOSSync.flush();
         if (result.error) toast(result.error, "err");
-        else if (result.flushed)
-          toast(`Synced ${result.flushed} change(s)`, "ok");
         else if (result.remaining)
-          toast(`Still offline · ${result.remaining} pending`, "err");
-        else toast("Already in sync", "ok");
+          toast(`Still pending · ${result.remaining} (retry)`, "warn");
+        else {
+          const pulled = result.pull?.merged || 0;
+          const conflicts = (result.conflicts || []).length;
+          const bits = [];
+          if (result.flushed) bits.push(`pushed ${result.flushed}`);
+          if (pulled) bits.push(`pulled ${pulled}`);
+          if (conflicts) bits.push(`${conflicts} conflict note(s)`);
+          toast(bits.length ? `Synced · ${bits.join(", ")}` : "Already in sync", "ok");
+        }
       });
     }
   }
