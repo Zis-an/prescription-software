@@ -74,9 +74,15 @@ KNOWN_MODULES: list[dict[str, str]] = [
         "maturity": "Implemented (foundation)",
     },
     {
+        "name": "web-doctor",
+        "path": "apps/web-doctor",
+        "role": "Doctor React/Vite shell (JWT login, queue, sign Rx, IPC bridge)",
+        "maturity": "Implemented (foundation port)",
+    },
+    {
         "name": "clinical-os-doctor",
         "path": "app-templates/frontend/clinical-os-doctor",
-        "role": "Doctor login/workbench/patients/queue (+ optional API search)",
+        "role": "Doctor HTML prototype (full Phase A–D speed UI; default Electron load)",
         "maturity": "Interactive prototype",
     },
     {
