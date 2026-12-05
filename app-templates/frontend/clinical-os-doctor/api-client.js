@@ -38,8 +38,22 @@
     else localStorage.removeItem(SESSION_KEY);
   }
 
+  /** True only when a doctor JWT is present — avoids demo mode calling ranked API search. */
   function enabled() {
-    return !!apiBase();
+    return isAuthed();
+  }
+
+  const PENICILLIN_RE =
+    /\b(penicillin|amoxicillin|ampicillin|flucloxacillin|cloxacillin|piperacillin|benzathine|phenoxymethylpenicillin)\b/i;
+
+  function clinicalTags(generic, system, form) {
+    const tags = [system, form].filter(Boolean);
+    if (PENICILLIN_RE.test(String(generic || ""))) tags.push("penicillin");
+    if (/\bibuprofen\b/i.test(String(generic || ""))) tags.push("nsaid");
+    if (/\bsulfa|sulfamethoxazole|co-?trimoxazole\b/i.test(String(generic || ""))) {
+      tags.push("sulfa");
+    }
+    return tags;
   }
 
   function isAuthed() {
@@ -160,13 +174,19 @@
       patientId: rx.patientId,
       chamberId: rx.chamberId,
       status: String(rx.status || "").toLowerCase(),
+      chiefComplaint: rx.chiefComplaint || "",
       diagnosis: rx.diagnosis || "",
       advice: rx.advice || "",
+      adviceBn: rx.adviceBn || "",
+      followUpDate: rx.followUpDate
+        ? String(rx.followUpDate).slice(0, 10)
+        : "",
       authoredOn: rx.signedAt || rx.createdAt || new Date().toISOString(),
       shareToken: rx.shareToken,
       verifyCode: rx.verifyCode,
       medications: lines.map((l, i) => ({
-        drugId: l.medicineId || `line-${i}`,
+        drugId: l.medicineId || l.externalId || `line-${i}`,
+        medicineId: l.medicineId || undefined,
         brand: l.brand,
         generic: l.generic || "",
         strength: l.strength || "",
@@ -175,7 +195,8 @@
         frequency: l.frequency || "OD",
         durationDays: parseInt(String(l.duration || "").replace(/\D/g, ""), 10) || 5,
         instruction: l.instructions || "",
-        tags: [],
+        instructionBn: l.instructionsBn || "",
+        tags: clinicalTags(l.generic, "", ""),
       })),
       _source: "api",
     };
@@ -261,7 +282,7 @@
       system: m.system || "",
       useFor: m.useFor || "",
       priceBdt: m.priceBdt,
-      tags: [m.system, m.form].filter(Boolean),
+      tags: clinicalTags(m.generic, m.system, m.form),
       boostScore: m.boostScore,
       searchRank: m.searchRank,
       _source: "api",
@@ -389,6 +410,7 @@
     patientShareUrl,
     activeChamberId,
     setActiveChamberId,
+    clinicalTags,
     mapPatient,
     mapQueueRow,
     mapPrescription,

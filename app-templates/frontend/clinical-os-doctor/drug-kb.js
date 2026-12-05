@@ -147,11 +147,11 @@
   }
 
   /**
-   * Uses PostgreSQL-ranked API when CLINICAL_OS_API_URL is set; falls back to local DGDA pack.
+   * Uses PostgreSQL-ranked API when doctor is JWT-authed; otherwise local DGDA pack.
    */
   async function searchAsync(query, opts) {
     const client = global.ClinicalOSApiClient;
-    if (client && client.enabled()) {
+    if (client && client.isAuthed && client.isAuthed()) {
       try {
         const remote = await client.searchMedicines(query, opts);
         if (Array.isArray(remote)) return remote;
