@@ -1,0 +1,513 @@
+/**
+ * Doctor React sync client — same outbox contract as clinical-os-doctor/sync-engine.js
+ * (JWT push/pull, encrypted SQLite outbox via Electron preload when present).
+ */
+
+const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
+const META_KEY = "clinicalos.sync.meta.v1";
+const CONFLICTS_KEY = "clinicalos.sync.conflicts.v1";
+const MAX_ATTEMPTS = 8;
+
+export type SyncOp = {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  attempts?: number;
+  lastError?: string;
+};
+
+export type SyncStatus = {
+  state: "offline" | "syncing" | "online" | "error";
+  pendingOps: number;
+  lastSyncedAt: string | null;
+  lastPullAt: string | null;
+  lastError: string | null;
+  lastConflicts: number;
+  message: string;
+  apiReachable: boolean;
+};
+
+type Listener = (s: SyncStatus) => void;
+
+const listeners = new Set<Listener>();
+let outboxCache: SyncOp[] | null = null;
+let outboxHydrated = false;
+let flushing = false;
+let started = false;
+let intervalId: number | null = null;
+
+let status: SyncStatus = {
+  state: "offline",
+  pendingOps: 0,
+  lastSyncedAt: null,
+  lastPullAt: null,
+  lastError: null,
+  lastConflicts: 0,
+  message: "Starting sync…",
+  apiReachable: false,
+};
+
+function apiBase(): string {
+  if (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) {
+    return String(window.CLINICAL_OS_API_URL).replace(/\/$/, "");
+  }
+  if (import.meta.env.VITE_API_URL) {
+    return String(import.meta.env.VITE_API_URL).replace(/\/$/, "");
+  }
+  return "http://localhost:3001";
+}
+
+function hasDesktopDb() {
+  return !!(window.clinicalOSDesktop && window.clinicalOSDesktop.localDbGetOutbox);
+}
+
+function authToken() {
+  return (
+    localStorage.getItem("cos.sync.token") ||
+    localStorage.getItem("cos.doctor.token") ||
+    localStorage.getItem("cos.admin.token") ||
+    ""
+  );
+}
+
+function authHeaders(): Record<string, string> {
+  const token = authToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+function uuid() {
+  return crypto.randomUUID?.() || `op-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function loadOutbox(): SyncOp[] {
+  if (outboxCache) return outboxCache.slice();
+  try {
+    return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]") as SyncOp[];
+  } catch {
+    return [];
+  }
+}
+
+function saveOutbox(items: SyncOp[]) {
+  outboxCache = items.slice();
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
+  } catch {
+    /* ignore */
+  }
+  if (hasDesktopDb()) {
+    void window.clinicalOSDesktop!.localDbSetOutbox(
+      items.map((op) => ({
+        id: op.id,
+        payload: JSON.stringify(op),
+        createdAt: op.createdAt,
+      }))
+    );
+  }
+}
+
+async function hydrateOutbox() {
+  if (outboxHydrated) return loadOutbox();
+  outboxHydrated = true;
+  if (hasDesktopDb()) {
+    try {
+      const rows = await window.clinicalOSDesktop!.localDbGetOutbox();
+      if (rows?.length) {
+        outboxCache = rows.map((r) => {
+          try {
+            return JSON.parse(r.payload) as SyncOp;
+          } catch {
+            return {
+              id: r.id,
+              type: "unknown",
+              payload: { raw: r.payload },
+              createdAt: r.createdAt,
+            };
+          }
+        });
+        localStorage.setItem(OUTBOX_KEY, JSON.stringify(outboxCache));
+        return outboxCache.slice();
+      }
+      const legacy = loadOutbox();
+      if (legacy.length) saveOutbox(legacy);
+    } catch (err) {
+      console.warn("Outbox hydrate failed", err);
+    }
+  }
+  return loadOutbox();
+}
+
+function loadMeta(): Record<string, unknown> {
+  try {
+    return JSON.parse(localStorage.getItem(META_KEY) || "{}") as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function saveMeta(meta: Record<string, unknown>) {
+  localStorage.setItem(META_KEY, JSON.stringify(meta));
+  void window.clinicalOSDesktop?.localDbSet?.(META_KEY, JSON.stringify(meta));
+}
+
+async function hydrateMeta() {
+  if (window.clinicalOSDesktop?.localDbGet) {
+    try {
+      const raw = await window.clinicalOSDesktop.localDbGet(META_KEY);
+      if (raw) localStorage.setItem(META_KEY, raw);
+    } catch {
+      /* ignore */
+    }
+  }
+  return loadMeta();
+}
+
+function loadConflicts(): Array<Record<string, unknown>> {
+  try {
+    return JSON.parse(localStorage.getItem(CONFLICTS_KEY) || "[]") as Array<
+      Record<string, unknown>
+    >;
+  } catch {
+    return [];
+  }
+}
+
+function saveConflicts(rows: Array<Record<string, unknown>>) {
+  const trimmed = rows.slice(0, 40);
+  localStorage.setItem(CONFLICTS_KEY, JSON.stringify(trimmed));
+  void window.clinicalOSDesktop?.localDbSet?.(CONFLICTS_KEY, JSON.stringify(trimmed));
+}
+
+function rememberConflicts(rows: Array<Record<string, unknown>>) {
+  if (!rows.length) return;
+  saveConflicts([
+    ...rows.map((c) => ({ ...c, seenAt: new Date().toISOString() })),
+    ...loadConflicts(),
+  ]);
+}
+
+function emit() {
+  status.pendingOps = loadOutbox().length;
+  const meta = loadMeta();
+  if (typeof meta.lastSyncedAt === "string") status.lastSyncedAt = meta.lastSyncedAt;
+  if (typeof meta.lastPullAt === "string") status.lastPullAt = meta.lastPullAt;
+  status.lastConflicts = loadConflicts().filter(
+    (c) => c.resolution === "server_wins" || c.resolution === "dead_letter"
+  ).length;
+  listeners.forEach((fn) => {
+    try {
+      fn({ ...status });
+    } catch {
+      /* ignore */
+    }
+  });
+  void window.clinicalOSDesktop?.reportSyncStatus?.({
+    state: status.state,
+    pendingOps: status.pendingOps,
+    lastSyncedAt: status.lastSyncedAt,
+    message: status.message,
+  });
+}
+
+export function getStatus(): SyncStatus {
+  status.pendingOps = loadOutbox().length;
+  return { ...status };
+}
+
+export function subscribe(fn: Listener): () => void {
+  listeners.add(fn);
+  fn(getStatus());
+  return () => listeners.delete(fn);
+}
+
+export function enqueue(type: string, payload: Record<string, unknown>): string {
+  const items = loadOutbox();
+  const op: SyncOp = {
+    id: uuid(),
+    type,
+    payload: {
+      ...payload,
+      updatedAt: payload.updatedAt || new Date().toISOString(),
+    },
+    createdAt: new Date().toISOString(),
+    attempts: 0,
+  };
+  items.push(op);
+  saveOutbox(items);
+  status.message =
+    status.state === "online"
+      ? `Queued ${items.length} pending — syncing…`
+      : `Offline · ${items.length} pending`;
+  emit();
+  if (status.apiReachable && authToken()) void flush();
+  return op.id;
+}
+
+export function isNetworkError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const e = err as { name?: string; message?: string };
+  const msg = String(e.message || err);
+  return (
+    e.name === "TypeError" ||
+    e.name === "AbortError" ||
+    /failed to fetch|networkerror|network request failed|load failed|aborted|timeout|offline|session expired/i.test(
+      msg
+    )
+  );
+}
+
+async function probe(): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    status.apiReachable = false;
+    return false;
+  }
+  try {
+    const res = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(2500) });
+    status.apiReachable = res.ok;
+    return res.ok;
+  } catch {
+    status.apiReachable = false;
+    return false;
+  }
+}
+
+async function pull(depth = 0): Promise<{
+  pulled: boolean;
+  reason?: string;
+  error?: string;
+  merged?: number;
+  cursor?: string;
+}> {
+  if (!(await probe())) {
+    status.state = "offline";
+    status.message = `Offline · ${loadOutbox().length} pending`;
+    emit();
+    return { pulled: false, reason: "offline" };
+  }
+  if (!authToken()) return { pulled: false, reason: "no-token" };
+
+  status.state = "syncing";
+  status.message = "Pulling server changes…";
+  emit();
+
+  const meta = loadMeta();
+  const since = String(meta.pullCursor || meta.lastPullAt || "");
+  const qs = since ? `?since=${encodeURIComponent(since)}&take=100` : "?take=100";
+
+  try {
+    const res = await fetch(`${apiBase()}/sync/pull${qs}`, { headers: authHeaders() });
+    if (res.status === 401) throw new Error("Sync auth expired — sign in again");
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: res.statusText }));
+      throw new Error(err.message || "Sync pull failed");
+    }
+    const body = (await res.json()) as {
+      cursor?: string;
+      serverTime?: string;
+      hasMore?: boolean;
+      patients?: unknown[];
+      prescriptions?: unknown[];
+      queue?: unknown[];
+    };
+    // React UI reads live API; pull still advances cursor + confirms auth path
+    const merged =
+      (body.patients?.length || 0) +
+      (body.prescriptions?.length || 0) +
+      (body.queue?.length || 0);
+    let now = body.cursor || body.serverTime || new Date().toISOString();
+    if (body.hasMore) {
+      const t = new Date(now).getTime();
+      if (!Number.isNaN(t)) now = new Date(t + 1).toISOString();
+    }
+    saveMeta({ ...meta, lastPullAt: now, pullCursor: now, lastPullMerged: merged });
+    status.lastPullAt = now;
+    status.state = "online";
+    status.message = merged ? `Online · pulled ${merged}` : "Online · synced";
+    status.lastError = null;
+    emit();
+    if (body.hasMore && depth < 5) {
+      const again = await pull(depth + 1);
+      return {
+        pulled: true,
+        merged: merged + (again.merged || 0),
+        cursor: again.cursor || now,
+      };
+    }
+    return { pulled: true, merged, cursor: now };
+  } catch (err) {
+    status.lastError = err instanceof Error ? err.message : String(err);
+    status.state = status.apiReachable ? "online" : "offline";
+    status.message = `Pull failed · ${status.lastError}`;
+    emit();
+    return { pulled: false, error: status.lastError };
+  }
+}
+
+export async function flush(): Promise<{
+  flushed: number;
+  remaining: number;
+  deferred?: boolean;
+  error?: string;
+  conflicts?: unknown[];
+  pull?: Awaited<ReturnType<typeof pull>>;
+}> {
+  if (flushing) {
+    return { flushed: 0, remaining: loadOutbox().length, deferred: true };
+  }
+  flushing = true;
+  try {
+    await hydrateOutbox();
+    await hydrateMeta();
+    let items = loadOutbox();
+
+    if (!items.length) {
+      const pullResult = await pull();
+      if (!status.lastError && pullResult.pulled) {
+        status.state = "online";
+        status.message = status.message || "Online · synced";
+      }
+      emit();
+      return { flushed: 0, remaining: 0, pull: pullResult };
+    }
+
+    if (!(await probe())) {
+      status.state = "offline";
+      status.message = `Offline · ${items.length} pending`;
+      emit();
+      return { flushed: 0, remaining: items.length };
+    }
+
+    if (!authToken()) {
+      status.state = "online";
+      status.message = `Online · ${items.length} pending (sign in to sync)`;
+      status.lastError = "JWT required for sync push";
+      emit();
+      return { flushed: 0, remaining: items.length, error: status.lastError };
+    }
+
+    status.state = "syncing";
+    status.message = `Syncing ${items.length} op(s)…`;
+    emit();
+
+    const res = await fetch(`${apiBase()}/sync/push`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ ops: items }),
+    });
+    if (res.status === 401) throw new Error("Sync auth expired — sign in again");
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: res.statusText }));
+      throw new Error(err.message || "Sync push failed");
+    }
+
+    const body = (await res.json()) as {
+      ackedIds?: string[];
+      errors?: Array<{ id: string; message: string }>;
+      conflicts?: Array<Record<string, unknown>>;
+      serverTime?: string;
+    };
+    const acked = new Set(body.ackedIds || []);
+    const failedMap = new Map((body.errors || []).map((e) => [e.id, e.message]));
+    const dead: Array<Record<string, unknown>> = [];
+    const remaining: SyncOp[] = [];
+
+    items.forEach((op) => {
+      if (acked.has(op.id)) return;
+      const next: SyncOp = {
+        ...op,
+        attempts: (op.attempts || 0) + 1,
+        lastError: failedMap.get(op.id) || op.lastError,
+      };
+      if ((next.attempts || 0) >= MAX_ATTEMPTS) {
+        dead.push({
+          opId: next.id,
+          type: next.type,
+          reason: next.lastError || "Exceeded max sync attempts",
+          resolution: "dead_letter",
+        });
+        return;
+      }
+      remaining.push(next);
+    });
+
+    if (dead.length) rememberConflicts(dead);
+    if (body.conflicts?.length) rememberConflicts(body.conflicts);
+    saveOutbox(remaining);
+
+    const now = body.serverTime || new Date().toISOString();
+    saveMeta({
+      ...loadMeta(),
+      lastSyncedAt: now,
+      lastAckCount: acked.size,
+      lastConflictCount: (body.conflicts || []).length,
+    });
+    status.lastSyncedAt = now;
+    status.lastError = body.errors?.[0]?.message || null;
+    status.state = "online";
+    status.message = remaining.length
+      ? `Online · ${remaining.length} pending (retry)`
+      : body.conflicts?.length
+        ? `Online · synced (${body.conflicts.length} conflict note(s))`
+        : "Online · synced";
+    emit();
+
+    const pullResult = await pull();
+    return {
+      flushed: acked.size,
+      remaining: remaining.length,
+      conflicts: body.conflicts || [],
+      pull: pullResult,
+    };
+  } catch (err) {
+    const items = loadOutbox();
+    status.state = "offline";
+    status.lastError = err instanceof Error ? err.message : String(err);
+    status.message = `Sync failed · ${items.length} pending`;
+    emit();
+    return { flushed: 0, remaining: items.length, error: status.lastError };
+  } finally {
+    flushing = false;
+  }
+}
+
+export function labelForChip(s?: SyncStatus): string {
+  const st = s || getStatus();
+  if (st.state === "syncing") return `Syncing · ${st.pendingOps}`;
+  if (st.state === "online" && st.pendingOps === 0) {
+    return st.lastConflicts ? `Online · ${st.lastConflicts} conflict(s)` : "Online · synced";
+  }
+  if (st.state === "online") return `Online · ${st.pendingOps} pending`;
+  return st.pendingOps ? `Offline · ${st.pendingOps} pending` : "Offline";
+}
+
+export function start(intervalMs = 8000): () => void {
+  if (started) {
+    return () => {
+      if (intervalId != null) window.clearInterval(intervalId);
+      started = false;
+    };
+  }
+  started = true;
+  void Promise.all([hydrateOutbox(), hydrateMeta()]).then(() => flush());
+  intervalId = window.setInterval(() => void flush(), intervalMs);
+  const onOnline = () => void flush();
+  const onOffline = () => {
+    status.state = "offline";
+    status.apiReachable = false;
+    status.message = `Offline · ${loadOutbox().length} pending`;
+    emit();
+  };
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
+  return () => {
+    if (intervalId != null) window.clearInterval(intervalId);
+    window.removeEventListener("online", onOnline);
+    window.removeEventListener("offline", onOffline);
+    started = false;
+  };
+}

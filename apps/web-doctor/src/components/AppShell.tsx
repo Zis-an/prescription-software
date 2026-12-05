@@ -1,35 +1,39 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
-import { probeHealth } from "../api/client";
-import { isDesktop, reportSyncStatus } from "../lib/desktop";
+import { isDesktop } from "../lib/desktop";
+import { useToast } from "../lib/toast";
+import {
+  flush,
+  getStatus,
+  labelForChip,
+  start as startSync,
+  subscribe,
+  type SyncStatus,
+} from "../sync/engine";
 
 export function AppShell() {
   const { session, logout, setChamber } = useAuth();
-  const [online, setOnline] = useState(true);
+  const { toast } = useToast();
+  const [sync, setSync] = useState<SyncStatus>(() => getStatus());
 
   useEffect(() => {
-    let alive = true;
-    const tick = async () => {
-      const ok = await probeHealth();
-      if (!alive) return;
-      setOnline(ok);
-      await reportSyncStatus({
-        state: ok ? "online" : "offline",
-        pendingOps: 0,
-        lastSyncedAt: ok ? new Date().toISOString() : null,
-        message: ok ? "API reachable" : "API unreachable",
-      });
-    };
-    void tick();
-    const id = window.setInterval(tick, 8000);
+    const stop = startSync(8000);
+    const unsub = subscribe(setSync);
     return () => {
-      alive = false;
-      window.clearInterval(id);
+      stop();
+      unsub();
     };
   }, []);
 
   if (!session) return null;
+
+  const chipClass =
+    sync.state === "online" && sync.pendingOps === 0
+      ? "online"
+      : sync.state === "offline"
+        ? "offline"
+        : "";
 
   return (
     <div className="app-shell">
@@ -56,9 +60,30 @@ export function AppShell() {
         </nav>
         <div className="header-spacer" />
         <div className="header-meta">
-          <span className={`sync-chip ${online ? "online" : "offline"}`}>
-            {online ? "Online" : "Offline"}
+          <span className={`sync-chip ${chipClass}`} title={sync.message}>
+            {labelForChip(sync)}
           </span>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={() => {
+              void (async () => {
+                toast("Syncing…", "ok");
+                const result = await flush();
+                if (result.error) toast(result.error, "err");
+                else if (result.remaining)
+                  toast(`Still pending · ${result.remaining}`, "err");
+                else {
+                  const bits = [];
+                  if (result.flushed) bits.push(`pushed ${result.flushed}`);
+                  if (result.pull?.merged) bits.push(`pulled ${result.pull.merged}`);
+                  toast(bits.length ? `Synced · ${bits.join(", ")}` : "Already in sync", "ok");
+                }
+              })();
+            }}
+          >
+            Sync now
+          </button>
           {session.chambers.length > 0 && (
             <select
               aria-label="Active chamber"

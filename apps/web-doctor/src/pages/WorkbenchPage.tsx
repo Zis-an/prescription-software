@@ -4,6 +4,7 @@ import type { MedicineHit, Patient, QueueRow, RxLineDraft } from "../api/types";
 import { useAuth } from "../lib/auth";
 import { useToast } from "../lib/toast";
 import { openExternal } from "../lib/desktop";
+import { enqueue, flush, isNetworkError } from "../sync/engine";
 
 function newLine(hit?: MedicineHit): RxLineDraft {
   return {
@@ -106,6 +107,16 @@ export function WorkbenchPage() {
       return;
     }
     setSigning(true);
+    const linePayload = lines.map((l) => ({
+      medicineId: l.medicineId,
+      brand: l.brand,
+      generic: l.generic,
+      strength: l.strength,
+      dose: l.dose,
+      frequency: l.frequency,
+      duration: `${l.durationDays} days`,
+      instructions: l.instruction,
+    }));
     try {
       const rx = await api.signPrescription({
         patientId: patient.id,
@@ -114,26 +125,82 @@ export function WorkbenchPage() {
         diagnosis,
         advice,
         followUpDate: followUp || undefined,
-        lines: lines.map((l) => ({
-          medicineId: l.medicineId,
-          brand: l.brand,
-          generic: l.generic,
-          strength: l.strength,
-          dose: l.dose,
-          frequency: l.frequency,
-          duration: `${l.durationDays} days`,
-          instructions: l.instruction,
-        })),
+        lines: linePayload,
       });
       if (selected) {
-        await api.updateQueueStatus(selected.id, "DONE");
+        try {
+          await api.updateQueueStatus(selected.id, "done");
+        } catch (qErr) {
+          if (isNetworkError(qErr)) {
+            enqueue("queue.upsert", {
+              id: selected.id,
+              chamberId: selected.chamberId || chamberId,
+              patientId: patient.id,
+              serial: selected.serial,
+              status: "done",
+              feeBdt: selected.feeBdt,
+            });
+          }
+        }
       }
       const url = rx.shareToken ? api.patientShareUrl(rx.shareToken) : "";
       setLastShare({ url, code: rx.verifyCode });
       toast(`Signed · verify ${rx.verifyCode || "—"}`, "ok");
       await refreshQueue();
+      void flush();
     } catch (ex) {
-      toast(ex instanceof Error ? ex.message : "Sign failed", "err");
+      if (!isNetworkError(ex)) {
+        toast(ex instanceof Error ? ex.message : "Sign failed", "err");
+        return;
+      }
+      const rxId = crypto.randomUUID();
+      const shareToken = crypto.randomUUID().replace(/-/g, "");
+      const verifyCode = (`V${Date.now().toString(36)}${Math.random().toString(36)}`)
+        .slice(0, 8)
+        .toUpperCase();
+      const now = new Date().toISOString();
+      enqueue("patient.upsert", {
+        id: patient.id,
+        name: patient.name,
+        nameBn: patient.nameBn,
+        phone: patient.phone,
+        ageYears: patient.ageYears,
+        sex: patient.sex,
+        allergies: patient.allergies || [],
+        conditions: patient.conditions || [],
+        updatedAt: now,
+      });
+      enqueue("prescription.sign", {
+        id: rxId,
+        patientId: patient.id,
+        chamberId,
+        chiefComplaint: complaint,
+        diagnosis,
+        advice,
+        followUpDate: followUp || undefined,
+        signedAt: now,
+        shareToken,
+        verifyCode,
+        lines: linePayload,
+        updatedAt: now,
+      });
+      if (selected) {
+        enqueue("queue.upsert", {
+          id: selected.id,
+          chamberId: selected.chamberId || chamberId,
+          patientId: patient.id,
+          serial: selected.serial,
+          status: "done",
+          feeBdt: selected.feeBdt,
+          updatedAt: now,
+        });
+      }
+      setLastShare({
+        url: api.patientShareUrl(shareToken),
+        code: verifyCode,
+      });
+      toast("Server unreachable — signed into sync outbox", "err");
+      void flush();
     } finally {
       setSigning(false);
     }
