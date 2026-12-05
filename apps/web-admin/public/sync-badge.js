@@ -1,6 +1,6 @@
 /** Shared sync status badge for Vite panels — probes API /health + /sync/status */
 export function mountSyncBadge(el, apiBase) {
-  const base = apiBase || "http://localhost:3001";
+  const base = apiBase || "http://127.0.0.1:3001";
   const root = typeof el === "string" ? document.querySelector(el) : el;
   if (!root) return;
 

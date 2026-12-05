@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -87,6 +88,7 @@ export class DoctorPrefsDto {
   recent?: string[];
 
   @IsOptional()
+  @IsObject()
   lastUsed?: Record<string, unknown>;
 }
 

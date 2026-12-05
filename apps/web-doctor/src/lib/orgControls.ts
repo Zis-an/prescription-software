@@ -95,7 +95,7 @@ function resolveOrgApiBases(): string[] {
   if (primary) bases.push(primary.replace(/\/$/, ""));
   // Desktop file:// / inject race: always try Nest directly as fallback.
   if (!bases.includes("http://127.0.0.1:3001")) bases.push("http://127.0.0.1:3001");
-  if (!bases.includes("http://localhost:3001")) bases.push("http://localhost:3001");
+  if (!bases.includes("http://localhost:3001")) bases.push("http://localhost:3001"); // legacy alias
   return bases;
 }
 

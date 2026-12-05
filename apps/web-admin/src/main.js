@@ -3,7 +3,7 @@ import { controlsCopy, getAdminLang, setAdminLang } from "./controls-i18n.js";
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
   import.meta.env.VITE_API_URL ||
-  "http://localhost:3001";
+  "http://127.0.0.1:3001";
 
 const state = {
   token: localStorage.getItem("cos.admin.token") || "",

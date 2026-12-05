@@ -3,7 +3,7 @@ import { enableVoiceFields } from "./voice-field.js";
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
   import.meta.env.VITE_API_URL ||
-  "http://localhost:3001";
+  "http://127.0.0.1:3001";
 let token = localStorage.getItem("cos.assistant.token") || "";
 let me = null;
 let orgPublic = {

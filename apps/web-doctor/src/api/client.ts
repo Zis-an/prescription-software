@@ -42,7 +42,7 @@ export function apiBase(): string {
   if (meta?.getAttribute("content")) {
     return String(meta.getAttribute("content")).replace(/\/$/, "");
   }
-  return "http://localhost:3001";
+  return "http://127.0.0.1:3001";
 }
 
 export function getToken(): string {

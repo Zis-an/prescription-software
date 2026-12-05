@@ -24,9 +24,11 @@ async function bootstrap() {
   );
 
   const port = Number(process.env.API_PORT || 3001);
-  await app.listen(port);
+  // Bind IPv4 explicitly — Windows Vite/Electron clients use 127.0.0.1; IPv6-only :: breaks them.
+  const host = process.env.API_HOST || "0.0.0.0";
+  await app.listen(port, host);
   // eslint-disable-next-line no-console
-  console.log(`Clinical OS API listening on :${port} (${process.env.INSTANCE_ID || "api"})`);
+  console.log(`Clinical OS API listening on ${host}:${port} (${process.env.INSTANCE_ID || "api"})`);
 }
 
 bootstrap();

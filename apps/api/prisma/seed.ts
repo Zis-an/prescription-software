@@ -73,6 +73,7 @@ async function upsertUser(data: {
   role: Role;
   password?: string;
   bmdcNumber?: string;
+  specialty?: string;
 }) {
   const passwordHash = data.password ? await bcrypt.hash(data.password, 10) : null;
   const existing = await prisma.user.findFirst({
@@ -94,6 +95,7 @@ async function upsertUser(data: {
         phone: data.phone ?? existing.phone,
         passwordHash: passwordHash ?? existing.passwordHash,
         bmdcNumber: data.bmdcNumber,
+        specialty: data.specialty ?? existing.specialty ?? "general",
         isActive: true,
       },
     });
@@ -107,6 +109,7 @@ async function upsertUser(data: {
       role: data.role,
       passwordHash,
       bmdcNumber: data.bmdcNumber,
+      specialty: data.specialty || "general",
     },
   });
 }
@@ -137,6 +140,7 @@ async function main() {
     role: Role.DOCTOR,
     password: "Doctor123!",
     bmdcNumber: "A-54321",
+    specialty: "general",
   });
 
   const assistant = await upsertUser({
