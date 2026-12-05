@@ -29,6 +29,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
@@ -112,8 +113,21 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Clinical OS"
-    }
+      "createStartMenuShortcut": true,
+      "shortcutName": "Clinical OS",
+      "uninstallDisplayName": "Clinical OS",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "perMachine": false,
+      "differentialPackage": true
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://updates.clinicalos.local/desktop"
+      }
+    ]
   }
 }

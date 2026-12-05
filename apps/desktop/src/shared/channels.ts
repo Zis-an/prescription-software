@@ -14,6 +14,8 @@ export const IpcChannels = {
   LOCAL_DB_GET_OUTBOX: "clinical-os:local-db-get-outbox",
   LOCAL_DB_SET_OUTBOX: "clinical-os:local-db-set-outbox",
   LOCAL_DB_INFO: "clinical-os:local-db-info",
+  UPDATE_STATUS: "clinical-os:update-status",
+  UPDATE_CHECK: "clinical-os:update-check",
 } as const;
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels];

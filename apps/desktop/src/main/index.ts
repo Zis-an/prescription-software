@@ -3,6 +3,7 @@ import { registerIpcHandlers } from "./ipc";
 import { initLocalDb } from "./local-db";
 import { buildAppMenu } from "./menu";
 import { ensureDataDirs } from "./paths";
+import { initAutoUpdater } from "./updater";
 import { createMainWindow } from "./window";
 
 app.setName("Clinical OS");
@@ -32,6 +33,8 @@ async function boot(): Promise<void> {
     entry: ENTRY,
     remoteUrl: REMOTE,
   });
+
+  initAutoUpdater(getWindow);
 
   mainWindow.on("closed", () => {
     mainWindow = null;

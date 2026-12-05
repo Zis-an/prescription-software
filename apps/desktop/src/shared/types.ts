@@ -52,6 +52,18 @@ export interface ClinicalOSDesktopApi {
   localDbGetOutbox: () => Promise<LocalOutboxItem[]>;
   localDbSetOutbox: (items: LocalOutboxItem[]) => Promise<void>;
   localDbInfo: () => Promise<LocalDbInfo>;
+  getUpdateStatus: () => Promise<{
+    status: string;
+    message: string;
+    version?: string;
+    progress?: number;
+  }>;
+  checkForUpdates: () => Promise<{
+    status: string;
+    message: string;
+    version?: string;
+    progress?: number;
+  }>;
 }
 
 declare global {

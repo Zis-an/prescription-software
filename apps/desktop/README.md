@@ -84,10 +84,13 @@ npm run build:main && npm start
 #   npm run start:doctor-html
 ```
 
+## Auto-update
+
+Packaged builds check a generic feed (`electron-updater`). Set `CLINICAL_OS_UPDATE_URL` (or `build.publish.url` in `package.json`) to your hosted `latest.yml` + installers. Help → **Check for updates…**. Dev builds report updates as disabled unless `CLINICAL_OS_UPDATE_FORCE=1`.
+
 ## Next development steps
 
-1. Live SMS/OTP credentials when ready for production notify
-2. Add auto-update when staging builds exist
-3. PgBouncer at scale when multi-clinic load requires it
+1. Live SMS/OTP credentials + clinic-day acceptance (deferred human/ops)
+2. Host a real update feed URL for production releases
 
 See root `DEVELOPMENT_PLAN.md` for product scope.

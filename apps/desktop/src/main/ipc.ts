@@ -12,6 +12,7 @@ import {
   localDbSetOutbox,
 } from "./local-db";
 import { ensureDataDirs, resolveUiRoot } from "./paths";
+import { checkForUpdates, getUpdateState } from "./updater";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
 let syncStatus: SyncStatus = {
@@ -122,6 +123,9 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
       keyFingerprint: localDbKeyFingerprint(),
     };
   });
+
+  ipcMain.handle(IpcChannels.UPDATE_STATUS, async () => getUpdateState());
+  ipcMain.handle(IpcChannels.UPDATE_CHECK, async () => checkForUpdates(true));
 }
 
 /** Allow main-process code to update sync indicator later */

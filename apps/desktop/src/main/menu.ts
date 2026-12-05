@@ -6,6 +6,7 @@ import {
   resolveDoctorPage,
   useViteDoctorUi,
 } from "./paths";
+import { checkForUpdates } from "./updater";
 
 export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
   const navigateDoctor = (page: string, hashRoute?: string) => {
@@ -136,6 +137,12 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
     {
       label: "Help",
       submenu: [
+        {
+          label: "Check for updates…",
+          click: () => {
+            void checkForUpdates(true);
+          },
+        },
         {
           label: "Open user data folder",
           click: async () => {
