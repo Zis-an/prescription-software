@@ -141,6 +141,58 @@ kbd {
   font-weight: 500;
 }
 
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-head > span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.voice-mic {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.voice-mic:hover:not(:disabled) {
+  background: var(--brand-soft);
+}
+
+.voice-mic.listening {
+  background: var(--brand);
+  color: #fff;
+  border-color: var(--brand);
+}
+
+.voice-mic:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voice-hint {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.dose-dictation .voice-mic {
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 6px;
+}
+
 .field input,
 .field select,
 .field textarea {

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import * as api from "../api/client";
 import type { MedicineHit, Patient, QueueRow, RxLineDraft } from "../api/types";
 import { ConflictPanel } from "../components/ConflictPanel";
+import { DictationMic } from "../components/DictationMic";
 import { useAuth } from "../lib/auth";
 import { cdssAlerts } from "../lib/cdss";
 import { localRxForPatient, upsertLocalPatient, upsertLocalRx } from "../lib/ehr";
@@ -50,6 +51,15 @@ function isTypingTarget(el: EventTarget | null) {
   const tag = el.tagName || "";
   if (/INPUT|TEXTAREA|SELECT/.test(tag)) return true;
   return !!el.isContentEditable;
+}
+
+/** Alt+M while focused → click the Mic in the same .field */
+function dictationHotkey(e: KeyboardEvent<HTMLElement>) {
+  if (!(e.altKey && (e.key === "m" || e.key === "M"))) return;
+  const mic = e.currentTarget.closest(".field")?.querySelector<HTMLButtonElement>(".voice-mic");
+  if (!mic || mic.disabled) return;
+  e.preventDefault();
+  mic.click();
 }
 
 export function WorkbenchPage() {
@@ -559,13 +569,21 @@ export function WorkbenchPage() {
           </div>
         </div>
 
+        <p className="voice-hint">
+          Headset dictation: click <strong>Mic</strong> on a field, speak name/complaint/dose text — it types in
+          automatically (Chrome/Edge + mic permission).
+        </p>
         <div className="rx-grid">
           <label className="field">
-            <span>Chief complaint</span>
+            <div className="field-head">
+              <span>Chief complaint</span>
+              <DictationMic value={complaint} onTranscript={setComplaint} label="Dictate complaint" />
+            </div>
             <input
               value={complaint}
               list="complaint-suggest"
               onChange={(e) => setComplaint(e.target.value)}
+              onKeyDown={dictationHotkey}
             />
             <datalist id="complaint-suggest">
               {prefs.complaints.slice(0, 8).map((c) => (
@@ -574,11 +592,15 @@ export function WorkbenchPage() {
             </datalist>
           </label>
           <label className="field">
-            <span>Diagnosis</span>
+            <div className="field-head">
+              <span>Diagnosis</span>
+              <DictationMic value={diagnosis} onTranscript={setDiagnosis} label="Dictate diagnosis" />
+            </div>
             <input
               value={diagnosis}
               list="dx-suggest"
               onChange={(e) => setDiagnosis(e.target.value)}
+              onKeyDown={dictationHotkey}
             />
             <datalist id="dx-suggest">
               {prefs.diagnoses.slice(0, 8).map((c) => (
@@ -589,11 +611,19 @@ export function WorkbenchPage() {
 
           <div>
             <label className="field">
-              <span>Add medicine</span>
+              <div className="field-head">
+                <span>Add medicine</span>
+                <DictationMic
+                  value={drugQ}
+                  onTranscript={setDrugQ}
+                  label="Dictate medicine search"
+                />
+              </div>
               <input
                 id="drug-search"
                 value={drugQ}
                 onChange={(e) => setDrugQ(e.target.value)}
+                onKeyDown={dictationHotkey}
                 placeholder="Brand or generic… (Ctrl+K)"
                 disabled={!patient}
               />
@@ -668,15 +698,28 @@ export function WorkbenchPage() {
                     </div>
                   </div>
                 </div>
-                <input
-                  aria-label="Dose"
-                  value={line.dose}
-                  onChange={(e) =>
-                    setLines((prev) =>
-                      prev.map((l) => (l.key === line.key ? { ...l, dose: e.target.value } : l))
-                    )
-                  }
-                />
+                <div className="field dose-dictation" style={{ margin: 0, minWidth: 0, gap: 4 }}>
+                  <DictationMic
+                    mode="text"
+                    value={line.dose}
+                    onTranscript={(next) =>
+                      setLines((prev) =>
+                        prev.map((l) => (l.key === line.key ? { ...l, dose: next } : l))
+                      )
+                    }
+                    label="Dictate dose"
+                  />
+                  <input
+                    aria-label="Dose"
+                    value={line.dose}
+                    onChange={(e) =>
+                      setLines((prev) =>
+                        prev.map((l) => (l.key === line.key ? { ...l, dose: e.target.value } : l))
+                      )
+                    }
+                    onKeyDown={dictationHotkey}
+                  />
+                </div>
                 <select
                   aria-label="Frequency"
                   value={line.frequency}
@@ -775,12 +818,28 @@ export function WorkbenchPage() {
             </div>
           </div>
           <label className="field">
-            <span>Advice (EN)</span>
-            <textarea rows={2} value={advice} onChange={(e) => setAdvice(e.target.value)} />
+            <div className="field-head">
+              <span>Advice (EN)</span>
+              <DictationMic value={advice} onTranscript={setAdvice} label="Dictate advice EN" />
+            </div>
+            <textarea
+              rows={2}
+              value={advice}
+              onChange={(e) => setAdvice(e.target.value)}
+              onKeyDown={dictationHotkey}
+            />
           </label>
           <label className="field">
-            <span>Advice (BN)</span>
-            <textarea rows={2} value={adviceBn} onChange={(e) => setAdviceBn(e.target.value)} />
+            <div className="field-head">
+              <span>Advice (BN)</span>
+              <DictationMic value={adviceBn} onTranscript={setAdviceBn} label="Dictate advice BN" />
+            </div>
+            <textarea
+              rows={2}
+              value={adviceBn}
+              onChange={(e) => setAdviceBn(e.target.value)}
+              onKeyDown={dictationHotkey}
+            />
           </label>
           <div className="chip-row">
             <span className="chip-label">Follow-up</span>
