@@ -1,4 +1,4 @@
-import { PrismaClient, Role, PrescriptionStatus } from "@prisma/client";
+import { Prisma, PrismaClient, Role, PrescriptionStatus } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -90,6 +90,8 @@ async function upsertUser(data: {
       data: {
         fullName: data.fullName,
         role: data.role,
+        email: data.email ?? existing.email,
+        phone: data.phone ?? existing.phone,
         passwordHash: passwordHash ?? existing.passwordHash,
         bmdcNumber: data.bmdcNumber,
         isActive: true,
@@ -114,6 +116,7 @@ async function main() {
 
   const superAdmin = await upsertUser({
     email: "superadmin@clinicalos.local",
+    phone: "+8801711000099",
     fullName: "Super Admin",
     role: Role.SUPER_ADMIN,
     password: "SuperAdmin123!",
@@ -121,6 +124,7 @@ async function main() {
 
   const admin = await upsertUser({
     email: "admin@clinicalos.local",
+    phone: "+8801711000088",
     fullName: "Platform Admin",
     role: Role.ADMIN,
     password: "Admin123!",
@@ -308,6 +312,351 @@ async function main() {
     update: { value: { name: "Clinical OS", accent: "#0b5f4b" } },
   });
 
+  await prisma.orgSetting.upsert({
+    where: { key: "support.super_admin_phone" },
+    create: { key: "support.super_admin_phone", value: "+8801711000099" },
+    update: { value: "+8801711000099" },
+  });
+  await prisma.orgSetting.upsert({
+    where: { key: "support.super_admin_name" },
+    create: { key: "support.super_admin_name", value: "Super Admin (Clinical OS)" },
+    update: { value: "Super Admin (Clinical OS)" },
+  });
+  await prisma.orgSetting.upsert({
+    where: { key: "support.helpdesk_phone" },
+    create: { key: "support.helpdesk_phone", value: "+8809611001111" },
+    update: { value: "+8809611001111" },
+  });
+  await prisma.orgSetting.upsert({
+    where: { key: "support.helpdesk_email" },
+    create: { key: "support.helpdesk_email", value: "helpdesk@clinicalos.local" },
+    update: { value: "helpdesk@clinicalos.local" },
+  });
+
+  const librarySeed: Array<{
+    kind: "GUIDELINE" | "ANATOMY" | "JOURNAL" | "HOWTO" | "CASE_STUDY";
+    title: string;
+    summary: string;
+    body: string;
+    tags: string[];
+    coverAccent: string;
+    sourceUrl?: string;
+    meta?: Record<string, unknown>;
+    sortOrder: number;
+  }> = [
+    {
+      kind: "GUIDELINE",
+      title: "Hypertension — clinic quick start",
+      summary: "BP staging, first-line drugs, and when to escalate in outpatient chambers.",
+      body: `# Hypertension quick start
+
+## Measure
+- Seated, 5 minutes rest, both arms once per new patient.
+- Confirm elevated readings on a second visit unless hypertensive urgency.
+
+## First-line (uncomplicated)
+- Lifestyle: salt, weight, activity, smoking.
+- Start ACEI/ARB or CCB or thiazide — match comorbidity (DM → ACEI/ARB preferred).
+
+## Follow-up
+- Recheck in 2–4 weeks after start or dose change.
+- Document home BP if patient can measure reliably.
+
+## Red flags
+- Chest pain, neuro deficit, pregnancy, creatinine rise → urgent referral.`,
+      tags: ["hypertension", "guideline", "bp", "cardio"],
+      coverAccent: "#0b5f4b",
+      sortOrder: 10,
+    },
+    {
+      kind: "GUIDELINE",
+      title: "Type 2 diabetes follow-up checklist",
+      summary: "Visit checklist for known T2DM: sugars, meds, feet, eyes, sick-day rules.",
+      body: `# T2DM follow-up
+
+1. Review FBS / PPG / HbA1c trend and hypoglycemia episodes.
+2. Med adherence + renal dosing (metformin, SGLT2 if used).
+3. Feet inspection; refer neuropathy / ulcer early.
+4. Annual eye / kidney screening reminder.
+5. Sick-day: never stop basal insulin without plan; hydrate; early contact.`,
+      tags: ["diabetes", "guideline", "t2dm", "endocrine"],
+      coverAccent: "#147a61",
+      sortOrder: 20,
+    },
+    {
+      kind: "GUIDELINE",
+      title: "Antibiotic stewardship — outpatient",
+      summary: "Avoid unnecessary antibiotics; duration and allergy safety in chamber practice.",
+      body: `# Outpatient antibiotics
+
+- Viral URTI: no antibiotic; counsel return precautions.
+- Confirm penicillin allergy history before beta-lactams.
+- Prefer narrow spectrum and shortest evidence-based course.
+- Document indication on every Rx line.`,
+      tags: ["antibiotic", "stewardship", "infection", "guideline"],
+      coverAccent: "#0b4f6c",
+      sortOrder: 30,
+    },
+    {
+      kind: "ANATOMY",
+      title: "Heart chambers — 3D studio",
+      summary: "Interactive chambers & great vessels with explode, layers, and clinical blurbs.",
+      body: `# Heart 3D studio
+
+Open **Open 3D studio** for orbit / explode / layer isolation — beyond static Sketchfab embeds from legacy portals.
+
+Use when teaching juniors or explaining echo findings to patients at a high level.`,
+      tags: ["anatomy", "heart", "3d", "cardio"],
+      coverAccent: "#8a2f2f",
+      meta: { modelKit: "heart", specialty: "cardiology" },
+      sortOrder: 35,
+    },
+    {
+      kind: "ANATOMY",
+      title: "Coronary territories — 3D studio",
+      summary: "LAD, LCx, RCA wall territories with selectable clinical notes.",
+      body: `# Coronary 3D studio
+
+Map ECG leads to wall territories. Isolate myocardium vs vessel courses; explode for teaching.`,
+      tags: ["anatomy", "heart", "coronary", "3d", "cardio"],
+      coverAccent: "#a33a3a",
+      meta: { modelKit: "coronary", specialty: "cardiology" },
+      sortOrder: 40,
+    },
+    {
+      kind: "ANATOMY",
+      title: "Lung lobes — 3D studio",
+      summary: "Interactive lobe model with airway layer and auscultation-oriented blurbs.",
+      body: `# Lungs 3D studio
+
+Toggle parenchyma vs airway. Use labels while practicing auscultation zones.`,
+      tags: ["anatomy", "lung", "3d", "respiratory", "auscultation"],
+      coverAccent: "#1f4e79",
+      meta: { modelKit: "lungs", specialty: "pulmonology" },
+      sortOrder: 50,
+    },
+    {
+      kind: "ANATOMY",
+      title: "Abdomen quadrants — 3D studio",
+      summary: "RUQ/LUQ/RLQ/LLQ organs with cross-section clip for OPD localization.",
+      body: `# Abdomen 3D studio
+
+Clip and explode solid vs hollow viscera when discussing pain migration.`,
+      tags: ["anatomy", "abdomen", "3d", "opd"],
+      coverAccent: "#5b4b8a",
+      meta: { modelKit: "abdomen", specialty: "gastroenterology" },
+      sortOrder: 60,
+    },
+    {
+      kind: "ANATOMY",
+      title: "Brain overview — 3D studio",
+      summary: "Cerebrum, cerebellum, brainstem with isolate and clinical focus notes.",
+      body: `# Brain 3D studio
+
+Useful for relating focal deficits to approximate regions in OPD neuro screening.`,
+      tags: ["anatomy", "brain", "3d", "neuro"],
+      coverAccent: "#6b3d6e",
+      meta: { modelKit: "brain", specialty: "neurology" },
+      sortOrder: 65,
+    },
+    {
+      kind: "CASE_STUDY",
+      title: "Chest pain in a 54-year-old smoker",
+      summary: "OPD → ECG territories → when to refer. Teaching case with discussion points.",
+      body: `# Case
+
+**HPI:** 54M smoker, 40 min exertional central chest pressure, relieved by rest. No syncope.
+
+**Exam:** BP 148/92, HR 88, SpO2 98% RA. Heart sounds normal. No crackles.
+
+**ECG:** Subtle ST depression V4–V6.
+
+## Discussion
+1. Risk stratify (HEART / clinical gestalt).
+2. Open Coronary 3D studio — lateral wall / LCx teaching.
+3. Disposition: urgent cardiology if ongoing pain / rising troponin.
+
+## Take-home
+Document time of onset, risk factors, and ECG changes clearly on the Rx advice line.`,
+      tags: ["case", "chest-pain", "cardio", "ecg"],
+      coverAccent: "#8a2f2f",
+      sourceUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
+      meta: {
+        author: "Dr. Ayesha Rahman",
+        source: "Clinical OS teaching pack",
+        specialty: "cardiology",
+        previewUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
+        downloadUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
+      },
+      sortOrder: 25,
+    },
+    {
+      kind: "CASE_STUDY",
+      title: "Fever and RUQ pain — outpatient triage",
+      summary: "Charcot triad thinking in chamber practice; what not to miss before referral.",
+      body: `# Case
+
+**HPI:** 42F, 2 days fever, RUQ pain after fatty meal. Nausea.
+
+**Exam:** Temp 38.4°C, tender RUQ, Murphy positive.
+
+## Discussion
+1. Differential: cholangitis vs cholecystitis vs hepatitis.
+2. Use Abdomen 3D studio for RUQ landmarks.
+3. Urgent labs + ultrasound; do not delay if septic.
+
+## Take-home
+Record Murphy sign and fever onset; escalate early if jaundice + hypotension.`,
+      tags: ["case", "ruq", "hepatobiliary", "infection"],
+      coverAccent: "#a65d4a",
+      meta: {
+        author: "Platform Admin",
+        source: "Green Life Chamber M&M",
+        specialty: "gastroenterology",
+        previewUrl: "https://example.clinicalos.local/cases/ruq-fever.pdf",
+      },
+      sortOrder: 26,
+    },
+    {
+      kind: "CASE_STUDY",
+      title: "Uncontrolled T2DM follow-up",
+      summary: "Missed meds, foot check deferred — structured revisit plan.",
+      body: `# Case
+
+**HPI:** 58M T2DM, HbA1c 9.8%, on metformin only. No hypoglycemia.
+
+**Exam:** BMI 29, feet — early callus, pulses present.
+
+## Discussion
+1. Adherence + diet review before adding agents.
+2. Apply T2DM guideline checklist from Library.
+3. Schedule foot care and eye referral.
+
+## Take-home
+Never skip feet on “routine” DM visits.`,
+      tags: ["case", "diabetes", "follow-up"],
+      coverAccent: "#147a61",
+      meta: {
+        author: "Dr. Ayesha Rahman",
+        source: "Clinical OS teaching pack",
+        specialty: "endocrinology",
+      },
+      sortOrder: 27,
+    },
+    {
+      kind: "JOURNAL",
+      title: "SGLT2 inhibitors in clinic practice — digest",
+      summary: "Practical takeaways on heart-kidney benefit, genital infection counseling, and sick days.",
+      body: `# Digest
+
+Recent clinic-facing summaries emphasize CV and renal benefit beyond glucose lowering.
+Counsel genital hygiene; pause in severe dehydration / acute illness.
+Not a substitute for reading full papers — use as a prompt for shared decision-making.`,
+      tags: ["journal", "sglt2", "diabetes", "cardio"],
+      coverAccent: "#0b5f4b",
+      sourceUrl: "https://example.clinicalos.local/journals/sglt2-digest",
+      sortOrder: 70,
+    },
+    {
+      kind: "JOURNAL",
+      title: "Blood pressure targets in older adults — digest",
+      summary: "Balance stroke prevention vs. falls; individualized targets for frail patients.",
+      body: `# Digest
+
+Aggressive targets help many; frail elders may need gentler goals.
+Review orthostatic symptoms and polypharmacy at each visit.`,
+      tags: ["journal", "hypertension", "geriatrics"],
+      coverAccent: "#147a61",
+      sourceUrl: "https://example.clinicalos.local/journals/bp-older-adults",
+      sortOrder: 80,
+    },
+    {
+      kind: "JOURNAL",
+      title: "Post-viral cough in OPD — digest",
+      summary: "When to reassure, when to image, and red flags after respiratory infection.",
+      body: `# Digest
+
+Most post-viral cough settles in weeks. Red flags: hemoptysis, weight loss, night sweats, hypoxia.
+Avoid cascading antibiotics without a new indication.`,
+      tags: ["journal", "cough", "respiratory"],
+      coverAccent: "#0b4f6c",
+      sortOrder: 90,
+    },
+    {
+      kind: "HOWTO",
+      title: "How to sync after offline clinic",
+      summary: "Push signed Rx, pull cloud changes, and clear conflicts safely.",
+      body: `# Sync after offline work
+
+1. Confirm the header sync pill when back online.
+2. Click **Sync now**.
+3. If Conflicts appear, open the panel and choose Keep local or Use cloud.
+4. Still failing → call Super Admin with the conflict id.`,
+      tags: ["howto", "sync", "offline"],
+      coverAccent: "#0b5f4b",
+      sortOrder: 5,
+    },
+    {
+      kind: "HOWTO",
+      title: "How to print the Rx pad",
+      summary: "Signed prescription → Print / Rx pad → correct paper size.",
+      body: `# Print pad
+
+1. Open a signed prescription.
+2. Use **Print / Rx pad**.
+3. Browser zoom 100%; choose A4 or A5 to match chamber settings.`,
+      tags: ["howto", "print", "pad"],
+      coverAccent: "#147a61",
+      sortOrder: 6,
+    },
+    {
+      kind: "HOWTO",
+      title: "When to call Super Admin",
+      summary: "Login, BMDC, account lock, and repeated sync failure escalation path.",
+      body: `# Escalate
+
+Call Super Admin for: account lock, BMDC correction, OTP never arriving, sync dead-letter.
+Call Clinic Admin for: chamber hours, queue/reception, day-to-day settings.
+Numbers are also in Helper → Contacts.`,
+      tags: ["howto", "support", "admin", "contact"],
+      coverAccent: "#8a5a00",
+      sortOrder: 7,
+    },
+  ];
+
+  const keepTitles = new Set(librarySeed.map((i) => `${i.kind}::${i.title}`));
+  // Drop legacy anatomy primers replaced by 3D studio kits (old titles no longer seeded).
+  const staleAnatomy = await prisma.libraryItem.findMany({
+    where: { kind: "ANATOMY" },
+    select: { id: true, title: true, kind: true },
+  });
+  for (const row of staleAnatomy) {
+    if (!keepTitles.has(`${row.kind}::${row.title}`)) {
+      await prisma.libraryItem.delete({ where: { id: row.id } });
+    }
+  }
+
+  for (const item of librarySeed) {
+    const { meta, ...rest } = item;
+    const data = {
+      ...rest,
+      meta: meta === undefined ? undefined : (meta as Prisma.InputJsonValue),
+      published: true,
+      createdById: superAdmin.id,
+    };
+    const existing = await prisma.libraryItem.findFirst({
+      where: { title: item.title, kind: item.kind },
+    });
+    if (existing) {
+      await prisma.libraryItem.update({
+        where: { id: existing.id },
+        data,
+      });
+    } else {
+      await prisma.libraryItem.create({ data });
+    }
+  }
+
   // eslint-disable-next-line no-console
   console.log("Seed complete:", {
     superAdmin: superAdmin.email,
@@ -317,6 +666,7 @@ async function main() {
     patientUser: patientUser.phone,
     pharmacist: pharmacist.email,
     medicines: await prisma.medicine.count(),
+    libraryItems: await prisma.libraryItem.count(),
     demoShare: "/prescriptions/share/demo-share-karim",
     demoVerify: "/prescriptions/verify/DEMO01",
   });
