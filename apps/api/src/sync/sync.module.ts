@@ -2,17 +2,15 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   Module,
   Post,
   Query,
   Req,
-  UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
 import { IsArray, IsObject, IsOptional, IsString, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
-import { JwtService } from "@nestjs/jwt";
+import { randomBytes } from "node:crypto";
 import { PrescriptionStatus, Role, User } from "@prisma/client";
 import { AuthModule } from "../auth/auth.module";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
@@ -44,12 +42,17 @@ type ConflictRow = {
   serverUpdatedAt?: string;
 };
 
+function normalizeQueueStatus(raw: unknown): string {
+  const s = String(raw || "waiting").trim().toLowerCase();
+  if (s === "in_consult" || s === "in-consult" || s === "consult") return "current";
+  if (s === "completed" || s === "finished") return "done";
+  if (s === "waiting" || s === "current" || s === "done" || s === "skipped") return s;
+  return s || "waiting";
+}
+
 @Controller("sync")
 class SyncController {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly jwt: JwtService
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   @Get("status")
   async status() {
@@ -57,36 +60,31 @@ class SyncController {
       service: "clinical-os-sync",
       ready: true,
       serverTime: new Date().toISOString(),
-      features: ["push", "pull", "conflicts"],
+      features: ["push", "pull", "conflicts", "auth_required"],
+      policy: {
+        patients: "last_write_wins",
+        queue: "last_write_wins",
+        prescriptions: "signed_immutable_idempotent",
+      },
     };
   }
 
   /**
-   * Accept offline outbox ops. Prefer Bearer token.
+   * Accept offline outbox ops (JWT required).
    * Conflict policy: LWW by updatedAt; signed Rx create is idempotent by id.
    */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
   @Post("push")
-  async push(
-    @Body() body: SyncPushDto,
-    @Headers("authorization") authHeader?: string
-  ) {
-    let actorId: string | null = null;
-    if (authHeader?.startsWith("Bearer ")) {
-      try {
-        const payload = await this.jwt.verifyAsync<{ sub: string }>(authHeader.slice(7));
-        actorId = payload.sub;
-      } catch {
-        throw new UnauthorizedException("Invalid sync token");
-      }
-    }
-
+  async push(@Req() req: { user: User }, @Body() body: SyncPushDto) {
+    const actorId = req.user.id;
     const ackedIds: string[] = [];
     const errors: { id: string; message: string }[] = [];
     const conflicts: ConflictRow[] = [];
 
     for (const op of body.ops || []) {
       try {
-        const result = await this.applyOp(op, actorId);
+        const result = await this.applyOp(op, actorId, req.user);
         ackedIds.push(op.id);
         if (result.conflict) conflicts.push(result.conflict);
         await this.prisma.auditLog.create({
@@ -114,12 +112,17 @@ class SyncController {
       errors,
       conflicts,
       serverTime: new Date().toISOString(),
+      policy: {
+        patients: "last_write_wins",
+        queue: "last_write_wins",
+        prescriptions: "signed_immutable_idempotent",
+      },
     };
   }
 
   /**
    * Incremental pull for multi-device / reconnect.
-   * `since` = ISO timestamp cursor (exclusive). Defaults to last ~7 days if omitted.
+   * `since` = ISO timestamp cursor (inclusive gte). Defaults to last ~7 days if omitted.
    */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
@@ -154,7 +157,7 @@ class SyncController {
         : [];
 
     const patientWhere = {
-      updatedAt: { gt: sinceDate },
+      updatedAt: { gte: sinceDate },
       ...(doctorId ? { ownerDoctorId: doctorId } : {}),
     };
 
@@ -166,7 +169,7 @@ class SyncController {
       }),
       this.prisma.prescription.findMany({
         where: {
-          updatedAt: { gt: sinceDate },
+          updatedAt: { gte: sinceDate },
           status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
           ...(doctorId ? { doctorId } : {}),
         },
@@ -179,7 +182,7 @@ class SyncController {
       }),
       this.prisma.queueItem.findMany({
         where: {
-          updatedAt: { gt: sinceDate },
+          updatedAt: { gte: sinceDate },
           ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
         },
         orderBy: { updatedAt: "asc" },
@@ -195,15 +198,18 @@ class SyncController {
       ...prescriptions.map((p) => p.updatedAt.getTime()),
       ...queue.map((q) => q.updatedAt.getTime()),
     ];
+    const hitLimit =
+      patients.length >= limit || prescriptions.length >= limit || queue.length >= limit;
     const cursor =
       stamps.length > 0
         ? new Date(Math.max(...stamps)).toISOString()
-        : new Date().toISOString();
+        : sinceDate.toISOString();
 
     return {
       serverTime: new Date().toISOString(),
       since: sinceDate.toISOString(),
       cursor,
+      hasMore: hitLimit,
       policy: {
         patients: "last_write_wins",
         queue: "last_write_wins",
@@ -223,12 +229,15 @@ class SyncController {
 
   private async applyOp(
     op: SyncOpDto,
-    actorId: string | null
+    actorId: string,
+    user: User
   ): Promise<{ conflict?: ConflictRow }> {
     const p = op.payload || {};
     switch (op.type) {
       case "patient.upsert": {
         const id = String(p.id || "");
+        const ownerDoctorId =
+          user.role === Role.DOCTOR ? actorId : p.ownerDoctorId ? String(p.ownerDoctorId) : actorId;
         const data = {
           name: String(p.name || "Unknown"),
           nameBn: p.nameBn ? String(p.nameBn) : undefined,
@@ -237,7 +246,7 @@ class SyncController {
           sex: p.sex ? String(p.sex) : undefined,
           allergies: Array.isArray(p.allergies) ? (p.allergies as string[]) : [],
           conditions: Array.isArray(p.conditions) ? (p.conditions as string[]) : [],
-          ownerDoctorId: actorId || undefined,
+          ownerDoctorId,
         };
         if (id) {
           const existing = await this.prisma.patient.findUnique({ where: { id } });
@@ -270,6 +279,7 @@ class SyncController {
         if (!chamberId || !patientId) throw new Error("queue.upsert requires chamberId + patientId");
         const visitDate = p.visitDate ? new Date(String(p.visitDate)) : new Date();
         visitDate.setHours(0, 0, 0, 0);
+        const status = normalizeQueueStatus(p.status);
         const serial =
           typeof p.serial === "number"
             ? p.serial
@@ -283,9 +293,7 @@ class SyncController {
         if (existingId) {
           const existing = await this.prisma.queueItem.findUnique({ where: { id: existingId } });
           if (existing && existing.updatedAt > this.clientStamp(op, p)) {
-            // Prefer terminal "done" from either side
-            const clientStatus = String(p.status || "waiting");
-            if (!(clientStatus === "done" && existing.status !== "done")) {
+            if (!(status === "done" && existing.status !== "done")) {
               return {
                 conflict: {
                   opId: op.id,
@@ -306,12 +314,12 @@ class SyncController {
               chamberId,
               patientId,
               serial,
-              status: String(p.status || "waiting"),
+              status,
               feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
               visitDate,
             },
             update: {
-              status: String(p.status || "waiting"),
+              status,
               feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
             },
           });
@@ -321,7 +329,7 @@ class SyncController {
               chamberId,
               patientId,
               serial,
-              status: String(p.status || "waiting"),
+              status,
               feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
               visitDate,
             },
@@ -331,8 +339,12 @@ class SyncController {
       }
       case "prescription.sign": {
         const patientId = String(p.patientId || "");
-        const doctorId = String(p.doctorId || actorId || "");
-        if (!patientId || !doctorId) throw new Error("prescription.sign requires patientId + doctorId");
+        // Always bind signed Rx to the authenticated doctor (ignore spoofed payload doctorId)
+        const doctorId = actorId;
+        if (!patientId) throw new Error("prescription.sign requires patientId");
+        if (user.role === Role.ASSISTANT) {
+          throw new Error("Assistants cannot push signed prescriptions");
+        }
         const rxId = p.id ? String(p.id) : undefined;
         if (rxId) {
           const existing = await this.prisma.prescription.findUnique({ where: { id: rxId } });
@@ -350,7 +362,18 @@ class SyncController {
             };
           }
         }
+        const patient = await this.prisma.patient.findUnique({ where: { id: patientId } });
+        if (!patient) throw new Error(`Unknown patient ${patientId} — sync patient.upsert first`);
+
         const lines = Array.isArray(p.lines) ? (p.lines as Record<string, unknown>[]) : [];
+        if (!lines.length) throw new Error("prescription.sign requires at least one line");
+
+        const shareToken =
+          (p.shareToken ? String(p.shareToken) : "") || randomBytes(16).toString("hex");
+        const verifyCode =
+          (p.verifyCode ? String(p.verifyCode) : "") ||
+          randomBytes(4).toString("hex").toUpperCase();
+
         await this.prisma.prescription.create({
           data: {
             id: rxId,
@@ -363,11 +386,13 @@ class SyncController {
             adviceBn: p.adviceBn ? String(p.adviceBn) : undefined,
             followUpDate: p.followUpDate ? String(p.followUpDate) : undefined,
             status: PrescriptionStatus.SIGNED,
-            signedAt: new Date(),
-            shareToken: p.shareToken ? String(p.shareToken) : undefined,
-            verifyCode: p.verifyCode ? String(p.verifyCode) : undefined,
+            signedAt: p.signedAt ? new Date(String(p.signedAt)) : new Date(),
+            shareToken,
+            verifyCode,
             lines: {
               create: lines.map((line, i) => ({
+                // Skip medicine FK on sync path — invalid/missing ids must not fail the whole Rx
+                medicineId: undefined,
                 brand: String(line.brand || "Medicine"),
                 generic: line.generic ? String(line.generic) : undefined,
                 strength: line.strength ? String(line.strength) : undefined,
