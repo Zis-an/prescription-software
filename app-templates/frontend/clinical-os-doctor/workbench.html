@@ -1713,8 +1713,17 @@
               state.queueRow.status = "done";
               const idx = state.queueRows.findIndex((q) => q.id === state.queueRow.id);
               if (idx >= 0) state.queueRows[idx].status = "done";
-            } catch {
-              /* non-fatal */
+            } catch (qErr) {
+              if (window.ClinicalOSSync && ClinicalOSSync.isNetworkError(qErr)) {
+                ClinicalOSSync.enqueue("queue.upsert", {
+                  id: state.queueRow.id,
+                  chamberId: state.queueRow.chamberId || chamberId,
+                  patientId: state.patient.id,
+                  serial: state.queueRow.serial,
+                  status: "done",
+                  feeBdt: state.queueRow.feeBdt,
+                });
+              }
             }
           }
           ClinicalOSApp.toast(
@@ -1740,19 +1749,40 @@
           openShareOverlay(signed);
           return;
         } catch (ex) {
-          ClinicalOSApp.toast(ex.message || "Sign failed", "err");
-          return;
+          const canQueue =
+            window.ClinicalOSSync &&
+            (ClinicalOSSync.isNetworkError(ex) ||
+              /session expired|failed to fetch|network|offline|timeout/i.test(
+                String(ex.message || "")
+              ));
+          if (!canQueue) {
+            ClinicalOSApp.toast(ex.message || "Sign failed", "err");
+            return;
+          }
+          ClinicalOSApp.toast("Server unreachable — signing offline into sync outbox", "warn");
+          // fall through to local + enqueue path
         }
       }
 
       const db = ClinicalOSDB.ensure();
-      const rxId = "RX-" + Date.now();
-      const shareToken = "share-" + rxId.toLowerCase();
-      const verifyCode = ("V" + Date.now().toString(36)).slice(0, 6).toUpperCase();
+      const session = window.ClinicalOSApiClient?.getSession?.() || null;
+      const rxId =
+        (globalThis.crypto && crypto.randomUUID && crypto.randomUUID()) ||
+        "rx-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+      const shareToken =
+        (globalThis.crypto && crypto.randomUUID && crypto.randomUUID().replace(/-/g, "")) ||
+        "share-" + String(rxId).replace(/-/g, "");
+      const verifyCode = ("V" + Date.now().toString(36) + Math.random().toString(36))
+        .slice(0, 8)
+        .toUpperCase();
+      const chamberId =
+        (window.ClinicalOSApiClient && ClinicalOSApiClient.activeChamberId()) ||
+        ClinicalOSDB.activeChamber()?.id;
+      const doctorId = session?.doctor?.id || db.doctor?.id || null;
       const rx = {
         id: rxId,
         patientId: state.patient.id,
-        chamberId: ClinicalOSDB.activeChamber()?.id,
+        chamberId,
         status: "signed",
         chiefComplaint: els.complaint.value,
         diagnosis: els.diagnosis.value,
@@ -1763,31 +1793,65 @@
         meds: state.meds.slice(),
         authoredOn: new Date().toISOString(),
         signedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
         shareToken,
         verifyCode,
+        _pendingSync: true,
       };
       db.prescriptions.unshift(rx);
       ClinicalOSDB.save(db);
       state.rxHistory = [rx, ...state.rxHistory];
 
       if (window.ClinicalOSSync) {
+        // Ensure patient exists on server before Rx when reconnecting
+        ClinicalOSSync.enqueue("patient.upsert", {
+          id: state.patient.id,
+          name: state.patient.name,
+          nameBn: state.patient.nameBn,
+          phone: state.patient.phone,
+          ageYears: state.patient.ageYears,
+          sex: state.patient.sex,
+          allergies: state.patient.allergies || [],
+          conditions: state.patient.conditions || [],
+          updatedAt: new Date().toISOString(),
+        });
         ClinicalOSSync.enqueue("prescription.sign", {
           id: rxId,
           patientId: state.patient.id,
-          doctorId: db.doctor?.id || "DOC-001",
-          chamberId: rx.chamberId,
+          doctorId,
+          chamberId,
+          chiefComplaint: rx.chiefComplaint,
           diagnosis: rx.diagnosis,
           advice: rx.advice,
+          adviceBn: rx.adviceBn,
+          followUpDate: rx.followUpDate,
+          signedAt: rx.signedAt,
           shareToken,
           verifyCode,
           lines,
+          updatedAt: rx.updatedAt,
         });
+        if (state.queueRow?.id) {
+          ClinicalOSSync.enqueue("queue.upsert", {
+            id: state.queueRow.id,
+            chamberId: state.queueRow.chamberId || chamberId,
+            patientId: state.patient.id,
+            serial: state.queueRow.serial,
+            status: "done",
+            feeBdt: state.queueRow.feeBdt,
+            updatedAt: new Date().toISOString(),
+          });
+          state.queueRow.status = "done";
+        }
         const st = ClinicalOSSync.getStatus();
+        const canPush = !!(ClinicalOSSync.authToken && ClinicalOSSync.authToken());
         ClinicalOSApp.toast(
-          st.apiReachable
+          st.apiReachable && canPush
             ? "Signed — syncing to server…"
-            : "Signed offline — queued for sync",
-          st.apiReachable ? "ok" : "warn"
+            : canPush
+              ? "Signed offline — queued for sync"
+              : "Signed locally — sign in with JWT to sync outbox",
+          st.apiReachable && canPush ? "ok" : "warn"
         );
       } else {
         ClinicalOSApp.toast("Prescription signed (local only)", "ok");

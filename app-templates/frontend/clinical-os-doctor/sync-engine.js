@@ -1,15 +1,17 @@
 /**
  * Clinical OS — Online / Offline sync engine
  *
- * - Outbox → POST /sync/push (conflict-aware)
+ * - Outbox → POST /sync/push (JWT required, conflict-aware)
  * - Pull → GET /sync/pull?since=cursor (multi-device / reconnect)
  * - Protects local entities that still have pending outbox ops
  * - LWW merge for patients/queue; signed Rx merge by id
+ * - Encrypted SQLite outbox when Electron preload is present
  */
 (function (global) {
   const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
   const META_KEY = "clinicalos.sync.meta.v1";
   const CONFLICTS_KEY = "clinicalos.sync.conflicts.v1";
+  const MAX_ATTEMPTS = 8;
   const listeners = new Set();
 
   function apiBase() {
@@ -21,6 +23,8 @@
 
   let outboxCache = null;
   let outboxHydrated = false;
+  let metaHydrated = false;
+  let flushing = false;
 
   function hasDesktopDb() {
     return !!(global.clinicalOSDesktop && clinicalOSDesktop.localDbGetOutbox);
@@ -66,6 +70,11 @@
               return { id: r.id, type: "unknown", payload: r.payload, createdAt: r.createdAt };
             }
           });
+          try {
+            localStorage.setItem(OUTBOX_KEY, JSON.stringify(outboxCache));
+          } catch {
+            /* ignore */
+          }
           return outboxCache.slice();
         }
         const legacy = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
@@ -95,6 +104,22 @@
     }
   }
 
+  async function hydrateMeta() {
+    if (metaHydrated) return loadMeta();
+    metaHydrated = true;
+    if (global.clinicalOSDesktop?.localDbGet) {
+      try {
+        const raw = await clinicalOSDesktop.localDbGet(META_KEY);
+        if (raw) {
+          localStorage.setItem(META_KEY, raw);
+        }
+      } catch (err) {
+        console.warn("Sync meta hydrate failed", err);
+      }
+    }
+    return loadMeta();
+  }
+
   function loadConflicts() {
     try {
       return JSON.parse(localStorage.getItem(CONFLICTS_KEY) || "[]");
@@ -106,6 +131,9 @@
   function saveConflicts(rows) {
     const trimmed = (rows || []).slice(0, 40);
     localStorage.setItem(CONFLICTS_KEY, JSON.stringify(trimmed));
+    if (global.clinicalOSDesktop?.localDbSet) {
+      void clinicalOSDesktop.localDbSet(CONFLICTS_KEY, JSON.stringify(trimmed));
+    }
   }
 
   function rememberConflicts(rows) {
@@ -119,12 +147,17 @@
     return "op-" + Date.now() + "-" + Math.random().toString(16).slice(2);
   }
 
-  function authHeaders() {
-    const token =
+  function authToken() {
+    return (
       localStorage.getItem("cos.sync.token") ||
       localStorage.getItem("cos.doctor.token") ||
       localStorage.getItem("cos.admin.token") ||
-      "";
+      ""
+    );
+  }
+
+  function authHeaders() {
+    const token = authToken();
     return {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -147,7 +180,9 @@
     const meta = loadMeta();
     if (meta.lastSyncedAt) status.lastSyncedAt = meta.lastSyncedAt;
     if (meta.lastPullAt) status.lastPullAt = meta.lastPullAt;
-    status.lastConflicts = loadConflicts().filter((c) => c.resolution === "server_wins").length;
+    status.lastConflicts = loadConflicts().filter(
+      (c) => c.resolution === "server_wins" || c.resolution === "dead_letter"
+    ).length;
     listeners.forEach((fn) => {
       try {
         fn({ ...status });
@@ -194,12 +229,18 @@
     return keys;
   }
 
+  function stampPayload(payload) {
+    const p = payload && typeof payload === "object" ? { ...payload } : {};
+    if (!p.updatedAt) p.updatedAt = new Date().toISOString();
+    return p;
+  }
+
   function enqueue(type, payload) {
     const items = loadOutbox();
     const op = {
       id: uuid(),
       type,
-      payload,
+      payload: stampPayload(payload),
       createdAt: new Date().toISOString(),
       attempts: 0,
     };
@@ -210,7 +251,7 @@
         ? `Queued ${items.length} pending — syncing…`
         : `Offline · ${items.length} pending`;
     emit();
-    if (status.apiReachable) {
+    if (status.apiReachable && authToken()) {
       flush().catch(() => {});
     }
     return op.id;
@@ -295,7 +336,7 @@
       serial: row.serial,
       patientId: row.patientId || row.patient?.id,
       chamberId: row.chamberId,
-      status: row.status,
+      status: String(row.status || "").toLowerCase(),
       feeBdt: row.feeBdt,
       vitals: row.vitalsJson || null,
       updatedAt: row.updatedAt,
@@ -368,7 +409,6 @@
         merged += 1;
         return;
       }
-      // Signed Rx: server copy wins (immutable source of truth)
       db.prescriptions[idx] = { ...db.prescriptions[idx], ...mapped };
       merged += 1;
     });
@@ -406,7 +446,8 @@
     return { merged, skippedPending, conflicts: localConflicts };
   }
 
-  async function pull() {
+  async function pull(depth) {
+    const page = depth || 0;
     const ok = await probe();
     if (!ok) {
       status.state = "offline";
@@ -415,10 +456,8 @@
       return { pulled: false, reason: "offline" };
     }
 
-    const token =
-      localStorage.getItem("cos.sync.token") || localStorage.getItem("cos.doctor.token") || "";
+    const token = authToken();
     if (!token) {
-      // Local-demo mode: push-only when possible; skip authenticated pull
       return { pulled: false, reason: "no-token" };
     }
 
@@ -434,18 +473,27 @@
       const res = await fetch(`${apiBase()}/sync/pull${qs}`, {
         headers: authHeaders(),
       });
+      if (res.status === 401) {
+        throw new Error("Sync auth expired — sign in again");
+      }
       if (!res.ok) {
         const err = await res.json().catch(() => ({ message: res.statusText }));
         throw new Error(err.message || "Sync pull failed");
       }
       const body = await res.json();
       const applied = applyPull(body);
-      const now = body.cursor || body.serverTime || new Date().toISOString();
+      // When truncated, bump cursor 1ms so the next page does not loop on gte
+      let now = body.cursor || body.serverTime || new Date().toISOString();
+      if (body.hasMore) {
+        const t = new Date(now).getTime();
+        if (!Number.isNaN(t)) now = new Date(t + 1).toISOString();
+      }
       saveMeta({
         ...meta,
         lastPullAt: now,
         pullCursor: now,
         lastPullMerged: applied.merged,
+        hasMore: !!body.hasMore,
       });
       status.lastPullAt = now;
       status.state = "online";
@@ -455,6 +503,16 @@
           : "Online · synced";
       status.lastError = null;
       emit();
+
+      if (body.hasMore && page < 5) {
+        const again = await pull(page + 1);
+        return {
+          pulled: true,
+          merged: applied.merged + (again.merged || 0),
+          skippedPending: applied.skippedPending + (again.skippedPending || 0),
+          cursor: again.cursor || now,
+        };
+      }
       return { pulled: true, ...applied, cursor: now };
     } catch (err) {
       status.lastError = err.message || String(err);
@@ -466,7 +524,22 @@
   }
 
   async function flush() {
-    const items = loadOutbox();
+    if (flushing) {
+      return { flushed: 0, remaining: loadOutbox().length, deferred: true };
+    }
+    flushing = true;
+    try {
+      return await flushInner();
+    } finally {
+      flushing = false;
+    }
+  }
+
+  async function flushInner() {
+    await hydrateOutbox();
+    await hydrateMeta();
+
+    let items = loadOutbox();
     if (!items.length) {
       const pullResult = await pull();
       if (!pullResult.pulled && pullResult.reason === "offline") {
@@ -488,6 +561,14 @@
       return { flushed: 0, remaining: items.length };
     }
 
+    if (!authToken()) {
+      status.state = "online";
+      status.message = `Online · ${items.length} pending (sign in to sync)`;
+      status.lastError = "JWT required for sync push";
+      emit();
+      return { flushed: 0, remaining: items.length, error: status.lastError };
+    }
+
     status.state = "syncing";
     status.message = `Syncing ${items.length} op(s)…`;
     emit();
@@ -499,6 +580,9 @@
         body: JSON.stringify({ ops: items }),
       });
 
+      if (res.status === 401) {
+        throw new Error("Sync auth expired — sign in again");
+      }
       if (!res.ok) {
         const err = await res.json().catch(() => ({ message: res.statusText }));
         throw new Error(err.message || "Sync push failed");
@@ -506,11 +590,35 @@
 
       const body = await res.json();
       const acked = new Set(body.ackedIds || []);
-      const remaining = items.filter((op) => !acked.has(op.id));
-      const failed = (body.errors || []).map((e) => e.id);
-      remaining.forEach((op) => {
-        if (failed.includes(op.id)) op.attempts = (op.attempts || 0) + 1;
+      const failedMap = new Map((body.errors || []).map((e) => [e.id, e.message]));
+      const dead = [];
+      const remaining = [];
+
+      items.forEach((op) => {
+        if (acked.has(op.id)) return;
+        const next = { ...op, attempts: (op.attempts || 0) + (failedMap.has(op.id) ? 1 : 0) };
+        if (failedMap.has(op.id)) {
+          next.lastError = failedMap.get(op.id);
+        }
+        if ((next.attempts || 0) >= MAX_ATTEMPTS) {
+          dead.push({
+            opId: next.id,
+            type: next.type,
+            entityType: "SyncOp",
+            entityId: next.id,
+            reason: next.lastError || "Exceeded max sync attempts",
+            resolution: "dead_letter",
+          });
+          return;
+        }
+        // Keep unacked without error (transient) for retry too
+        if (!failedMap.has(op.id) && !acked.has(op.id)) {
+          next.attempts = (op.attempts || 0) + 1;
+        }
+        remaining.push(next);
       });
+
+      if (dead.length) rememberConflicts(dead);
       saveOutbox(remaining);
 
       if (body.conflicts?.length) rememberConflicts(body.conflicts);
@@ -521,6 +629,7 @@
         lastSyncedAt: now,
         lastAckCount: acked.size,
         lastConflictCount: (body.conflicts || []).length,
+        lastDeadLetter: dead.length,
       });
       status.lastSyncedAt = now;
       status.lastError = body.errors && body.errors.length ? body.errors[0].message : null;
@@ -529,15 +638,17 @@
         ? `Online · ${remaining.length} pending (retry)`
         : body.conflicts?.length
           ? `Online · synced (${body.conflicts.length} conflict note(s))`
-          : "Online · synced";
+          : dead.length
+            ? `Online · synced (${dead.length} dead-lettered)`
+            : "Online · synced";
       emit();
 
-      // After successful push, pull peer-device changes
       const pullResult = await pull();
       return {
         flushed: acked.size,
         remaining: remaining.length,
         conflicts: body.conflicts || [],
+        deadLetter: dead,
         pull: pullResult,
       };
     } catch (err) {
@@ -555,7 +666,7 @@
 
   function start(intervalMs) {
     const ms = intervalMs || 8000;
-    void hydrateOutbox().then(() => tick());
+    void Promise.all([hydrateOutbox(), hydrateMeta()]).then(() => tick());
     const id = setInterval(tick, ms);
     global.addEventListener("online", () => tick());
     global.addEventListener("offline", () => {
@@ -577,6 +688,20 @@
     return st.pendingOps ? `Offline · ${st.pendingOps} pending` : "Offline";
   }
 
+  /** True when fetch failed due to network / abort (safe to queue locally). */
+  function isNetworkError(err) {
+    if (!err) return false;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+    const msg = String(err.message || err);
+    return (
+      err.name === "TypeError" ||
+      err.name === "AbortError" ||
+      /failed to fetch|networkerror|network request failed|load failed|aborted|timeout|offline/i.test(
+        msg
+      )
+    );
+  }
+
   global.ClinicalOSSync = {
     enqueue,
     flush,
@@ -588,9 +713,13 @@
     getStatus,
     labelForChip,
     hydrateOutbox,
+    hydrateMeta,
     loadConflicts,
     clearConflicts: () => saveConflicts([]),
+    isNetworkError,
     apiBase,
+    authToken,
     OUTBOX_KEY,
+    MAX_ATTEMPTS,
   };
 })(window);
