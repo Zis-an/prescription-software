@@ -1,21 +1,43 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { User } from "@prisma/client";
+import {
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { Prisma, User } from "@prisma/client";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
-import { BulkRankingDto, SearchQueryDto, UpdateRankingDto } from "./dto/medicine.dto";
+import {
+  BulkRankingDto,
+  DoctorPrefsDto,
+  SearchQueryDto,
+  UpdateRankingDto,
+} from "./dto/medicine.dto";
 
-// TODO(dgda-auto-import): Add sync endpoint/job so new DGDA products upsert into
-// `medicines` without a full manual re-seed. Ranking (boost_score / search_rank) should
-// be preserved for rows admins already tuned.
-// TODO(medicine-cache-by-discipline): Favorites/recents/search boosts must be per-doctor
-// and keyed by clinical discipline (cardiology vs peds, etc.), not a global cache.
+function normalizeDiscipline(raw?: string | null): string {
+  const d = (raw || "general").trim().toLowerCase().slice(0, 64);
+  return d || "general";
+}
 
 @Injectable()
 export class MedicinesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async search(query: SearchQueryDto) {
+  async search(query: SearchQueryDto, doctorId?: string | null) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.medicineSearchEnabled) {
+      throw new ServiceUnavailableException(
+        "Medicine search is temporarily locked by Super Admin"
+      );
+    }
+
     const limit = Math.min(query.limit ?? 40, 100);
     const q = (query.q || "").trim();
+    const blocked = controls.searchBlocklist.some(
+      (term) => term && q.toLowerCase().includes(term.toLowerCase())
+    );
+    if (blocked) {
+      return [];
+    }
 
     const where: Record<string, unknown> = { isActive: true };
     if (query.system) where.system = query.system;
@@ -29,23 +51,102 @@ export class MedicinesService {
       ];
     }
 
-    return this.prisma.medicine.findMany({
+    const rows = await this.prisma.medicine.findMany({
       where,
       orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
-      take: limit,
+      take: Math.min(limit * 3, 200),
     });
+
+    let filtered = rows;
+    if (controls.searchBlocklist.length) {
+      filtered = rows.filter((m) => {
+        const hay = `${m.brand} ${m.generic} ${m.company || ""}`.toLowerCase();
+        return !controls.searchBlocklist.some(
+          (term) => term && hay.includes(term.toLowerCase())
+        );
+      });
+    }
+
+    if (doctorId) {
+      const discipline = normalizeDiscipline(query.discipline);
+      const prefs = await this.prisma.doctorMedicinePref.findUnique({
+        where: {
+          doctorId_discipline: { doctorId, discipline },
+        },
+      });
+      if (prefs?.favorites?.length) {
+        const fav = new Set(prefs.favorites);
+        const recent = new Set(prefs.recent || []);
+        filtered = [...filtered].sort((a, b) => {
+          const score = (id: string) =>
+            (fav.has(id) ? 2 : 0) + (recent.has(id) ? 1 : 0);
+          const d = score(b.id) - score(a.id);
+          if (d !== 0) return d;
+          if (b.boostScore !== a.boostScore) return b.boostScore - a.boostScore;
+          if (a.searchRank !== b.searchRank) return a.searchRank - b.searchRank;
+          return a.brand.localeCompare(b.brand);
+        });
+      }
+    }
+
+    return filtered.slice(0, limit);
   }
 
-  async listForAdmin(q?: string, take = 100, skip = 0) {
-    const where = q
-      ? {
-          OR: [
-            { brand: { contains: q, mode: "insensitive" as const } },
-            { generic: { contains: q, mode: "insensitive" as const } },
-            { company: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
-      : {};
+  async getPrefs(doctorId: string, disciplineRaw?: string) {
+    const discipline = normalizeDiscipline(disciplineRaw);
+    const row = await this.prisma.doctorMedicinePref.findUnique({
+      where: { doctorId_discipline: { doctorId, discipline } },
+    });
+    return {
+      discipline,
+      favorites: row?.favorites || [],
+      recent: row?.recent || [],
+      lastUsed: (row?.lastUsed as Record<string, unknown>) || {},
+    };
+  }
+
+  async putPrefs(doctorId: string, dto: DoctorPrefsDto) {
+    const discipline = normalizeDiscipline(dto.discipline);
+    const favorites = [...new Set((dto.favorites || []).map(String))].slice(0, 40);
+    const recent = [...new Set((dto.recent || []).map(String))].slice(0, 24);
+    const lastUsed = (
+      dto.lastUsed && typeof dto.lastUsed === "object" ? dto.lastUsed : {}
+    ) as Prisma.InputJsonValue;
+
+    const row = await this.prisma.doctorMedicinePref.upsert({
+      where: { doctorId_discipline: { doctorId, discipline } },
+      create: {
+        doctorId,
+        discipline,
+        favorites,
+        recent,
+        lastUsed,
+      },
+      update: {
+        favorites,
+        recent,
+        lastUsed,
+      },
+    });
+
+    return {
+      discipline: row.discipline,
+      favorites: row.favorites,
+      recent: row.recent,
+      lastUsed: (row.lastUsed as Record<string, unknown>) || {},
+    };
+  }
+
+  async listForAdmin(q?: string, take = 100, skip = 0, active?: boolean) {
+    const where: Record<string, unknown> = {};
+    if (typeof active === "boolean") where.isActive = active;
+    if (q) {
+      where.OR = [
+        { brand: { contains: q, mode: "insensitive" as const } },
+        { generic: { contains: q, mode: "insensitive" as const } },
+        { company: { contains: q, mode: "insensitive" as const } },
+      ];
+    }
 
     const [total, items] = await Promise.all([
       this.prisma.medicine.count({ where }),
@@ -76,7 +177,12 @@ export class MedicinesService {
     await this.prisma.auditLog.create({
       data: {
         actorId: actor.id,
-        action: "medicine.ranking",
+        action:
+          typeof dto.isActive === "boolean"
+            ? dto.isActive
+              ? "medicine.unlock"
+              : "medicine.lock"
+            : "medicine.ranking",
         entityType: "Medicine",
         entityId: id,
         meta: dto as object,

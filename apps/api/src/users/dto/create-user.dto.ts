@@ -34,6 +34,11 @@ export class CreateUserDto {
   @IsString()
   bmdcNumber?: string;
 
+  /** Clinical discipline (medicine favorites key), e.g. general / cardiology / pediatrics */
+  @IsOptional()
+  @IsString()
+  specialty?: string;
+
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
@@ -70,6 +75,10 @@ export class UpdateUserDto {
   @IsOptional()
   @IsString()
   bmdcNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  specialty?: string;
 
   @IsOptional()
   @IsBoolean()

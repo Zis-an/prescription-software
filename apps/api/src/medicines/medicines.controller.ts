@@ -4,25 +4,71 @@ import {
   Get,
   Param,
   Patch,
+  Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { OptionalJwtAuthGuard } from "../auth/optional-jwt.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
-import { BulkRankingDto, SearchQueryDto, UpdateRankingDto } from "./dto/medicine.dto";
+import { DgdaSyncService } from "./dgda-sync.service";
+import {
+  BulkRankingDto,
+  DgdaSyncQueryDto,
+  DoctorPrefsDto,
+  SearchQueryDto,
+  UpdateRankingDto,
+} from "./dto/medicine.dto";
 import { MedicinesService } from "./medicines.service";
 
 @Controller("medicines")
 export class MedicinesController {
-  constructor(private readonly medicines: MedicinesService) {}
+  constructor(
+    private readonly medicines: MedicinesService,
+    private readonly dgdaSync: DgdaSyncService
+  ) {}
 
-  /** Open search for doctor/assistant clients; ordered by Super Admin ranking */
+  /** Open search; optional Bearer JWT boosts that doctor's discipline favorites. */
   @Get("search")
-  search(@Query() query: SearchQueryDto) {
-    return this.medicines.search(query);
+  @UseGuards(OptionalJwtAuthGuard)
+  search(@Query() query: SearchQueryDto, @Req() req: { user?: User | null }) {
+    const doctorId =
+      req.user?.role === Role.DOCTOR || req.user?.role === Role.SUPER_ADMIN
+        ? req.user.id
+        : null;
+    return this.medicines.search(query, doctorId);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR, Role.SUPER_ADMIN)
+  @Get("prefs")
+  getPrefs(@Req() req: { user: User }, @Query("discipline") discipline?: string) {
+    const disc =
+      discipline ||
+      req.user.specialty ||
+      "general";
+    return this.medicines.getPrefs(req.user.id, disc);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR, Role.SUPER_ADMIN)
+  @Put("prefs")
+  putPrefs(@Req() req: { user: User }, @Body() dto: DoctorPrefsDto) {
+    if (!dto.discipline) {
+      dto.discipline = req.user.specialty || "general";
+    }
+    return this.medicines.putPrefs(req.user.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  @Post("dgda-sync")
+  dgdaSyncRun(@Req() req: { user: User }, @Query() query: DgdaSyncQueryDto) {
+    return this.dgdaSync.syncFromPack(req.user, { limit: query.limit });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -38,9 +84,17 @@ export class MedicinesController {
   list(
     @Query("q") q?: string,
     @Query("take") take?: string,
-    @Query("skip") skip?: string
+    @Query("skip") skip?: string,
+    @Query("active") active?: string
   ) {
-    return this.medicines.listForAdmin(q, Number(take) || 100, Number(skip) || 0);
+    const activeFilter =
+      active === "true" ? true : active === "false" ? false : undefined;
+    return this.medicines.listForAdmin(
+      q,
+      Number(take) || 100,
+      Number(skip) || 0,
+      activeFilter
+    );
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

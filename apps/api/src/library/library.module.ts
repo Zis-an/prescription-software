@@ -10,6 +10,7 @@ import {
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
 import { Type } from "class-transformer";
@@ -27,6 +28,7 @@ import { LibraryKind, Prisma, Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class CreateLibraryDto {
@@ -68,9 +70,17 @@ class LibraryController {
     @Query("q") q?: string,
     @Query("take") take?: string
   ) {
-    const limit = Math.min(Math.max(Number(take) || 60, 1), 200);
     const isAdmin =
       req.user.role === Role.SUPER_ADMIN || req.user.role === Role.ADMIN;
+    if (!isAdmin) {
+      const controls = await loadOrgControls(this.prisma);
+      if (!controls.libraryEnabled) {
+        throw new ServiceUnavailableException(
+          "Doctor Library is locked by Super Admin"
+        );
+      }
+    }
+    const limit = Math.min(Math.max(Number(take) || 60, 1), 200);
     const kindFilter =
       kind && Object.values(LibraryKind).includes(kind as LibraryKind)
         ? (kind as LibraryKind)

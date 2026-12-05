@@ -2,19 +2,21 @@ import {
   Body,
   Controller,
   Get,
+  Module,
   NotFoundException,
   Param,
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
   UseGuards,
-  Module,
 } from "@nestjs/common";
 import { IsArray, IsInt, IsOptional, IsString } from "class-validator";
 import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class CreatePatientDto {
@@ -77,7 +79,13 @@ class PatientsController {
 
   @Post()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
-  create(@Req() req: { user: User }, @Body() dto: CreatePatientDto) {
+  async create(@Req() req: { user: User }, @Body() dto: CreatePatientDto) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.patientRegisterEnabled) {
+      throw new ServiceUnavailableException(
+        "Patient registration is temporarily locked by Super Admin"
+      );
+    }
     return this.prisma.patient.create({
       data: {
         ...dto,

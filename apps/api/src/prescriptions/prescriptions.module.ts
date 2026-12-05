@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
 import { IsArray, IsIn, IsOptional, IsString, IsUUID, ValidateNested } from "class-validator";
@@ -21,6 +22,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { NotifyModule } from "../notify/notify.module";
 import { NotifyService } from "../notify/notify.service";
 import type { NotifyChannel } from "../notify/notify.types";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class MedLineDto {
@@ -94,6 +96,18 @@ class PrescriptionsController {
   @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)
   @Post("sign")
   async sign(@Req() req: { user: User }, @Body() dto: SignPrescriptionDto) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.prescriptionSignEnabled) {
+      throw new ServiceUnavailableException(
+        "Prescription signing is temporarily locked by Super Admin"
+      );
+    }
+    if ((dto.lines?.length || 0) > controls.maxRxLines) {
+      throw new BadRequestException(
+        `Prescription limited to ${controls.maxRxLines} medicine lines by Super Admin`
+      );
+    }
+
     const shareToken = randomBytes(16).toString("hex");
     const verifyCode = randomBytes(4).toString("hex").toUpperCase();
 
@@ -141,6 +155,117 @@ class PrescriptionsController {
     return rx;
   }
 
+  /** HL7 FHIR R4 Bundle for a signed prescription (Patient + Practitioner + MedicationRequest*). */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN, Role.PHARMACIST)
+  @Get(":id/fhir")
+  async fhirBundle(@Param("id") id: string) {
+    const rx = await this.prisma.prescription.findUnique({
+      where: { id },
+      include: {
+        lines: { orderBy: { sortOrder: "asc" } },
+        patient: true,
+        doctor: { select: { id: true, fullName: true, bmdcNumber: true, phone: true } },
+        chamber: { select: { id: true, name: true, address: true, phone: true } },
+      },
+    });
+    if (!rx || rx.status === PrescriptionStatus.DRAFT) {
+      throw new NotFoundException("Signed prescription not found");
+    }
+
+    const patientRef = `Patient/${rx.patientId}`;
+    const practitionerRef = `Practitioner/${rx.doctorId}`;
+    const entries: object[] = [
+      {
+        fullUrl: patientRef,
+        resource: {
+          resourceType: "Patient",
+          id: rx.patientId,
+          name: [{ text: rx.patient.name }],
+          telecom: rx.patient.phone
+            ? [{ system: "phone", value: rx.patient.phone }]
+            : [],
+          gender:
+            rx.patient.sex === "male"
+              ? "male"
+              : rx.patient.sex === "female"
+                ? "female"
+                : "unknown",
+          extension: [
+            {
+              url: "https://clinicalos.local/fhir/StructureDefinition/age-years",
+              valueInteger: rx.patient.ageYears,
+            },
+          ],
+        },
+      },
+      {
+        fullUrl: practitionerRef,
+        resource: {
+          resourceType: "Practitioner",
+          id: rx.doctorId,
+          name: [{ text: rx.doctor.fullName }],
+          identifier: rx.doctor.bmdcNumber
+            ? [
+                {
+                  system: "https://bmdc.org.bd/doctor",
+                  value: rx.doctor.bmdcNumber,
+                },
+              ]
+            : [],
+        },
+      },
+    ];
+
+    for (const [i, line] of rx.lines.entries()) {
+      const medId = `MedicationRequest/${rx.id}-${i}`;
+      entries.push({
+        fullUrl: medId,
+        resource: {
+          resourceType: "MedicationRequest",
+          id: `${rx.id}-${i}`,
+          status: rx.status === PrescriptionStatus.SIGNED ? "active" : "completed",
+          intent: "order",
+          medicationCodeableConcept: {
+            text: [line.brand, line.strength, line.generic].filter(Boolean).join(" — "),
+            coding: line.medicineId
+              ? [{ system: "https://clinicalos.local/medicines", code: line.medicineId }]
+              : [],
+          },
+          subject: { reference: patientRef },
+          requester: { reference: practitionerRef },
+          authoredOn: (rx.signedAt || rx.createdAt).toISOString(),
+          dosageInstruction: [
+            {
+              text: [line.dose, line.frequency, line.duration, line.instructions]
+                .filter(Boolean)
+                .join("; "),
+            },
+          ],
+          note: rx.diagnosis ? [{ text: `Dx: ${rx.diagnosis}` }] : [],
+        },
+      });
+    }
+
+    return {
+      resourceType: "Bundle",
+      id: `rx-${rx.id}`,
+      type: "document",
+      timestamp: new Date().toISOString(),
+      identifier: {
+        system: "https://clinicalos.local/prescriptions",
+        value: rx.id,
+      },
+      meta: {
+        tag: [
+          { system: "https://clinicalos.local/fhir", code: "clinical-os-rx" },
+          { system: "https://clinicalos.local/rx-version", code: String(rx.version) },
+        ],
+      },
+      entry: entries,
+    };
+  }
+
   /**
    * Doctor: deliver share link + verify code via SMS and/or WhatsApp.
    * Uses console dry-run until NOTIFY_* provider credentials are set.
@@ -153,6 +278,12 @@ class PrescriptionsController {
     @Param("id") id: string,
     @Body() dto: SharePrescriptionDto
   ) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.shareEnabled) {
+      throw new ServiceUnavailableException(
+        "Prescription sharing is temporarily locked by Super Admin"
+      );
+    }
     const rx = await this.prisma.prescription.findUnique({
       where: { id },
       include: {

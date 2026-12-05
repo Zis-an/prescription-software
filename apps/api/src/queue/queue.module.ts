@@ -2,18 +2,20 @@ import {
   Body,
   Controller,
   Get,
+  Module,
   Param,
   Patch,
   Post,
   Query,
+  ServiceUnavailableException,
   UseGuards,
-  Module,
 } from "@nestjs/common";
 import { IsInt, IsObject, IsOptional, IsUUID } from "class-validator";
 import { Prisma, Role } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class CreateQueueDto {
@@ -47,6 +49,12 @@ class QueueController {
   @Post()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
   async create(@Body() dto: CreateQueueDto) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.queueEnabled) {
+      throw new ServiceUnavailableException(
+        "Queue intake is temporarily locked by Super Admin"
+      );
+    }
     const visitDate = new Date();
     visitDate.setHours(0, 0, 0, 0);
     const last = await this.prisma.queueItem.findFirst({
@@ -72,10 +80,16 @@ class QueueController {
 
   @Patch(":id")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
-  update(
+  async update(
     @Param("id") id: string,
     @Body() body: { status?: string; feeBdt?: number; vitalsJson?: Prisma.InputJsonObject }
   ) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.queueEnabled) {
+      throw new ServiceUnavailableException(
+        "Queue updates are temporarily locked by Super Admin"
+      );
+    }
     return this.prisma.queueItem.update({
       where: { id },
       data: {

@@ -7,15 +7,19 @@ import {
   Module,
   Post,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
-import { Transform } from "class-transformer";
-import { IsIn, IsOptional, IsString, MinLength } from "class-validator";
+import { Transform, Type } from "class-transformer";
+import { IsArray, IsIn, IsOptional, IsString, MinLength } from "class-validator";
 import { Prisma, Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
+import { findingsToPlainReport, translateTechnicalText } from "./plain-english";
+import { runSystemDiagnose } from "./system-diagnose";
 
 class AskHelperDto {
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
@@ -26,6 +30,37 @@ class AskHelperDto {
   @IsOptional()
   @IsIn(["text", "voice"])
   replyMode?: "text" | "voice";
+
+  /** Raw red-banner / toast / console text for plain-English translation */
+  @IsOptional()
+  @IsString()
+  errorSnippet?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Type(() => String)
+  clientFindings?: string[];
+}
+
+class DiagnoseHelperDto {
+  @IsOptional()
+  @IsIn(["text", "voice"])
+  replyMode?: "text" | "voice";
+
+  @IsOptional()
+  @IsString()
+  errorSnippet?: string;
+
+  @IsOptional()
+  @IsString()
+  message?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Type(() => String)
+  clientFindings?: string[];
 }
 
 function firstNameFrom(fullName?: string | null): string {
@@ -127,6 +162,14 @@ type HelperMeta = {
   libraryHits?: LibraryHit[];
   steps?: string[];
   suggestions?: string[];
+  findings?: Array<{
+    code: string;
+    title: string;
+    plain: string;
+    whatToDo: string;
+    severity: "ok" | "warn" | "bad";
+  }>;
+  checks?: Array<{ name: string; ok: boolean; detail: string }>;
 };
 
 @Controller("helper")
@@ -157,16 +200,81 @@ class HelperController {
 
   @Post("ask")
   async ask(@Req() req: { user: User }, @Body() dto: AskHelperDto) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.helperEnabled) {
+      throw new ServiceUnavailableException(
+        "Clinical Support / Helper is locked by Super Admin"
+      );
+    }
     const replyMode = dto.replyMode === "voice" ? "voice" : "text";
     const message = dto.message.trim();
     if (!message) throw new BadRequestException("message must not be empty");
 
-    const answer = await this.buildAnswer(message, req.user, replyMode);
+    const answer = await this.buildAnswer(message, req.user, replyMode, {
+      errorSnippet: dto.errorSnippet,
+      clientFindings: dto.clientFindings,
+    });
 
+    return this.persistAndRespond(req.user, message, replyMode, answer);
+  }
+
+  /** Self-check: DB/migrations + translate client/server errors into plain English. */
+  @Post("diagnose")
+  async diagnose(@Req() req: { user: User }, @Body() dto: DiagnoseHelperDto) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.helperEnabled || !controls.helperDiagnoseEnabled) {
+      throw new ServiceUnavailableException(
+        "System diagnose is locked by Super Admin"
+      );
+    }
+    const replyMode = dto.replyMode === "voice" ? "voice" : "text";
+    const doctorName = firstNameFrom(req.user.fullName);
+    const contacts = await this.loadContacts();
+    const result = await runSystemDiagnose(this.prisma, {
+      doctorName,
+      errorSnippet: dto.errorSnippet,
+      clientFindings: dto.clientFindings,
+      message: dto.message || "Run a full system check",
+    });
+
+    const content = this.voiceTrim(
+      `${result.content}\n\nPeople who can help:\n${this.contactLines(contacts, 2)}`,
+      replyMode === "voice"
+    );
+
+    const answer = {
+      content,
+      meta: {
+        intent: "diagnose",
+        contacts,
+        steps: result.steps,
+        suggestions: result.suggestions,
+        findings: result.findings,
+        checks: result.checks,
+        libraryHits: [] as LibraryHit[],
+      } satisfies HelperMeta,
+    };
+
+    return this.persistAndRespond(
+      req.user,
+      dto.message?.trim() || "Diagnose my system",
+      replyMode,
+      answer
+    );
+  }
+
+  private async persistAndRespond(
+    user: User,
+    message: string,
+    replyMode: "text" | "voice",
+    answer: { content: string; meta: HelperMeta }
+  ) {
     const persistedMeta: Prisma.InputJsonValue = {
       intent: answer.meta.intent,
       steps: answer.meta.steps || [],
       suggestions: answer.meta.suggestions || [],
+      findings: answer.meta.findings || [],
+      checks: answer.meta.checks || [],
       libraryHits: (answer.meta.libraryHits || []).map((h) => ({
         id: h.id,
         title: h.title,
@@ -177,7 +285,7 @@ class HelperController {
     const { assistant } = await this.prisma.$transaction(async (tx) => {
       await tx.helperMessage.create({
         data: {
-          userId: req.user.id,
+          userId: user.id,
           role: "user",
           content: message,
           replyMode,
@@ -185,7 +293,7 @@ class HelperController {
       });
       const assistantRow = await tx.helperMessage.create({
         data: {
-          userId: req.user.id,
+          userId: user.id,
           role: "assistant",
           content: answer.content,
           replyMode,
@@ -202,6 +310,8 @@ class HelperController {
       libraryHits: answer.meta.libraryHits || [],
       steps: answer.meta.steps || [],
       suggestions: answer.meta.suggestions || [],
+      findings: answer.meta.findings || [],
+      checks: answer.meta.checks || [],
       intent: answer.meta.intent,
     };
   }
@@ -342,6 +452,14 @@ class HelperController {
     );
 
     if (
+      /(diagnos(e|is|tic)|system check|check (my |the )?system|health check|why (is|did)|translate.*(error|message)|migration|get\/post|failed to fetch|should not exist)/.test(
+        m
+      )
+    ) {
+      return "diagnose";
+    }
+
+    if (
       /(who (do|should) i (call|contact)|phone number|super\s*admin|helpdesk|escalat)/.test(m) ||
       (/(contact|call|phone)/.test(m) && /(admin|support|helpdesk)/.test(m))
     ) {
@@ -405,7 +523,8 @@ class HelperController {
   private async buildAnswer(
     message: string,
     user: User,
-    replyMode: "text" | "voice"
+    replyMode: "text" | "voice",
+    extras?: { errorSnippet?: string; clientFindings?: string[] }
   ): Promise<{ content: string; meta: HelperMeta }> {
     const intent = this.detectIntent(message);
     const contacts = await this.loadContacts();
@@ -420,6 +539,23 @@ class HelperController {
       content: this.voiceTrim(content, voice),
       meta: { ...meta, intent: meta.intent || intent, contacts } as HelperMeta,
     });
+
+    if (intent === "diagnose") {
+      const result = await runSystemDiagnose(this.prisma, {
+        doctorName,
+        errorSnippet: extras?.errorSnippet || message,
+        clientFindings: extras?.clientFindings,
+        message,
+      });
+      return pack(`${result.content}\n\nPeople who can help:\n${this.contactLines(contacts, 2)}`, {
+        intent: "diagnose",
+        steps: result.steps,
+        suggestions: result.suggestions,
+        findings: result.findings,
+        checks: result.checks,
+        libraryHits,
+      });
+    }
 
     if (intent === "contacts") {
       return pack(
@@ -611,16 +747,35 @@ class HelperController {
     }
 
     if (intent === "troubleshoot") {
+      const snippet = extras?.errorSnippet || message;
+      const translated = translateTechnicalText(snippet);
+      const looksTechnical =
+        /migration|prisma|fetch|cors|eaddr|401|403|404|500|should not exist|postgres|jwt|timeout/i.test(
+          snippet
+        );
+      if (looksTechnical || extras?.errorSnippet) {
+        const report = findingsToPlainReport(doctorName, translated, extras?.clientFindings || []);
+        return pack(
+          `${report.content}\n\nPeople who can unblock you:\n${this.contactLines(contacts)}${this.readingLines(libraryHits)}`,
+          {
+            intent: "troubleshoot",
+            steps: report.steps,
+            suggestions: ["Diagnose my system", "Who is Super Admin?", "Sync is stuck"],
+            findings: translated,
+            libraryHits,
+          }
+        );
+      }
       return pack(
-        `Let’s pin it down, ${doctorName}.\n\n1. Which screen — Queue, Workbench, Sync, Print, or Login?\n2. Exact red text, if any.\n3. Were you offline when it broke?\n\nFast checks: Sync pill not calm → Sync now / Conflicts. Cannot login → OTP board. Blank print → 100% zoom + A4.\n\nPeople who can unblock you:\n${this.contactLines(contacts)}${this.readingLines(libraryHits)}`,
+        `Let’s pin it down, ${doctorName}.\n\n1. Which screen — Queue, Workbench, Sync, Print, or Login?\n2. Exact red text, if any (or tap Diagnose my system).\n3. Were you offline when it broke?\n\nFast checks: Sync pill not calm → Sync now / Conflicts. Cannot login → OTP board. Blank print → 100% zoom + A4.\n\nPeople who can unblock you:\n${this.contactLines(contacts)}${this.readingLines(libraryHits)}`,
         {
           steps: [
             "Capture screen name + error text",
+            "Tap Diagnose my system for an automatic check",
             "Try Sync now if data looks stale",
-            "Fresh OTP if the session feels dead",
             "Call Super Admin with those details",
           ],
-          suggestions: ["Who is Super Admin?", "Sync is stuck", "OTP never arrives"],
+          suggestions: ["Diagnose my system", "Who is Super Admin?", "Sync is stuck"],
           libraryHits,
         }
       );
@@ -644,9 +799,9 @@ class HelperController {
           "Open Library hits with one tap",
         ],
         suggestions: [
+          "Diagnose my system",
           "How do I sync?",
           "Show a case study",
-          "Open 3D heart",
           "Who is Super Admin?",
         ],
         libraryHits: hits,

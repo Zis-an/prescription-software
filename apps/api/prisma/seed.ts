@@ -5,10 +5,11 @@ import * as path from "node:path";
 
 const prisma = new PrismaClient();
 
-// TODO(dgda-auto-import): Automate ingest of newly published DGDA drugs into the
-// `medicines` table (scheduled job / admin trigger). Today this seed only copies a
-// one-time subset from dgda-drugs.js via MEDICINE_SEED_LIMIT — it does not watch DGDA.
-
+/**
+ * Seed subset from DGDA pack (MEDICINE_SEED_LIMIT).
+ * Ongoing upsert (preserves ranking): SUPER_ADMIN POST /medicines/dgda-sync
+ * or refresh pack via scripts/import-dgda-medicines.py then sync.
+ */
 type DgdaRow = (string | number | null)[];
 
 function loadDgdaSubset(limit: number): Array<{
@@ -23,19 +24,18 @@ function loadDgdaSubset(limit: number): Array<{
   useFor: string | null;
   priceBdt: number | null;
 }> {
+  if (limit <= 0) return [];
   const candidates = [
-    // Local monorepo (seed run from apps/api)
+    process.env.DGDA_DRUGS_PATH?.trim(),
     path.resolve(process.cwd(), "../../app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js"),
-    // Optional container layout (Docker is not required)
     path.resolve(process.cwd(), "app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js"),
     path.resolve(__dirname, "../../app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js"),
     path.resolve(__dirname, "../../../app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js"),
-  ];
+  ].filter(Boolean) as string[];
 
   const file = candidates.find((p) => fs.existsSync(p));
-  if (!file || limit <= 0) return [];
+  if (!file) return [];
 
-  // File is: window.ClinicalOSDrugKB = {...};
   const raw = fs.readFileSync(file, "utf8");
   const jsonStart = raw.indexOf("{");
   const jsonEnd = raw.lastIndexOf("}");
@@ -212,58 +212,57 @@ async function main() {
     });
   }
 
+  // Import / top-up DGDA pack whenever the catalog is thin (old seeds stopped at 3 fallbacks).
   const medicineCount = await prisma.medicine.count();
-  if (medicineCount === 0) {
-    const rows = loadDgdaSubset(medicineLimit);
-    if (rows.length === 0) {
-      // Fallback sample medicines if DGDA file unavailable in container
+  const rows = loadDgdaSubset(medicineLimit);
+  if (rows.length === 0 && medicineCount === 0) {
+    // Fallback sample medicines if DGDA file unavailable
+    await prisma.medicine.createMany({
+      data: [
+        {
+          externalId: "SAMPLE-1",
+          brand: "Napa",
+          generic: "Paracetamol",
+          strength: "500 mg",
+          form: "Tablet",
+          company: "Beximco",
+          searchRank: 10,
+          boostScore: 100,
+        },
+        {
+          externalId: "SAMPLE-2",
+          brand: "Seclo",
+          generic: "Omeprazole",
+          strength: "20 mg",
+          form: "Capsule",
+          company: "Square",
+          searchRank: 20,
+          boostScore: 50,
+        },
+        {
+          externalId: "SAMPLE-3",
+          brand: "Amodis",
+          generic: "Amlodipine",
+          strength: "5 mg",
+          form: "Tablet",
+          company: "Square",
+          searchRank: 30,
+          boostScore: 0,
+        },
+      ],
+    });
+  } else if (rows.length > 0 && medicineCount < Math.min(medicineLimit, 500)) {
+    const chunk = 500;
+    for (let i = 0; i < rows.length; i += chunk) {
+      const slice = rows.slice(i, i + chunk).filter((r) => r.externalId && r.brand);
       await prisma.medicine.createMany({
-        data: [
-          {
-            externalId: "SAMPLE-1",
-            brand: "Napa",
-            generic: "Paracetamol",
-            strength: "500 mg",
-            form: "Tablet",
-            company: "Beximco",
-            searchRank: 10,
-            boostScore: 100,
-          },
-          {
-            externalId: "SAMPLE-2",
-            brand: "Seclo",
-            generic: "Omeprazole",
-            strength: "20 mg",
-            form: "Capsule",
-            company: "Square",
-            searchRank: 20,
-            boostScore: 50,
-          },
-          {
-            externalId: "SAMPLE-3",
-            brand: "Amodis",
-            generic: "Amlodipine",
-            strength: "5 mg",
-            form: "Tablet",
-            company: "Square",
-            searchRank: 30,
-            boostScore: 0,
-          },
-        ],
+        data: slice.map((r, idx) => ({
+          ...r,
+          searchRank: 1000 + i + idx,
+          boostScore: 0,
+        })),
+        skipDuplicates: true,
       });
-    } else {
-      const chunk = 500;
-      for (let i = 0; i < rows.length; i += chunk) {
-        const slice = rows.slice(i, i + chunk).filter((r) => r.externalId && r.brand);
-        await prisma.medicine.createMany({
-          data: slice.map((r, idx) => ({
-            ...r,
-            searchRank: 1000 + i + idx,
-            boostScore: 0,
-          })),
-          skipDuplicates: true,
-        });
-      }
     }
   }
 

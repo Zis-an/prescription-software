@@ -39,6 +39,8 @@ model User {
   bmdcNumber     String?   @map("bmdc_number")
   /// Set when BMDC number passes format (or external) verification
   bmdcVerifiedAt DateTime? @map("bmdc_verified_at")
+  /// Clinical discipline for medicine favorites (e.g. general, cardiology, pediatrics)
+  specialty      String?   @default("general")
   role           Role
   isActive       Boolean   @default(true) @map("is_active")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -51,6 +53,7 @@ model User {
   syncConflictsResolved  SyncConflictCase[]  @relation("ConflictResolver")
   libraryItemsCreated    LibraryItem[]       @relation("LibraryAuthor")
   helperMessages         HelperMessage[]
+  medicinePrefs          DoctorMedicinePref[]
 
   @@index([role])
   @@map("users")
@@ -138,6 +141,24 @@ model Medicine {
   @@index([generic])
   @@index([isActive])
   @@map("medicines")
+}
+
+/// Per-doctor medicine favorites/recents keyed by clinical discipline.
+model DoctorMedicinePref {
+  id          String   @id @default(uuid())
+  doctorId    String   @map("doctor_id")
+  discipline  String   @default("general")
+  favorites   String[] @default([])
+  recent      String[] @default([])
+  lastUsed    Json?    @map("last_used")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  doctor User @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, discipline])
+  @@index([doctorId])
+  @@map("doctor_medicine_prefs")
 }
 
 model Prescription {

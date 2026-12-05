@@ -1,0 +1,485 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Module,
+  Put,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { Type } from "class-transformer";
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from "class-validator";
+import { Role, User } from "@prisma/client";
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { OptionalJwtAuthGuard } from "../auth/optional-jwt.guard";
+import { Roles } from "../auth/roles.decorator";
+import { RolesGuard } from "../auth/roles.guard";
+import { PrismaService } from "../prisma/prisma.service";
+
+const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+class OrgControlsDto {
+  @IsOptional()
+  @IsString()
+  @Matches(HEX, { message: "brandColor must be a CSS hex color" })
+  brandColor?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(HEX)
+  brandSoft?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(HEX)
+  brandHover?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  helperEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  helperDiagnoseEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  libraryEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  dictationEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  anatomy3dEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  medicineSearchEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  prescriptionSignEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  patientRegisterEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  queueEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  shareEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  printEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  syncPushEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  maintenanceMode?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  bannerMessage?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(40)
+  maxRxLines?: number;
+
+  /** Pharma partner product placement (workbench + login). */
+  @IsOptional()
+  @IsBoolean()
+  sponsorEnabled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  sponsorEyebrow?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  sponsorTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  sponsorCaption?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  sponsorImageUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  sponsorLinkUrl?: string;
+
+  /** all = every doctor; selected = only sponsorDoctorIds */
+  @IsOptional()
+  @IsIn(["all", "selected"])
+  sponsorTargetMode?: "all" | "selected";
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID("4", { each: true })
+  sponsorDoctorIds?: string[];
+
+  /** Substrings blocked in doctor medicine search (case-insensitive). */
+  @IsOptional()
+  @IsObject()
+  searchBlocklist?: { terms?: string[] };
+}
+
+export type OrgControls = {
+  brandColor: string;
+  brandSoft: string;
+  brandHover: string;
+  helperEnabled: boolean;
+  helperDiagnoseEnabled: boolean;
+  libraryEnabled: boolean;
+  dictationEnabled: boolean;
+  anatomy3dEnabled: boolean;
+  medicineSearchEnabled: boolean;
+  prescriptionSignEnabled: boolean;
+  patientRegisterEnabled: boolean;
+  queueEnabled: boolean;
+  shareEnabled: boolean;
+  printEnabled: boolean;
+  syncPushEnabled: boolean;
+  maintenanceMode: boolean;
+  bannerMessage: string;
+  maxRxLines: number;
+  sponsorEnabled: boolean;
+  sponsorEyebrow: string;
+  sponsorTitle: string;
+  sponsorCaption: string;
+  sponsorImageUrl: string;
+  sponsorLinkUrl: string;
+  sponsorTargetMode: "all" | "selected";
+  sponsorDoctorIds: string[];
+  searchBlocklist: string[];
+};
+
+const DEFAULTS: OrgControls = {
+  brandColor: "#0b5f4b",
+  brandSoft: "#e4f3ee",
+  brandHover: "#147a61",
+  helperEnabled: true,
+  helperDiagnoseEnabled: true,
+  libraryEnabled: true,
+  dictationEnabled: true,
+  anatomy3dEnabled: true,
+  medicineSearchEnabled: true,
+  prescriptionSignEnabled: true,
+  patientRegisterEnabled: true,
+  queueEnabled: true,
+  shareEnabled: true,
+  printEnabled: true,
+  syncPushEnabled: true,
+  maintenanceMode: false,
+  bannerMessage: "",
+  maxRxLines: 20,
+  sponsorEnabled: false,
+  sponsorEyebrow: "Partner product",
+  sponsorTitle: "",
+  sponsorCaption: "",
+  sponsorImageUrl: "",
+  sponsorLinkUrl: "",
+  sponsorTargetMode: "all",
+  sponsorDoctorIds: [],
+  searchBlocklist: [],
+};
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function asDoctorIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((id) => String(id).trim()).filter((id) => UUID_RE.test(id)))].slice(
+    0,
+    200
+  );
+}
+
+function sponsorVisibleTo(controls: OrgControls, doctorId?: string | null): boolean {
+  if (!controls.sponsorEnabled || !controls.sponsorImageUrl) return false;
+  if (controls.sponsorTargetMode === "all") return true;
+  if (!doctorId) return false;
+  return controls.sponsorDoctorIds.includes(doctorId);
+}
+
+function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
+  const visible = sponsorVisibleTo(controls, doctorId);
+  return {
+    enabled: visible,
+    eyebrow: controls.sponsorEyebrow,
+    title: controls.sponsorTitle,
+    caption: controls.sponsorCaption,
+    imageUrl: visible ? controls.sponsorImageUrl : "",
+    linkUrl: visible ? controls.sponsorLinkUrl : "",
+    targetMode: controls.sponsorTargetMode,
+    doctorCount: controls.sponsorDoctorIds.length,
+  };
+}
+
+function safeMediaUrl(v: unknown, max = 500): string {
+  if (typeof v !== "string") return "";
+  const s = v.trim().slice(0, max);
+  if (!s) return "";
+  if (s.startsWith("/") || /^https?:\/\//i.test(s) || s.startsWith("data:image/")) return s;
+  return "";
+}
+
+const KEY = "org.controls.v1";
+
+function asControls(raw: unknown): OrgControls {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Partial<OrgControls> & {
+    searchBlocklist?: unknown;
+  };
+  let list: string[] = [];
+  if (Array.isArray(v.searchBlocklist)) {
+    list = v.searchBlocklist.map((t) => String(t));
+  } else if (
+    v.searchBlocklist &&
+    typeof v.searchBlocklist === "object" &&
+    Array.isArray((v.searchBlocklist as { terms?: unknown }).terms)
+  ) {
+    list = ((v.searchBlocklist as { terms: unknown[] }).terms).map((t) => String(t));
+  }
+  const maxRx =
+    typeof v.maxRxLines === "number" && Number.isFinite(v.maxRxLines)
+      ? Math.min(40, Math.max(1, Math.floor(v.maxRxLines)))
+      : DEFAULTS.maxRxLines;
+  const banner =
+    typeof v.bannerMessage === "string"
+      ? v.bannerMessage.trim().slice(0, 240)
+      : DEFAULTS.bannerMessage;
+  return {
+    brandColor:
+      typeof v.brandColor === "string" && HEX.test(v.brandColor)
+        ? v.brandColor
+        : DEFAULTS.brandColor,
+    brandSoft:
+      typeof v.brandSoft === "string" && HEX.test(v.brandSoft)
+        ? v.brandSoft
+        : DEFAULTS.brandSoft,
+    brandHover:
+      typeof v.brandHover === "string" && HEX.test(v.brandHover)
+        ? v.brandHover
+        : DEFAULTS.brandHover,
+    helperEnabled: v.helperEnabled !== false,
+    helperDiagnoseEnabled: v.helperDiagnoseEnabled !== false,
+    libraryEnabled: v.libraryEnabled !== false,
+    dictationEnabled: v.dictationEnabled !== false,
+    anatomy3dEnabled: v.anatomy3dEnabled !== false,
+    medicineSearchEnabled: v.medicineSearchEnabled !== false,
+    prescriptionSignEnabled: v.prescriptionSignEnabled !== false,
+    patientRegisterEnabled: v.patientRegisterEnabled !== false,
+    queueEnabled: v.queueEnabled !== false,
+    shareEnabled: v.shareEnabled !== false,
+    printEnabled: v.printEnabled !== false,
+    syncPushEnabled: v.syncPushEnabled !== false,
+    maintenanceMode: v.maintenanceMode === true,
+    bannerMessage: banner,
+    maxRxLines: maxRx,
+    sponsorEnabled: v.sponsorEnabled === true,
+    sponsorEyebrow:
+      typeof v.sponsorEyebrow === "string"
+        ? v.sponsorEyebrow.trim().slice(0, 80)
+        : DEFAULTS.sponsorEyebrow,
+    sponsorTitle:
+      typeof v.sponsorTitle === "string"
+        ? v.sponsorTitle.trim().slice(0, 120)
+        : DEFAULTS.sponsorTitle,
+    sponsorCaption:
+      typeof v.sponsorCaption === "string"
+        ? v.sponsorCaption.trim().slice(0, 200)
+        : DEFAULTS.sponsorCaption,
+    sponsorImageUrl: safeMediaUrl(v.sponsorImageUrl),
+    sponsorLinkUrl: safeMediaUrl(v.sponsorLinkUrl),
+    sponsorTargetMode: v.sponsorTargetMode === "selected" ? "selected" : "all",
+    sponsorDoctorIds: asDoctorIds(v.sponsorDoctorIds),
+    searchBlocklist: list.map((t) => t.trim()).filter(Boolean).slice(0, 40),
+  };
+}
+
+@Controller("org")
+class OrgController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Public branding + feature flags for doctor/assistant panels.
+   * Optional Bearer JWT: when present, sponsor is filtered to that doctor. */
+  @Get("public")
+  @UseGuards(OptionalJwtAuthGuard)
+  async getPublic(@Req() req: { user?: User | null }) {
+    const row = await this.prisma.orgSetting.findUnique({ where: { key: KEY } });
+    const controls = asControls(row?.value);
+    return {
+      brand: {
+        color: controls.brandColor,
+        soft: controls.brandSoft,
+        hover: controls.brandHover,
+      },
+      features: {
+        helper: controls.helperEnabled,
+        helperDiagnose: controls.helperDiagnoseEnabled,
+        library: controls.libraryEnabled,
+        dictation: controls.dictationEnabled,
+        anatomy3d: controls.anatomy3dEnabled,
+        medicineSearch: controls.medicineSearchEnabled,
+        prescriptionSign: controls.prescriptionSignEnabled,
+        patientRegister: controls.patientRegisterEnabled,
+        queue: controls.queueEnabled,
+        share: controls.shareEnabled,
+        print: controls.printEnabled,
+        syncPush: controls.syncPushEnabled,
+      },
+      maintenanceMode: controls.maintenanceMode,
+      bannerMessage: controls.bannerMessage,
+      maxRxLines: controls.maxRxLines,
+      sponsor: sponsorPayload(controls, req.user?.id || null),
+      searchBlocklist: controls.searchBlocklist,
+    };
+  }
+
+  @Get("controls")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async getControls() {
+    const row = await this.prisma.orgSetting.findUnique({ where: { key: KEY } });
+    return asControls(row?.value);
+  }
+
+  @Put("controls")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async putControls(@Req() req: { user: User }, @Body() dto: OrgControlsDto) {
+    const current = asControls(
+      (await this.prisma.orgSetting.findUnique({ where: { key: KEY } }))?.value
+    );
+    const next: OrgControls = {
+      brandColor: dto.brandColor ?? current.brandColor,
+      brandSoft: dto.brandSoft ?? current.brandSoft,
+      brandHover: dto.brandHover ?? current.brandHover,
+      helperEnabled: dto.helperEnabled ?? current.helperEnabled,
+      helperDiagnoseEnabled:
+        dto.helperDiagnoseEnabled ?? current.helperDiagnoseEnabled,
+      libraryEnabled: dto.libraryEnabled ?? current.libraryEnabled,
+      dictationEnabled: dto.dictationEnabled ?? current.dictationEnabled,
+      anatomy3dEnabled: dto.anatomy3dEnabled ?? current.anatomy3dEnabled,
+      medicineSearchEnabled:
+        dto.medicineSearchEnabled ?? current.medicineSearchEnabled,
+      prescriptionSignEnabled:
+        dto.prescriptionSignEnabled ?? current.prescriptionSignEnabled,
+      patientRegisterEnabled:
+        dto.patientRegisterEnabled ?? current.patientRegisterEnabled,
+      queueEnabled: dto.queueEnabled ?? current.queueEnabled,
+      shareEnabled: dto.shareEnabled ?? current.shareEnabled,
+      printEnabled: dto.printEnabled ?? current.printEnabled,
+      syncPushEnabled: dto.syncPushEnabled ?? current.syncPushEnabled,
+      maintenanceMode: dto.maintenanceMode ?? current.maintenanceMode,
+      bannerMessage:
+        dto.bannerMessage != null
+          ? String(dto.bannerMessage).trim().slice(0, 240)
+          : current.bannerMessage,
+      maxRxLines: dto.maxRxLines ?? current.maxRxLines,
+      sponsorEnabled: dto.sponsorEnabled ?? current.sponsorEnabled,
+      sponsorEyebrow:
+        dto.sponsorEyebrow != null
+          ? String(dto.sponsorEyebrow).trim().slice(0, 80)
+          : current.sponsorEyebrow,
+      sponsorTitle:
+        dto.sponsorTitle != null
+          ? String(dto.sponsorTitle).trim().slice(0, 120)
+          : current.sponsorTitle,
+      sponsorCaption:
+        dto.sponsorCaption != null
+          ? String(dto.sponsorCaption).trim().slice(0, 200)
+          : current.sponsorCaption,
+      sponsorImageUrl:
+        dto.sponsorImageUrl != null
+          ? safeMediaUrl(dto.sponsorImageUrl)
+          : current.sponsorImageUrl,
+      sponsorLinkUrl:
+        dto.sponsorLinkUrl != null
+          ? safeMediaUrl(dto.sponsorLinkUrl)
+          : current.sponsorLinkUrl,
+      sponsorTargetMode:
+        dto.sponsorTargetMode === "selected" || dto.sponsorTargetMode === "all"
+          ? dto.sponsorTargetMode
+          : current.sponsorTargetMode,
+      sponsorDoctorIds:
+        dto.sponsorDoctorIds != null
+          ? asDoctorIds(dto.sponsorDoctorIds)
+          : current.sponsorDoctorIds,
+      searchBlocklist:
+        dto.searchBlocklist?.terms != null
+          ? dto.searchBlocklist.terms
+              .map((t) => String(t).trim())
+              .filter(Boolean)
+              .slice(0, 40)
+          : current.searchBlocklist,
+    };
+
+    if (next.sponsorDoctorIds.length) {
+      const doctors = await this.prisma.user.findMany({
+        where: { id: { in: next.sponsorDoctorIds }, role: Role.DOCTOR },
+        select: { id: true },
+      });
+      next.sponsorDoctorIds = doctors.map((d) => d.id);
+    }
+
+    await this.prisma.orgSetting.upsert({
+      where: { key: KEY },
+      create: { key: KEY, value: next },
+      update: { value: next },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "org.controls.update",
+        entityType: "OrgSetting",
+        entityId: KEY,
+        meta: next as object,
+      },
+    });
+
+    return next;
+  }
+}
+
+@Module({ controllers: [OrgController] })
+export class OrgModule {}
+
+export async function loadOrgControls(prisma: PrismaService): Promise<OrgControls> {
+  const row = await prisma.orgSetting.findUnique({ where: { key: KEY } });
+  return asControls(row?.value);
+}

@@ -59,6 +59,38 @@ export class SearchQueryDto {
   @IsString()
   system?: string;
 
+  /** Clinical discipline for favorite boost (doctor JWT). */
+  @IsOptional()
+  @IsString()
+  discipline?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  limit?: number;
+}
+
+export class DoctorPrefsDto {
+  @IsOptional()
+  @IsString()
+  discipline?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  favorites?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  recent?: string[];
+
+  @IsOptional()
+  lastUsed?: Record<string, unknown>;
+}
+
+export class DgdaSyncQueryDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()

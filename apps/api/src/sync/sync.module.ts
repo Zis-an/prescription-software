@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
 import { IsArray, IsIn, IsObject, IsOptional, IsString, ValidateNested } from "class-validator";
@@ -19,6 +20,7 @@ import { AuthModule } from "../auth/auth.module";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class SyncOpDto {
@@ -26,6 +28,9 @@ class SyncOpDto {
   @IsString() type!: string;
   @IsObject() payload!: Record<string, unknown>;
   @IsOptional() @IsString() createdAt?: string;
+  /** Client outbox bookkeeping — ignored by the server. */
+  @IsOptional() attempts?: number;
+  @IsOptional() @IsString() lastError?: string;
 }
 
 class SyncPushDto {
@@ -179,6 +184,12 @@ class SyncController {
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
   @Post("push")
   async push(@Req() req: { user: User }, @Body() body: SyncPushDto) {
+    const controls = await loadOrgControls(this.prisma);
+    if (!controls.syncPushEnabled) {
+      throw new ServiceUnavailableException(
+        "Sync push is temporarily locked by Super Admin"
+      );
+    }
     const actorId = req.user.id;
     const ackedIds: string[] = [];
     const errors: { id: string; message: string }[] = [];
