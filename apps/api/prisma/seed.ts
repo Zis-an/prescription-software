@@ -188,33 +188,156 @@ async function main() {
       },
     });
   }
+  if (!chamber) throw new Error("Failed to seed Green Life Chamber");
+  const primaryChamber = chamber;
 
   await prisma.userChamber.upsert({
-    where: { userId_chamberId: { userId: doctor.id, chamberId: chamber.id } },
-    create: { userId: doctor.id, chamberId: chamber.id },
+    where: { userId_chamberId: { userId: doctor.id, chamberId: primaryChamber.id } },
+    create: { userId: doctor.id, chamberId: primaryChamber.id },
     update: {},
   });
   await prisma.userChamber.upsert({
-    where: { userId_chamberId: { userId: assistant.id, chamberId: chamber.id } },
-    create: { userId: assistant.id, chamberId: chamber.id },
+    where: { userId_chamberId: { userId: assistant.id, chamberId: primaryChamber.id } },
+    create: { userId: assistant.id, chamberId: primaryChamber.id },
     update: {},
   });
 
-  let patient = await prisma.patient.findFirst({ where: { phone: "+8801811000001" } });
-  if (!patient) {
-    patient = await prisma.patient.create({
+  async function upsertPatient(data: {
+    name: string;
+    nameBn?: string;
+    phone: string;
+    ageYears?: number;
+    sex?: string;
+    allergies?: string[];
+    conditions?: string[];
+  }) {
+    const existing = await prisma.patient.findFirst({ where: { phone: data.phone } });
+    if (existing) {
+      return prisma.patient.update({
+        where: { id: existing.id },
+        data: {
+          name: data.name,
+          nameBn: data.nameBn ?? existing.nameBn,
+          ageYears: data.ageYears ?? existing.ageYears,
+          sex: data.sex ?? existing.sex,
+          allergies: data.allergies ?? existing.allergies,
+          conditions: data.conditions ?? existing.conditions,
+          ownerDoctorId: doctor.id,
+        },
+      });
+    }
+    return prisma.patient.create({
       data: {
-        name: "Karim Hossain",
-        nameBn: "করিম হোসেন",
-        phone: "+8801811000001",
-        ageYears: 42,
-        sex: "male",
-        allergies: ["Penicillin"],
-        conditions: ["Type 2 Diabetes Mellitus", "Hypertension"],
+        name: data.name,
+        nameBn: data.nameBn,
+        phone: data.phone,
+        ageYears: data.ageYears,
+        sex: data.sex,
+        allergies: data.allergies || [],
+        conditions: data.conditions || [],
         ownerDoctorId: doctor.id,
       },
     });
   }
+
+  // Diverse clinic-day patients (always refresh allergies/conditions on re-seed).
+  const patient = await upsertPatient({
+    name: "Karim Hossain",
+    nameBn: "করিম হোসেন",
+    phone: "+8801811000001",
+    ageYears: 42,
+    sex: "male",
+    allergies: ["Penicillin", "Sulfa drugs"],
+    conditions: ["Type 2 Diabetes Mellitus", "Hypertension"],
+  });
+  const patientAsthma = await upsertPatient({
+    name: "Nusrat Jahan",
+    nameBn: "নুসরাত জাহান",
+    phone: "+8801811000002",
+    ageYears: 28,
+    sex: "female",
+    allergies: ["NSAID", "Aspirin", "Ibuprofen"],
+    conditions: ["Bronchial asthma", "Allergic rhinitis"],
+  });
+  const patientPeds = await upsertPatient({
+    name: "Ayaan Rahman",
+    nameBn: "আয়ান রহমান",
+    phone: "+8801811000003",
+    ageYears: 6,
+    sex: "male",
+    allergies: ["Egg protein"],
+    conditions: ["Recurrent viral URTI"],
+  });
+  const patientGeriatric = await upsertPatient({
+    name: "Abdul Karim Mia",
+    nameBn: "আব্দুল করিম মিয়া",
+    phone: "+8801811000004",
+    ageYears: 74,
+    sex: "male",
+    allergies: ["Codeine", "Morphine"],
+    conditions: ["CKD stage 3", "IHD", "BPH"],
+  });
+  const patientNkda = await upsertPatient({
+    name: "Fatema Begum",
+    nameBn: "ফাতেমা বেগম",
+    phone: "+8801811000005",
+    ageYears: 35,
+    sex: "female",
+    allergies: [],
+    conditions: ["Pregnancy — 24 weeks", "Anemia"],
+  });
+  const patientMulti = await upsertPatient({
+    name: "Rafiul Islam",
+    nameBn: "রাফিউল ইসলাম",
+    phone: "+8801811000006",
+    ageYears: 51,
+    sex: "male",
+    allergies: ["Penicillin", "Cephalosporin", "Quinolone"],
+    conditions: ["COPD", "GERD", "Osteoarthritis"],
+  });
+  const patientOthers = await upsertPatient({
+    name: "Samira Chowdhury",
+    nameBn: "সামিরা চৌধুরী",
+    phone: "+8801811000007",
+    ageYears: 31,
+    sex: "Others",
+    allergies: ["Latex", "Iodine contrast"],
+    conditions: ["Migraine", "Anxiety disorder"],
+  });
+  const patientChildFree = await upsertPatient({
+    name: "Meherun Nesa",
+    nameBn: "মেহেরুন নেসা",
+    phone: "+8801811000008",
+    ageYears: 19,
+    sex: "female",
+    allergies: ["Seafood", "Prawn"],
+    conditions: ["Atopic dermatitis"],
+  });
+
+  let chamber2 = await prisma.chamber.findFirst({ where: { name: "Uttara Evening Clinic" } });
+  if (!chamber2) {
+    chamber2 = await prisma.chamber.create({
+      data: {
+        name: "Uttara Evening Clinic",
+        address: "Sector 7, Road 12, Uttara, Dhaka-1230",
+        phone: "+8802-48900000",
+        hours: "Sat–Thu 17:00–20:30",
+        feeBdt: 600,
+        padAccent: "#0b4f6c",
+        paperDefault: "a4",
+      },
+    });
+  }
+  await prisma.userChamber.upsert({
+    where: { userId_chamberId: { userId: doctor.id, chamberId: chamber2.id } },
+    create: { userId: doctor.id, chamberId: chamber2.id },
+    update: {},
+  });
+  await prisma.userChamber.upsert({
+    where: { userId_chamberId: { userId: assistant.id, chamberId: chamber2.id } },
+    create: { userId: assistant.id, chamberId: chamber2.id },
+    update: {},
+  });
 
   // Import / top-up DGDA pack whenever the catalog is thin (old seeds stopped at 3 fallbacks).
   const medicineCount = await prisma.medicine.count();
@@ -253,6 +376,26 @@ async function main() {
           searchRank: 30,
           boostScore: 0,
         },
+        {
+          externalId: "SAMPLE-4",
+          brand: "Azithrocin",
+          generic: "Azithromycin",
+          strength: "500 mg",
+          form: "Tablet",
+          company: "Beximco",
+          searchRank: 40,
+          boostScore: 20,
+        },
+        {
+          externalId: "SAMPLE-5",
+          brand: "Montair",
+          generic: "Montelukast",
+          strength: "10 mg",
+          form: "Tablet",
+          company: "ACI",
+          searchRank: 50,
+          boostScore: 10,
+        },
       ],
     });
   } else if (rows.length > 0 && medicineCount < Math.min(medicineLimit, 500)) {
@@ -270,44 +413,445 @@ async function main() {
     }
   }
 
-  // Boost a couple of common brands so Super Admin ranking is visible out of the box
+  // Boost common brands so Super Admin ranking + CDSS demos are visible out of the box
   await prisma.medicine.updateMany({
     where: { brand: { equals: "Napa", mode: "insensitive" } },
     data: { boostScore: 1000, searchRank: 1 },
   });
-
-  const existingRx = await prisma.prescription.findFirst({
-    where: { patientId: patient.id, status: PrescriptionStatus.SIGNED },
+  await prisma.medicine.updateMany({
+    where: { brand: { equals: "Amodis", mode: "insensitive" } },
+    data: { boostScore: 800, searchRank: 2 },
   });
-  if (!existingRx) {
-    await prisma.prescription.create({
+  await prisma.medicine.updateMany({
+    where: { brand: { equals: "Seclo", mode: "insensitive" } },
+    data: { boostScore: 600, searchRank: 3 },
+  });
+
+  async function ensureSignedRx(opts: {
+    verifyCode: string;
+    shareToken: string;
+    patientId: string;
+    diagnosis: string;
+    chiefComplaint?: string;
+    advice?: string;
+    adviceBn?: string;
+    followUpDate?: string;
+    lines: Array<{
+      brand: string;
+      generic?: string;
+      strength?: string;
+      dose?: string;
+      frequency?: string;
+      duration?: string;
+      instructions?: string;
+      instructionsBn?: string;
+    }>;
+    daysAgo?: number;
+    status?: PrescriptionStatus;
+    version?: number;
+  }) {
+    const existing = await prisma.prescription.findFirst({
+      where: { OR: [{ verifyCode: opts.verifyCode }, { shareToken: opts.shareToken }] },
+    });
+    if (existing) return existing;
+    const signedAt = new Date();
+    if (opts.daysAgo) signedAt.setDate(signedAt.getDate() - opts.daysAgo);
+    return prisma.prescription.create({
       data: {
-        patientId: patient.id,
+        patientId: opts.patientId,
         doctorId: doctor.id,
-        chamberId: chamber.id,
-        status: PrescriptionStatus.SIGNED,
-        diagnosis: "Type 2 DM — follow-up",
-        advice: "Low sugar diet; check FBS in 2 weeks",
-        signedAt: new Date(),
-        shareToken: "demo-share-karim",
-        verifyCode: "DEMO01",
+        chamberId: primaryChamber.id,
+        status: opts.status || PrescriptionStatus.SIGNED,
+        version: opts.version || 1,
+        chiefComplaint: opts.chiefComplaint,
+        diagnosis: opts.diagnosis,
+        advice: opts.advice,
+        adviceBn: opts.adviceBn,
+        followUpDate: opts.followUpDate,
+        signedAt: opts.status === PrescriptionStatus.DRAFT ? null : signedAt,
+        shareToken: opts.shareToken,
+        verifyCode: opts.verifyCode,
         lines: {
-          create: [
-            {
-              brand: "Napa",
-              generic: "Paracetamol",
-              strength: "500 mg",
-              dose: "1 tablet",
-              frequency: "TID",
-              duration: "3 days",
-              instructions: "After food",
-              sortOrder: 0,
-            },
-          ],
+          create: opts.lines.map((line, i) => ({ ...line, sortOrder: i })),
         },
       },
     });
   }
+
+  await ensureSignedRx({
+    verifyCode: "DEMO01",
+    shareToken: "demo-share-karim",
+    patientId: patient.id,
+    chiefComplaint: "Follow-up diabetes and BP",
+    diagnosis: "Type 2 DM — follow-up; HTN controlled",
+    advice: "Low sugar / low salt diet; check FBS in 2 weeks",
+    adviceBn: "কম চিনি ও লবণ; ২ সপ্তাহ পর FBS করান",
+    followUpDate: "in 14 days",
+    daysAgo: 7,
+    lines: [
+      {
+        brand: "Amodis",
+        generic: "Amlodipine",
+        strength: "5 mg",
+        dose: "1 tablet",
+        frequency: "OD",
+        duration: "30 days",
+        instructions: "After food",
+        instructionsBn: "খাবারের পর",
+      },
+      {
+        brand: "Napa",
+        generic: "Paracetamol",
+        strength: "500 mg",
+        dose: "1 tablet",
+        frequency: "SOS",
+        duration: "5 days",
+        instructions: "If fever/pain",
+      },
+    ],
+  });
+
+  await ensureSignedRx({
+    verifyCode: "DEMO02",
+    shareToken: "demo-share-nusrat",
+    patientId: patientAsthma.id,
+    chiefComplaint: "Wheeze and cough 3 days",
+    diagnosis: "Acute asthma exacerbation — mild",
+    advice: "Avoid dust/smoke; spacer technique; ER if distress",
+    adviceBn: "ধোঁয়া/ধুলা এড়ান; কষ্ট হলে জরুরি",
+    followUpDate: "in 7 days",
+    daysAgo: 2,
+    lines: [
+      {
+        brand: "Montair",
+        generic: "Montelukast",
+        strength: "10 mg",
+        dose: "1 tablet",
+        frequency: "OD night",
+        duration: "14 days",
+        instructions: "At bedtime",
+      },
+      {
+        brand: "Napa",
+        generic: "Paracetamol",
+        strength: "500 mg",
+        dose: "1 tablet",
+        frequency: "TID",
+        duration: "3 days",
+        instructions: "Prefer over NSAID (allergy)",
+      },
+    ],
+  });
+
+  await ensureSignedRx({
+    verifyCode: "DEMO03",
+    shareToken: "demo-share-ayaan",
+    patientId: patientPeds.id,
+    chiefComplaint: "Fever and runny nose",
+    diagnosis: "Viral URTI — pediatric",
+    advice: "Fluids; tepid sponge; return if lethargy / poor intake",
+    daysAgo: 1,
+    lines: [
+      {
+        brand: "Napa",
+        generic: "Paracetamol",
+        strength: "120 mg/5 ml",
+        dose: "5 ml",
+        frequency: "TID",
+        duration: "3 days",
+        instructions: "After food; weight-based",
+      },
+    ],
+  });
+
+  await ensureSignedRx({
+    verifyCode: "DEMO04",
+    shareToken: "demo-share-abdul",
+    patientId: patientGeriatric.id,
+    chiefComplaint: "Leg swelling, reduced urine",
+    diagnosis: "CKD stage 3 with fluid retention — review",
+    advice: "Renal dosing; avoid NSAIDs; nephrology if Cr rises",
+    daysAgo: 14,
+    lines: [
+      {
+        brand: "Seclo",
+        generic: "Omeprazole",
+        strength: "20 mg",
+        dose: "1 capsule",
+        frequency: "OD",
+        duration: "14 days",
+        instructions: "Before breakfast",
+      },
+    ],
+  });
+
+  await ensureSignedRx({
+    verifyCode: "DEMO05",
+    shareToken: "demo-share-rafiul",
+    patientId: patientMulti.id,
+    chiefComplaint: "Heartburn and knee pain",
+    diagnosis: "GERD; OA knee — avoid quinolone/penicillin",
+    advice: "Elevate head of bed; physio for knee",
+    daysAgo: 4,
+    lines: [
+      {
+        brand: "Seclo",
+        generic: "Omeprazole",
+        strength: "20 mg",
+        dose: "1 capsule",
+        frequency: "BD",
+        duration: "14 days",
+        instructions: "Before meals",
+      },
+      {
+        brand: "Napa",
+        generic: "Paracetamol",
+        strength: "500 mg",
+        dose: "1 tablet",
+        frequency: "TID",
+        duration: "5 days",
+        instructions: "Avoid NSAID if stomach upset",
+      },
+    ],
+  });
+
+  // Today's queue — waiting / called / done mix (Green Life)
+  const visitDate = new Date();
+  visitDate.setHours(0, 0, 0, 0);
+  const queueSeeds: Array<{
+    patientId: string;
+    serial: number;
+    status: string;
+    feeBdt: number;
+    vitals: Record<string, unknown>;
+  }> = [
+    {
+      patientId: patient.id,
+      serial: 1,
+      status: "waiting",
+      feeBdt: 800,
+      vitals: { bp: "138/86", pulse: 82, tempC: 36.8, spo2: 98 },
+    },
+    {
+      patientId: patientAsthma.id,
+      serial: 2,
+      status: "called",
+      feeBdt: 800,
+      vitals: { bp: "118/74", pulse: 96, tempC: 37.2, spo2: 95, rr: 22 },
+    },
+    {
+      patientId: patientPeds.id,
+      serial: 3,
+      status: "waiting",
+      feeBdt: 500,
+      vitals: { pulse: 110, tempC: 38.4, weightKg: 18 },
+    },
+    {
+      patientId: patientNkda.id,
+      serial: 4,
+      status: "waiting",
+      feeBdt: 800,
+      vitals: { bp: "110/70", pulse: 88, tempC: 36.6 },
+    },
+    {
+      patientId: patientGeriatric.id,
+      serial: 5,
+      status: "done",
+      feeBdt: 800,
+      vitals: { bp: "150/90", pulse: 72, spo2: 97 },
+    },
+  ];
+  for (const q of queueSeeds) {
+    await prisma.queueItem.upsert({
+      where: {
+        chamberId_visitDate_serial: {
+          chamberId: primaryChamber.id,
+          visitDate,
+          serial: q.serial,
+        },
+      },
+      create: {
+        chamberId: primaryChamber.id,
+        patientId: q.patientId,
+        serial: q.serial,
+        status: q.status,
+        feeBdt: q.feeBdt,
+        vitalsJson: q.vitals as Prisma.InputJsonValue,
+        visitDate,
+      },
+      update: {
+        patientId: q.patientId,
+        status: q.status,
+        feeBdt: q.feeBdt,
+        vitalsJson: q.vitals as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  // Second chamber — sex Others + food allergy cases on today's board
+  for (const q of [
+    {
+      patientId: patientOthers.id,
+      serial: 1,
+      status: "waiting",
+      feeBdt: 600,
+      vitals: { bp: "122/78", pulse: 74 },
+    },
+    {
+      patientId: patientChildFree.id,
+      serial: 2,
+      status: "waiting",
+      feeBdt: 600,
+      vitals: { bp: "108/68", pulse: 80 },
+    },
+    {
+      patientId: patientMulti.id,
+      serial: 3,
+      status: "called",
+      feeBdt: 600,
+      vitals: { bp: "128/82", pulse: 90, spo2: 96 },
+    },
+  ]) {
+    await prisma.queueItem.upsert({
+      where: {
+        chamberId_visitDate_serial: {
+          chamberId: chamber2.id,
+          visitDate,
+          serial: q.serial,
+        },
+      },
+      create: {
+        chamberId: chamber2.id,
+        patientId: q.patientId,
+        serial: q.serial,
+        status: q.status,
+        feeBdt: q.feeBdt,
+        vitalsJson: q.vitals as Prisma.InputJsonValue,
+        visitDate,
+      },
+      update: {
+        patientId: q.patientId,
+        status: q.status,
+        feeBdt: q.feeBdt,
+        vitalsJson: q.vitals as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  // Doctor favorites by discipline (search boost demo)
+  const favMeds = await prisma.medicine.findMany({
+    where: {
+      OR: [
+        { brand: { equals: "Napa", mode: "insensitive" } },
+        { brand: { equals: "Amodis", mode: "insensitive" } },
+        { brand: { equals: "Seclo", mode: "insensitive" } },
+      ],
+    },
+    take: 6,
+  });
+  if (favMeds.length) {
+    await prisma.doctorMedicinePref.upsert({
+      where: {
+        doctorId_discipline: { doctorId: doctor.id, discipline: "general" },
+      },
+      create: {
+        doctorId: doctor.id,
+        discipline: "general",
+        favorites: favMeds.map((m) => m.id),
+        recent: favMeds.slice(0, 3).map((m) => m.id),
+        lastUsed: {
+          [favMeds[0].id]: { dose: "1 tablet", frequency: "OD", durationDays: 30 },
+        },
+      },
+      update: {
+        favorites: favMeds.map((m) => m.id),
+        recent: favMeds.slice(0, 3).map((m) => m.id),
+      },
+    });
+    await prisma.doctorMedicinePref.upsert({
+      where: {
+        doctorId_discipline: { doctorId: doctor.id, discipline: "cardiology" },
+      },
+      create: {
+        doctorId: doctor.id,
+        discipline: "cardiology",
+        favorites: favMeds
+          .filter((m) => /amlo|amodis/i.test(m.brand) || /amlo/i.test(m.generic))
+          .map((m) => m.id)
+          .slice(0, 3),
+        recent: [],
+      },
+      update: {},
+    });
+  }
+
+  // Org controls sample (keep existing flags; ensure banner + pharma demo text present)
+  await prisma.orgSetting.upsert({
+    where: { key: "org.controls.v1" },
+    create: {
+      key: "org.controls.v1",
+      value: {
+        brandColor: "#0b5f4b",
+        brandSoft: "#e4f3ee",
+        brandHover: "#147a61",
+        helperEnabled: true,
+        helperDiagnoseEnabled: true,
+        libraryEnabled: true,
+        dictationEnabled: true,
+        anatomy3dEnabled: true,
+        medicineSearchEnabled: true,
+        prescriptionSignEnabled: true,
+        patientRegisterEnabled: true,
+        queueEnabled: true,
+        shareEnabled: true,
+        printEnabled: true,
+        syncPushEnabled: true,
+        maintenanceMode: false,
+        bannerMessage: "Seed clinic: demo patients include allergies (Penicillin, NSAID, seafood…).",
+        maxRxLines: 20,
+        sponsorEnabled: false,
+        sponsorEyebrow: "Partner product",
+        sponsorTitle: "",
+        sponsorCaption: "",
+        sponsorImageUrl: "",
+        sponsorLinkUrl: "",
+        sponsorTargetMode: "all",
+        sponsorDoctorIds: [],
+        searchBlocklist: [],
+      },
+    },
+    update: {
+      value: {
+        brandColor: "#0b5f4b",
+        brandSoft: "#e4f3ee",
+        brandHover: "#147a61",
+        helperEnabled: true,
+        helperDiagnoseEnabled: true,
+        libraryEnabled: true,
+        dictationEnabled: true,
+        anatomy3dEnabled: true,
+        medicineSearchEnabled: true,
+        prescriptionSignEnabled: true,
+        patientRegisterEnabled: true,
+        queueEnabled: true,
+        shareEnabled: true,
+        printEnabled: true,
+        syncPushEnabled: true,
+        maintenanceMode: false,
+        bannerMessage: "Seed clinic: demo patients include allergies (Penicillin, NSAID, seafood…).",
+        maxRxLines: 20,
+        sponsorEnabled: false,
+        sponsorEyebrow: "Partner product",
+        sponsorTitle: "",
+        sponsorCaption: "",
+        sponsorImageUrl: "",
+        sponsorLinkUrl: "",
+        sponsorTargetMode: "all",
+        sponsorDoctorIds: [],
+        searchBlocklist: [],
+      },
+    },
+  });
 
   await prisma.orgSetting.upsert({
     where: { key: "branding" },
@@ -668,10 +1212,24 @@ Numbers are also in Helper → Contacts.`,
     assistant: assistant.email,
     patientUser: patientUser.phone,
     pharmacist: pharmacist.email,
+    chambers: await prisma.chamber.count(),
+    patients: await prisma.patient.count(),
+    queueToday: await prisma.queueItem.count({ where: { visitDate } }),
+    prescriptions: await prisma.prescription.count(),
     medicines: await prisma.medicine.count(),
     libraryItems: await prisma.libraryItem.count(),
     demoShare: "/prescriptions/share/demo-share-karim",
     demoVerify: "/prescriptions/verify/DEMO01",
+    allergySamples: [
+      "Karim: Penicillin + Sulfa",
+      "Nusrat: NSAID/Aspirin",
+      "Ayaan: Egg",
+      "Abdul: Opioids",
+      "Fatema: NKDA (pregnant)",
+      "Rafiul: multi-drug",
+      "Samira: Latex/Iodine",
+      "Meherun: Seafood",
+    ],
   });
 }
 

@@ -74,7 +74,29 @@ class PatientsController {
     }
     const patient = await this.prisma.patient.findUnique({ where: { id } });
     if (!patient) throw new NotFoundException("Patient not found");
-    return patient;
+
+    // Chronic meds chip strip: unique brands from recent signed Rx (newest first).
+    const recentRx = await this.prisma.prescription.findMany({
+      where: { patientId: id, status: { in: ["SIGNED", "SUPERSEDED"] } },
+      orderBy: { signedAt: "desc" },
+      take: 5,
+      include: { lines: { orderBy: { sortOrder: "asc" }, select: { brand: true, dose: true, frequency: true } } },
+    });
+    const chronicMeds: string[] = [];
+    const seen = new Set<string>();
+    for (const rx of recentRx) {
+      for (const line of rx.lines) {
+        const label = [line.brand, line.dose, line.frequency].filter(Boolean).join(" · ");
+        const key = line.brand.toLowerCase();
+        if (!label || seen.has(key)) continue;
+        seen.add(key);
+        chronicMeds.push(label);
+        if (chronicMeds.length >= 12) break;
+      }
+      if (chronicMeds.length >= 12) break;
+    }
+
+    return { ...patient, chronicMeds };
   }
 
   @Post()
