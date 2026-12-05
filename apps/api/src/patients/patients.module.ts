@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -64,8 +65,14 @@ class PatientsController {
 
   @Get(":id")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR)
-  get(@Param("id") id: string) {
-    return this.prisma.patient.findUnique({ where: { id } });
+  async get(@Param("id") id: string) {
+    // Demo localStorage ids like "P-10088" are not Postgres UUIDs — reject cleanly.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+      throw new NotFoundException("Patient not found");
+    }
+    const patient = await this.prisma.patient.findUnique({ where: { id } });
+    if (!patient) throw new NotFoundException("Patient not found");
+    return patient;
   }
 
   @Post()
