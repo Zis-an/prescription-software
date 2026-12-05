@@ -35,7 +35,7 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     minWidth: 1024,
     minHeight: 640,
     title: "Clinical OS — Doctor",
-    backgroundColor: "#0a2f27",
+    backgroundColor: "#e8efeb",
     icon: iconPath(),
     show: false,
     webPreferences: basePrefs(),
@@ -44,11 +44,19 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
   win.once("ready-to-show", () => win.show());
 
   const injectRuntimeGlobals = () => {
-    const api = process.env.CLINICAL_OS_API_URL || "http://localhost:3001";
+    // Prefer explicit env; when doctor UI is Vite on :5177, use same-origin `/api`
+    // proxy so CORS/private-network never blocks the renderer.
+    const remote = options.remoteUrl || process.env.CLINICAL_OS_URL || "";
+    const api =
+      process.env.CLINICAL_OS_API_URL ||
+      (/^https?:\/\/(localhost|127\.0\.0\.1):5177\b/i.test(remote)
+        ? `${remote.replace(/\/$/, "")}/api`
+        : "http://127.0.0.1:3001");
     win.webContents
       .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
       .catch(() => undefined);
   };
+  win.webContents.on("dom-ready", injectRuntimeGlobals);
   win.webContents.on("did-finish-load", injectRuntimeGlobals);
 
   const load = async () => {
@@ -117,7 +125,7 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
     minWidth: 900,
     minHeight: 600,
     title: PANEL_TITLES[kind],
-    backgroundColor: "#e8efeb",
+    backgroundColor: "#f4f7f5",
     icon: iconPath(),
     show: false,
     webPreferences: basePrefs(),
@@ -150,7 +158,7 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
 
   // Inject API base for panels that read window.CLINICAL_OS_API_URL
   win.webContents.on("did-finish-load", () => {
-    const api = process.env.CLINICAL_OS_API_URL || "http://localhost:3001";
+    const api = process.env.CLINICAL_OS_API_URL || "http://127.0.0.1:3001";
     win.webContents
       .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
       .catch(() => undefined);
