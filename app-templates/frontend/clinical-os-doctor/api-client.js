@@ -1,28 +1,245 @@
 /**
- * Optional Clinical OS API bridge.
- * Set window.CLINICAL_OS_API_URL (or meta[name=clinical-os-api]) to enable ranked medicine search.
+ * Clinical OS API bridge — JWT auth + patients / queue / prescriptions / medicines.
+ * Default base: http://localhost:3001 (Electron injects CLINICAL_OS_API_URL after load).
  */
 (function (global) {
+  const TOKEN_KEY = "cos.doctor.token";
+  const SESSION_KEY = "cos.doctor.session";
+
   function apiBase() {
     if (global.CLINICAL_OS_API_URL) return String(global.CLINICAL_OS_API_URL).replace(/\/$/, "");
     const meta = document.querySelector('meta[name="clinical-os-api"]');
     if (meta && meta.content) return String(meta.content).replace(/\/$/, "");
-    return "";
+    return "http://localhost:3001";
+  }
+
+  function getToken() {
+    return localStorage.getItem(TOKEN_KEY) || "";
+  }
+
+  function setToken(token) {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+    // Keep sync engine authenticated with the same doctor JWT
+    if (token) localStorage.setItem("cos.sync.token", token);
+    else localStorage.removeItem("cos.sync.token");
+  }
+
+  function getSession() {
+    try {
+      return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    } catch {
+      return null;
+    }
+  }
+
+  function setSession(session) {
+    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    else localStorage.removeItem(SESSION_KEY);
+  }
+
+  function enabled() {
+    return !!apiBase();
+  }
+
+  function isAuthed() {
+    return !!getToken();
+  }
+
+  async function request(path, options = {}) {
+    const base = apiBase();
+    if (!base) throw new Error("API URL not configured");
+    const headers = {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    };
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${base}${path}`, { ...options, headers });
+    if (res.status === 401) {
+      clearAuth();
+      throw new Error("Session expired — sign in again");
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: res.statusText }));
+      throw new Error(err.message || res.statusText || "API request failed");
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  function clearAuth() {
+    setToken("");
+    setSession(null);
+  }
+
+  function mapUserToDoctor(user) {
+    return {
+      id: user.id,
+      name: user.fullName,
+      qualification: user.qualification || "MBBS",
+      bmdc: user.bmdcNumber || "—",
+      phone: user.phone || "",
+      email: user.email || "",
+      specialty: user.specialty || "",
+      role: user.role,
+    };
+  }
+
+  function mapChambers(user) {
+    const links = user.chambers || [];
+    return links.map((uc, i) => {
+      const c = uc.chamber || uc;
+      return {
+        id: c.id,
+        name: c.name,
+        address: c.address || "",
+        phone: c.phone || "",
+        hours: c.hours || "",
+        fee: c.feeBdt ?? 0,
+        active: i === 0 || !!c.isActive,
+      };
+    });
+  }
+
+  function mapPatient(p) {
+    if (!p) return null;
+    return {
+      id: p.id,
+      name: p.name,
+      nameBn: p.nameBn || "",
+      ageYears: p.ageYears,
+      sex: p.sex || "",
+      phone: p.phone || "",
+      allergies: p.allergies || [],
+      conditions: p.conditions || [],
+      lastVisit: p.updatedAt ? String(p.updatedAt).slice(0, 10) : "",
+      weightKg: p.weightKg,
+      heightCm: p.heightCm,
+      bloodGroup: p.bloodGroup || "",
+      address: p.address || "",
+      chronicMeds: p.chronicMeds || [],
+      _source: "api",
+    };
+  }
+
+  function mapQueueRow(row) {
+    const vitals = row.vitalsJson || row.vitals || null;
+    return {
+      id: row.id,
+      serial: row.serial,
+      status: row.status,
+      feeBdt: row.feeBdt,
+      patientId: row.patientId || row.patient?.id,
+      patient: mapPatient(row.patient),
+      vitals,
+      checkedInAt: row.createdAt
+        ? new Date(row.createdAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+        : "—",
+      chamberId: row.chamberId,
+      _source: "api",
+    };
+  }
+
+  function mapPrescription(rx) {
+    const lines = rx.lines || [];
+    return {
+      id: rx.id,
+      patientId: rx.patientId,
+      chamberId: rx.chamberId,
+      status: String(rx.status || "").toLowerCase(),
+      diagnosis: rx.diagnosis || "",
+      advice: rx.advice || "",
+      authoredOn: rx.signedAt || rx.createdAt || new Date().toISOString(),
+      shareToken: rx.shareToken,
+      verifyCode: rx.verifyCode,
+      medications: lines.map((l, i) => ({
+        drugId: l.medicineId || `line-${i}`,
+        brand: l.brand,
+        generic: l.generic || "",
+        strength: l.strength || "",
+        form: "",
+        dose: l.dose || "",
+        frequency: l.frequency || "OD",
+        durationDays: parseInt(String(l.duration || "").replace(/\D/g, ""), 10) || 5,
+        instruction: l.instructions || "",
+        tags: [],
+      })),
+      _source: "api",
+    };
+  }
+
+  async function login(credentials) {
+    const body = {};
+    if (credentials.email) body.email = credentials.email;
+    if (credentials.phone) body.phone = credentials.phone;
+    if (credentials.password) body.password = credentials.password;
+    if (credentials.otp) body.otp = credentials.otp;
+
+    const data = await request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    setToken(data.accessToken);
+    const me = await request("/auth/me");
+    if (me.role !== "DOCTOR" && me.role !== "SUPER_ADMIN" && me.role !== "ADMIN") {
+      clearAuth();
+      throw new Error("Doctor access required");
+    }
+    const session = {
+      user: me,
+      doctor: mapUserToDoctor(me),
+      chambers: mapChambers(me),
+      activeChamberId: mapChambers(me)[0]?.id || null,
+      loggedInAt: new Date().toISOString(),
+    };
+    setSession(session);
+    hydrateLocalDemo(session);
+    return session;
+  }
+
+  /** Mirror API identity into ClinicalOSDB so existing chrome keeps working. */
+  function hydrateLocalDemo(session) {
+    if (!global.ClinicalOSDB) return;
+    const db = ClinicalOSDB.ensure();
+    db.doctor = { ...db.doctor, ...session.doctor };
+    if (session.chambers?.length) {
+      db.chambers = session.chambers;
+      db.session = db.session || {};
+      db.session.activeChamberId = session.activeChamberId || session.chambers[0].id;
+    }
+    ClinicalOSDB.save(db);
+  }
+
+  async function refreshSession() {
+    if (!getToken()) return null;
+    const me = await request("/auth/me");
+    const session = {
+      user: me,
+      doctor: mapUserToDoctor(me),
+      chambers: mapChambers(me),
+      activeChamberId: getSession()?.activeChamberId || mapChambers(me)[0]?.id || null,
+      loggedInAt: getSession()?.loggedInAt || new Date().toISOString(),
+    };
+    setSession(session);
+    hydrateLocalDemo(session);
+    return session;
+  }
+
+  function logout() {
+    clearAuth();
   }
 
   async function searchMedicines(query, opts) {
-    const base = apiBase();
-    if (!base) return null;
     const options = opts || {};
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (options.system) params.set("system", options.system);
     params.set("limit", String(options.limit || 12));
-    const res = await fetch(`${base}/medicines/search?${params.toString()}`);
-    if (!res.ok) throw new Error("API medicine search failed");
-    const rows = await res.json();
+    const rows = await request(`/medicines/search?${params.toString()}`);
     return rows.map((m) => ({
       id: m.externalId || m.id,
+      medicineId: m.id,
       brand: m.brand,
       generic: m.generic,
       strength: m.strength || "",
@@ -39,9 +256,86 @@
     }));
   }
 
+  async function searchPatients(q) {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    const rows = await request(`/patients?${params.toString()}`);
+    return rows.map(mapPatient);
+  }
+
+  async function getPatient(id) {
+    return mapPatient(await request(`/patients/${id}`));
+  }
+
+  async function listQueue(chamberId) {
+    if (!chamberId) return [];
+    const rows = await request(`/queue?chamberId=${encodeURIComponent(chamberId)}`);
+    return rows.map(mapQueueRow);
+  }
+
+  async function updateQueueStatus(id, status) {
+    return request(`/queue/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  async function prescriptionsForPatient(patientId) {
+    const rows = await request(
+      `/prescriptions?patientId=${encodeURIComponent(patientId)}&take=30`
+    );
+    return rows.map(mapPrescription);
+  }
+
+  async function signPrescription(payload) {
+    const rx = await request("/prescriptions/sign", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return mapPrescription(rx);
+  }
+
+  function activeChamberId() {
+    const session = getSession();
+    if (session?.activeChamberId) return session.activeChamberId;
+    if (session?.chambers?.[0]?.id) return session.chambers[0].id;
+    if (global.ClinicalOSDB) return ClinicalOSDB.activeChamber()?.id;
+    return null;
+  }
+
+  function requireAuthOrRedirect() {
+    if (isAuthed()) return true;
+    const here = (location.pathname || "").split("/").pop() || "";
+    if (here !== "login.html") {
+      location.href = "login.html";
+    }
+    return false;
+  }
+
   global.ClinicalOSApiClient = {
+    TOKEN_KEY,
+    SESSION_KEY,
     apiBase,
+    enabled,
+    isAuthed,
+    getToken,
+    getSession,
+    login,
+    logout,
+    refreshSession,
+    hydrateLocalDemo,
+    requireAuthOrRedirect,
     searchMedicines,
-    enabled: () => !!apiBase(),
+    searchPatients,
+    getPatient,
+    listQueue,
+    updateQueueStatus,
+    prescriptionsForPatient,
+    signPrescription,
+    activeChamberId,
+    mapPatient,
+    mapQueueRow,
+    mapPrescription,
+    request,
   };
 })(window);

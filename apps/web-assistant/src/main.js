@@ -51,6 +51,9 @@ async function boot() {
     const sel = document.getElementById("chamber");
     sel.innerHTML = chambers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
     await refreshQueue();
+    // Prefill seeded Karim for the clinic-day demo loop
+    const pq = document.getElementById("pq");
+    if (pq?.value) await fillPatients(pq.value).catch(() => {});
   } catch {
     token = "";
     localStorage.removeItem("cos.assistant.token");
@@ -110,17 +113,46 @@ async function refreshQueue() {
 document.getElementById("refresh").addEventListener("click", refreshQueue);
 document.getElementById("chamber").addEventListener("change", refreshQueue);
 
+async function fillPatients(q) {
+  const query = (q || "").trim();
+  if (query.length < 2) return;
+  const patients = await api(`/patients?q=${encodeURIComponent(query)}`);
+  document.getElementById("patient").innerHTML = patients
+    .map((p) => `<option value="${p.id}">${p.name} · ${p.phone || "no phone"}</option>`)
+    .join("");
+}
+
 let searchTimer;
 document.getElementById("pq").addEventListener("input", (e) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(async () => {
-    const q = e.target.value.trim();
-    if (q.length < 2) return;
-    const patients = await api(`/patients?q=${encodeURIComponent(q)}`);
-    document.getElementById("patient").innerHTML = patients
-      .map((p) => `<option value="${p.id}">${p.name} · ${p.phone || "no phone"}</option>`)
-      .join("");
+  searchTimer = setTimeout(() => {
+    fillPatients(e.target.value).catch(() => {});
   }, 250);
+});
+
+document.getElementById("create-patient").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = document.getElementById("create-msg");
+  msg.textContent = "";
+  try {
+    const ageRaw = fd.get("ageYears");
+    const created = await api("/patients", {
+      method: "POST",
+      body: JSON.stringify({
+        name: fd.get("name"),
+        phone: fd.get("phone") || undefined,
+        ageYears: ageRaw ? Number(ageRaw) : undefined,
+        sex: fd.get("sex") || undefined,
+      }),
+    });
+    msg.textContent = `Created ${created.name} — select in queue form.`;
+    document.getElementById("pq").value = created.name;
+    await fillPatients(created.name);
+    e.target.reset();
+  } catch (ex) {
+    msg.textContent = ex.message;
+  }
 });
 
 document.getElementById("add-form").addEventListener("submit", async (e) => {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="clinical-os-api" content="" />
+  <meta name="clinical-os-api" content="http://localhost:3001" />
   <title>Rx Workbench · Clinical OS</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="shared.css" />
@@ -164,9 +164,8 @@
     </div>
   </main>
 
-  <!-- Set CLINICAL_OS_API_URL or meta[name=clinical-os-api] to http://localhost:3001 for ranked PG search -->
   <script>
-    window.CLINICAL_OS_API_URL = window.CLINICAL_OS_API_URL || "";
+    window.CLINICAL_OS_API_URL = window.CLINICAL_OS_API_URL || "http://localhost:3001";
   </script>
   <script src="data/dgda-drugs.js"></script>
   <script src="api-client.js"></script>
@@ -192,9 +191,12 @@
     const state = {
       patient: null,
       queueRow: null,
+      queueRows: [],
+      rxHistory: [],
       meds: [],
       drugHits: [],
       selectedDrugIndex: 0,
+      apiMode: ClinicalOSApp.useApi(),
     };
 
     const els = {
@@ -218,50 +220,79 @@
       prescriber: document.getElementById("prescriber"),
     };
 
-    function loadPatient(id) {
+    async function loadPatient(id) {
       ClinicalOSDB.setActivePatient(id);
-      state.patient = ClinicalOSDB.patientById(id);
-      state.queueRow = ClinicalOSDB.queueToday().find((q) => q.patientId === id) || null;
-
-      const draft = ClinicalOSDB.draftFor(id);
-      if (draft) {
-        state.meds = ClinicalOSDB.enrichMeds(draft.medications).map((m) => ({
-          drugId: m.drugId,
-          brand: m.brand,
-          generic: m.generic,
-          strength: m.strength,
-          form: m.form,
-          tags: m.tags,
-          dose: m.dose,
-          frequency: m.frequency,
-          durationDays: m.durationDays,
-          instruction: m.instruction,
-          instructionBn: m.instructionBn,
-        }));
-        els.complaint.value = draft.chiefComplaint || "";
-        els.diagnosis.value = draft.diagnosis || "";
-        els.advice.value = draft.advice || "";
-        els.adviceBn.value = draft.adviceBn || "";
-        els.followUp.value = draft.followUpDate || "";
-      } else {
+      if (state.apiMode) {
+        try {
+          state.patient = await ClinicalOSApiClient.getPatient(id);
+        } catch (ex) {
+          ClinicalOSApp.toast(ex.message, "err");
+          return;
+        }
+        state.queueRow =
+          state.queueRows.find((q) => q.patientId === id || q.patient?.id === id) || null;
+        try {
+          state.rxHistory = await ClinicalOSApiClient.prescriptionsForPatient(id);
+        } catch {
+          state.rxHistory = [];
+        }
         state.meds = [];
         els.complaint.value = "";
         els.diagnosis.value = (state.patient.conditions || []).join("; ");
         els.advice.value = "";
         els.adviceBn.value = "";
         els.followUp.value = "";
+      } else {
+        state.patient = ClinicalOSDB.patientById(id);
+        state.queueRow = ClinicalOSDB.queueToday().find((q) => q.patientId === id) || null;
+        state.rxHistory = ClinicalOSDB.prescriptionsFor(id).map((rx) => ({
+          ...rx,
+          medications: rx.medications || rx.meds || [],
+        }));
+
+        const draft = ClinicalOSDB.draftFor(id);
+        if (draft) {
+          state.meds = ClinicalOSDB.enrichMeds(draft.medications).map((m) => ({
+            drugId: m.drugId,
+            brand: m.brand,
+            generic: m.generic,
+            strength: m.strength,
+            form: m.form,
+            tags: m.tags,
+            dose: m.dose,
+            frequency: m.frequency,
+            durationDays: m.durationDays,
+            instruction: m.instruction,
+            instructionBn: m.instructionBn,
+          }));
+          els.complaint.value = draft.chiefComplaint || "";
+          els.diagnosis.value = draft.diagnosis || "";
+          els.advice.value = draft.advice || "";
+          els.adviceBn.value = draft.adviceBn || "";
+          els.followUp.value = draft.followUpDate || "";
+        } else {
+          state.meds = [];
+          els.complaint.value = "";
+          els.diagnosis.value = (state.patient.conditions || []).join("; ");
+          els.advice.value = "";
+          els.adviceBn.value = "";
+          els.followUp.value = "";
+        }
       }
 
       renderAll();
     }
 
     function renderQueue() {
-      const rows = ClinicalOSDB.queueToday();
+      const rows = state.apiMode ? state.queueRows : ClinicalOSDB.queueToday();
       const waiting = rows.filter((r) => r.status !== "done").length;
-      els.queueMeta.textContent = `${waiting} active`;
+      els.queueMeta.textContent = state.apiMode
+        ? `${waiting} active · shared API`
+        : `${waiting} active`;
       els.queueList.innerHTML = rows
         .map((row) => {
           const p = row.patient;
+          if (!p) return "";
           const active = p.id === state.patient?.id ? "is-current" : "";
           return `
             <div class="queue-item ${active}" data-id="${p.id}" role="button" tabindex="0">
@@ -381,9 +412,17 @@
     }
 
     function renderHistory() {
-      const list = ClinicalOSDB.prescriptionsFor(state.patient.id);
+      if (!state.patient) {
+        els.rxHistory.innerHTML = `<div class="empty">Select a patient.</div>`;
+        return;
+      }
+      const list = state.apiMode
+        ? state.rxHistory
+        : ClinicalOSDB.prescriptionsFor(state.patient.id);
       if (!list.length) {
-        els.rxHistory.innerHTML = `<div class="empty">No prior prescriptions in demo store.</div>`;
+        els.rxHistory.innerHTML = `<div class="empty">${
+          state.apiMode ? "No prior prescriptions on server." : "No prior prescriptions in demo store."
+        }</div>`;
         return;
       }
       els.rxHistory.innerHTML = `
@@ -393,11 +432,14 @@
             <tbody>
               ${list
                 .map((rx) => {
-                  const meds = ClinicalOSDB.enrichMeds(rx.medications);
+                  const meds = state.apiMode
+                    ? rx.medications || []
+                    : ClinicalOSDB.enrichMeds(rx.medications);
+                  const date = String(rx.authoredOn || rx.signedAt || "").slice(0, 10);
                   return `
                     <tr>
-                      <td class="mono">${rx.id}</td>
-                      <td class="mono">${rx.authoredOn.slice(0, 10)}</td>
+                      <td class="mono">${String(rx.id).slice(0, 8)}</td>
+                      <td class="mono">${date || "—"}</td>
                       <td>${rx.diagnosis || "—"}<div class="small muted">${meds.map((m) => m.brand).join(", ") || "No meds"}</div></td>
                       <td><span class="badge ${rx.status === "signed" ? "badge-ok" : "badge-wait"}">${rx.status}</span></td>
                       <td class="right"><button class="link-btn" type="button" data-load-rx="${rx.id}">Load</button></td>
@@ -508,7 +550,7 @@
     // Events
     els.queueList.addEventListener("click", (e) => {
       const item = e.target.closest("[data-id]");
-      if (item) loadPatient(item.getAttribute("data-id"));
+      if (item) void loadPatient(item.getAttribute("data-id"));
     });
 
     let drugSearchTimer = null;
@@ -571,10 +613,17 @@
     document.getElementById("rx-history").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-load-rx]");
       if (!btn) return;
-      const rx = ClinicalOSDB.ensure().prescriptions.find((r) => r.id === btn.getAttribute("data-load-rx"));
+      const rxId = btn.getAttribute("data-load-rx");
+      const rx = state.apiMode
+        ? state.rxHistory.find((r) => r.id === rxId)
+        : ClinicalOSDB.ensure().prescriptions.find((r) => r.id === rxId);
       if (!rx) return;
-      state.meds = ClinicalOSDB.enrichMeds(rx.medications).map((m) => ({
+      const meds = state.apiMode
+        ? rx.medications || []
+        : ClinicalOSDB.enrichMeds(rx.medications);
+      state.meds = meds.map((m) => ({
         drugId: m.drugId,
+        medicineId: m.medicineId,
         brand: m.brand,
         generic: m.generic,
         strength: m.strength,
@@ -591,10 +640,24 @@
       els.advice.value = rx.advice || "";
       els.adviceBn.value = rx.adviceBn || "";
       renderMeds();
-      ClinicalOSApp.toast(`Loaded ${rx.id}`, "ok");
+      ClinicalOSApp.toast(`Loaded ${String(rx.id).slice(0, 8)}`, "ok");
     });
 
-    function signAndPrint() {
+    function printPad() {
+      setTimeout(() => {
+        if (window.clinicalOSDesktop?.print) {
+          window.clinicalOSDesktop.print({ printBackground: true });
+        } else {
+          window.print();
+        }
+      }, 300);
+    }
+
+    async function signAndPrint() {
+      if (!state.patient) {
+        ClinicalOSApp.toast("Select a patient first", "warn");
+        return;
+      }
       if (!state.meds.length) {
         ClinicalOSApp.toast("Add at least one medication", "warn");
         els.drugQ.focus();
@@ -603,6 +666,52 @@
       if (els.cdss.innerHTML.includes("CDSS")) {
         const ok = confirm("Clinical alerts are present. Sign prescription anyway?");
         if (!ok) return;
+      }
+
+      const lines = state.meds.map((m) => ({
+        brand: m.brand,
+        generic: m.generic,
+        strength: m.strength,
+        dose: m.dose,
+        frequency: m.frequency,
+        duration: m.durationDays ? m.durationDays + " days" : m.duration,
+        instructions: m.instruction || m.instructions,
+        medicineId: m.medicineId || undefined,
+      }));
+
+      if (state.apiMode) {
+        try {
+          const chamberId = ClinicalOSApiClient.activeChamberId();
+          const signed = await ClinicalOSApiClient.signPrescription({
+            patientId: state.patient.id,
+            chamberId: chamberId || undefined,
+            diagnosis: els.diagnosis.value,
+            advice: els.advice.value,
+            lines,
+          });
+          state.rxHistory = [signed, ...state.rxHistory];
+          if (state.queueRow?.id) {
+            try {
+              await ClinicalOSApiClient.updateQueueStatus(state.queueRow.id, "done");
+              state.queueRow.status = "done";
+              const idx = state.queueRows.findIndex((q) => q.id === state.queueRow.id);
+              if (idx >= 0) state.queueRows[idx].status = "done";
+            } catch {
+              /* non-fatal */
+            }
+          }
+          ClinicalOSApp.toast(
+            `Signed on server · verify ${signed.verifyCode || "—"}`,
+            "ok"
+          );
+          renderHistory();
+          renderQueue();
+          printPad();
+          return;
+        } catch (ex) {
+          ClinicalOSApp.toast(ex.message || "Sign failed", "err");
+          return;
+        }
       }
 
       const db = ClinicalOSDB.ensure();
@@ -625,7 +734,6 @@
       db.prescriptions.unshift(rx);
       ClinicalOSDB.save(db);
 
-      // Offline-first: always local first, then outbox → API when online
       if (window.ClinicalOSSync) {
         ClinicalOSSync.enqueue("prescription.sign", {
           id: rxId,
@@ -636,15 +744,7 @@
           advice: rx.advice,
           shareToken,
           verifyCode,
-          lines: state.meds.map((m) => ({
-            brand: m.brand,
-            generic: m.generic,
-            strength: m.strength,
-            dose: m.dose,
-            frequency: m.frequency,
-            duration: m.durationDays ? m.durationDays + " days" : m.duration,
-            instructions: m.instruction || m.instructions,
-          })),
+          lines,
         });
         const st = ClinicalOSSync.getStatus();
         ClinicalOSApp.toast(
@@ -657,21 +757,23 @@
         ClinicalOSApp.toast("Prescription signed (local only)", "ok");
       }
 
-      setTimeout(() => {
-        if (window.clinicalOSDesktop?.print) {
-          window.clinicalOSDesktop.print({ printBackground: true });
-        } else {
-          window.print();
-        }
-      }, 300);
+      printPad();
     }
 
-    document.getElementById("btn-sign").addEventListener("click", signAndPrint);
+    document.getElementById("btn-sign").addEventListener("click", () => void signAndPrint());
     document.getElementById("btn-share").addEventListener("click", () => {
-      ClinicalOSApp.toast("Demo share link copied · https://verify.clinicalos.demo/rx/RX-DEMO", "ok");
+      const latest = state.rxHistory?.[0];
+      if (latest?.shareToken) {
+        ClinicalOSApp.toast(`Share token: ${latest.shareToken}`, "ok");
+      } else {
+        ClinicalOSApp.toast("Sign a prescription first to get a share token", "warn");
+      }
     });
     document.getElementById("btn-rerx").addEventListener("click", () => {
-      const signed = ClinicalOSDB.prescriptionsFor(state.patient.id).find((r) => r.status === "signed");
+      const list = state.apiMode
+        ? state.rxHistory
+        : ClinicalOSDB.prescriptionsFor(state.patient.id);
+      const signed = list.find((r) => r.status === "signed");
       if (!signed) {
         ClinicalOSApp.toast("No signed prior Rx to re-prescribe", "warn");
         return;
@@ -683,17 +785,62 @@
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        signAndPrint();
+        void signAndPrint();
       }
     });
 
-    // Boot with active / current patient
-    const stats = ClinicalOSDB.stats();
-    const startId =
-      ClinicalOSDB.ensure().session.activePatientId ||
-      stats.current?.patientId ||
-      ClinicalOSDB.ensure().patients[0].id;
-    loadPatient(startId);
+    async function bootApi() {
+      try {
+        await ClinicalOSApiClient.refreshSession();
+      } catch {
+        ClinicalOSApiClient.logout();
+        location.href = "login.html";
+        return;
+      }
+      const chamberId = ClinicalOSApiClient.activeChamberId();
+      try {
+        state.queueRows = chamberId
+          ? await ClinicalOSApiClient.listQueue(chamberId)
+          : [];
+      } catch (ex) {
+        ClinicalOSApp.toast(ex.message || "Could not load queue", "err");
+        state.queueRows = [];
+      }
+
+      const preferred =
+        ClinicalOSDB.ensure().session.activePatientId ||
+        state.queueRows.find((q) => q.status === "current")?.patient?.id ||
+        state.queueRows[0]?.patient?.id;
+
+      if (preferred) {
+        await loadPatient(preferred);
+      } else {
+        // Fall back to searching seeded Karim on shared DB
+        try {
+          const hits = await ClinicalOSApiClient.searchPatients("Karim");
+          if (hits[0]) await loadPatient(hits[0].id);
+          else {
+            renderQueue();
+            els.patientId.innerHTML =
+              `<div class="empty">No patients in queue. Ask assistant to check in Karim, or open Patients.</div>`;
+          }
+        } catch (ex) {
+          ClinicalOSApp.toast(ex.message, "err");
+        }
+      }
+    }
+
+    function bootLocal() {
+      const stats = ClinicalOSDB.stats();
+      const startId =
+        ClinicalOSDB.ensure().session.activePatientId ||
+        stats.current?.patientId ||
+        ClinicalOSDB.ensure().patients[0].id;
+      void loadPatient(startId);
+    }
+
+    if (state.apiMode) void bootApi();
+    else bootLocal();
   </script>
 </body>
 </html>

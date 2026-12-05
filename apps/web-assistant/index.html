@@ -49,9 +49,26 @@
           </div>
         </div>
         <div class="card">
+          <h3>Register patient</h3>
+          <form id="create-patient" class="row">
+            <label>Name <input name="name" required placeholder="Karim Hossain" /></label>
+            <label>Phone <input name="phone" placeholder="+8801811000001" /></label>
+            <label>Age <input name="ageYears" type="number" min="0" max="120" /></label>
+            <label>Sex
+              <select name="sex">
+                <option value="">—</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+            </label>
+            <button type="submit">Create patient</button>
+          </form>
+          <p id="create-msg" class="muted"></p>
+        </div>
+        <div class="card">
           <h3>Add to queue</h3>
           <form id="add-form" class="row">
-            <label>Patient search <input id="pq" placeholder="Name or phone" /></label>
+            <label>Patient search <input id="pq" placeholder="Name or phone" value="Karim" /></label>
             <label>Patient
               <select id="patient" required></select>
             </label>

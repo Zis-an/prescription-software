@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="clinical-os-api" content="http://localhost:3001" />
   <title>Patients · Clinical OS</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="shared.css" />
@@ -26,9 +27,9 @@
         <div class="field-row" style="grid-template-columns: 1fr auto">
           <div class="search-wrap">
             <span class="icon" aria-hidden="true">⌕</span>
-            <input data-global-search id="q" type="search" placeholder="Search name, mobile, condition, allergy…" autofocus />
+            <input data-global-search id="q" type="search" placeholder="Search name, mobile…" autofocus />
           </div>
-          <button class="btn btn-secondary" type="button" id="btn-reset-demo">Reset demo data</button>
+          <button class="btn btn-secondary" type="button" id="btn-reset-demo">Reset local demo</button>
         </div>
 
         <div class="table-wrap">
@@ -51,7 +52,11 @@
     </section>
   </main>
 
+  <script>
+    window.CLINICAL_OS_API_URL = window.CLINICAL_OS_API_URL || "http://localhost:3001";
+  </script>
   <script src="data/dgda-drugs.js"></script>
+  <script src="api-client.js"></script>
   <script src="drug-kb.js"></script>
   <script src="demo-db.js"></script>
   <script src="sync-engine.js"></script>
@@ -59,12 +64,35 @@
   <script>
     ClinicalOSApp.initPage("patients");
 
+    const apiMode = ClinicalOSApp.useApi();
     const q = document.getElementById("q");
     const tbody = document.querySelector("#patient-table tbody");
     const resultCount = document.getElementById("result-count");
     const stats = document.getElementById("stats");
+    let cache = [];
 
-    function renderStats() {
+    function allergyCell(p) {
+      if (!p.allergies || !p.allergies.length) return '<span class="muted">None recorded</span>';
+      return p.allergies.map((a) => `<span class="badge badge-danger">${a}</span>`).join(" ");
+    }
+
+    async function renderStats() {
+      if (apiMode) {
+        const chamberId = ClinicalOSApiClient.activeChamberId();
+        let queue = [];
+        try {
+          queue = chamberId ? await ClinicalOSApiClient.listQueue(chamberId) : [];
+        } catch {
+          queue = [];
+        }
+        stats.innerHTML = `
+          <div class="stat"><div class="k">Source</div><div class="v" style="font-size:1rem">API</div></div>
+          <div class="stat"><div class="k">Listed</div><div class="v">${cache.length}</div></div>
+          <div class="stat"><div class="k">In queue</div><div class="v">${queue.filter((r) => r.status !== "done").length}</div></div>
+          <div class="stat"><div class="k">Seen today</div><div class="v">${queue.filter((r) => r.status === "done").length}</div></div>
+        `;
+        return;
+      }
       const s = ClinicalOSDB.stats();
       stats.innerHTML = `
         <div class="stat"><div class="k">Patients</div><div class="v">${s.patients}</div></div>
@@ -74,20 +102,14 @@
       `;
     }
 
-    function allergyCell(p) {
-      if (!p.allergies || !p.allergies.length) return '<span class="muted">None recorded</span>';
-      return p.allergies.map((a) => `<span class="badge badge-danger">${a}</span>`).join(" ");
-    }
-
-    function render() {
-      const list = ClinicalOSDB.searchPatients(q.value);
+    function paintTable(list) {
       resultCount.textContent = `${list.length} record${list.length === 1 ? "" : "s"}`;
       tbody.innerHTML = list
         .map((p) => `
           <tr data-id="${p.id}" tabindex="0">
             <td>
               <strong>${p.name}</strong>
-              <div class="small muted mono">${p.id}${p.nameBn ? " · " + p.nameBn : ""}</div>
+              <div class="small muted mono">${String(p.id).slice(0, 8)}${p.nameBn ? " · " + p.nameBn : ""}</div>
             </td>
             <td>${ClinicalOSApp.ageSex(p)}</td>
             <td class="mono">${ClinicalOSApp.formatPhone(p.phone)}</td>
@@ -100,9 +122,27 @@
         .join("");
     }
 
+    async function render() {
+      if (apiMode) {
+        try {
+          cache = await ClinicalOSApiClient.searchPatients(q.value.trim());
+          paintTable(cache);
+        } catch (ex) {
+          ClinicalOSApp.toast(ex.message, "err");
+          paintTable([]);
+        }
+      } else {
+        paintTable(ClinicalOSDB.searchPatients(q.value));
+      }
+      await renderStats();
+    }
+
     function openPatient(id) {
       ClinicalOSDB.setActivePatient(id);
-      ClinicalOSApp.toast(`Opened ${ClinicalOSDB.patientById(id).name}`, "ok");
+      const name =
+        (apiMode ? cache.find((p) => p.id === id)?.name : ClinicalOSDB.patientById(id)?.name) ||
+        "patient";
+      ClinicalOSApp.toast(`Opened ${name}`, "ok");
       location.href = "workbench.html";
     }
 
@@ -118,16 +158,22 @@
       }
     });
 
-    q.addEventListener("input", render);
+    let timer;
+    q.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void render(), apiMode ? 200 : 0);
+    });
     document.getElementById("btn-reset-demo").addEventListener("click", () => {
+      if (apiMode) {
+        ClinicalOSApp.toast("API mode — local demo reset skipped. Sign out for local demo.", "warn");
+        return;
+      }
       ClinicalOSDB.reset();
       ClinicalOSApp.toast("Demo database restored", "ok");
-      renderStats();
-      render();
+      void render();
     });
 
-    renderStats();
-    render();
+    void render();
   </script>
 </body>
 </html>

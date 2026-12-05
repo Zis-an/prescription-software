@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
   Module,
@@ -43,6 +44,31 @@ class SignPrescriptionDto {
 @Controller("prescriptions")
 class PrescriptionsController {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Timeline / admin overview — filter by patientId when provided */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)
+  @Get()
+  async list(
+    @Query("patientId") patientId?: string,
+    @Query("take") take?: string
+  ) {
+    const limit = Math.min(Number(take) || 30, 100);
+    return this.prisma.prescription.findMany({
+      where: {
+        ...(patientId ? { patientId } : {}),
+        status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
+      },
+      orderBy: { signedAt: "desc" },
+      take: limit,
+      include: {
+        lines: { orderBy: { sortOrder: "asc" } },
+        patient: { select: { id: true, name: true, phone: true } },
+        doctor: { select: { id: true, fullName: true, bmdcNumber: true } },
+        chamber: { select: { id: true, name: true } },
+      },
+    });
+  }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)

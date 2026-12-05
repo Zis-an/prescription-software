@@ -113,11 +113,12 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
 
 async function renderDashboard() {
   const el = document.getElementById("view-dashboard");
-  const [users, chambers, medStats, audit] = await Promise.all([
+  const [users, chambers, medStats, audit, prescriptions] = await Promise.all([
     api("/users"),
     api("/chambers"),
     api("/medicines/stats"),
     api("/audit?take=5"),
+    api("/prescriptions?take=8").catch(() => []),
   ]);
   const medTotal = medStats.reduce((n, s) => n + s._count._all, 0);
   el.innerHTML = `
@@ -126,12 +127,35 @@ async function renderDashboard() {
       <div class="stat"><div class="k">Users</div><div class="v">${users.length}</div></div>
       <div class="stat"><div class="k">Chambers</div><div class="v">${chambers.length}</div></div>
       <div class="stat"><div class="k">Medicines</div><div class="v">${medTotal}</div></div>
-      <div class="stat"><div class="k">Recent audits</div><div class="v">${audit.length}</div></div>
+      <div class="stat"><div class="k">Signed Rx (recent)</div><div class="v">${prescriptions.length}</div></div>
+    </div>
+    <div class="card">
+      <strong>Recent prescriptions</strong>
+      ${
+        prescriptions.length
+          ? `<table>
+              <thead><tr><th>Patient</th><th>Doctor</th><th>Diagnosis</th><th>Signed</th><th>Verify</th></tr></thead>
+              <tbody>
+                ${prescriptions
+                  .map(
+                    (rx) => `<tr>
+                      <td>${rx.patient?.name || "—"}</td>
+                      <td>${rx.doctor?.fullName || "—"}</td>
+                      <td>${rx.diagnosis || "—"}</td>
+                      <td class="muted small">${rx.signedAt ? String(rx.signedAt).slice(0, 19).replace("T", " ") : "—"}</td>
+                      <td><code>${rx.verifyCode || "—"}</code></td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>`
+          : `<p class="muted">No signed prescriptions yet. Complete the assistant → doctor clinic-day loop.</p>`
+      }
     </div>
     <div class="card">
       <strong>Medicine systems</strong>
       <ul>${medStats.map((s) => `<li>${s.system || "Unknown"}: ${s._count._all}</li>`).join("")}</ul>
-      <p class="muted">Search ranking is controlled only by SUPER_ADMIN on the Drug KB page.</p>
+      <p class="muted">Search ranking is controlled only by SUPER_ADMIN on the Drug KB page. Recent audits: ${audit.length}.</p>
     </div>`;
 }
 

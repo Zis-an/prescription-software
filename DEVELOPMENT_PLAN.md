@@ -287,7 +287,7 @@ Must-have:
 - [x] Patient CRUD + search by mobile *(API foundation; desktop still localStorage)*  
 - [x] Drug autocomplete (normalized) *(local DGDA + PG ranked search)*  
 - [x] Rx compose / sign / print *(desktop demo compose/print; API sign + share/verify stubs)*  
-- [ ] Patient visit timeline (list of Rx)  
+- [x] Patient visit timeline (list of Rx) *(API `GET /prescriptions?patientId=` + doctor workbench history)*  
 - [x] Offline save + sync for Rx *(local first + outbox flush to API; SQLite encryption still planned)*  
 - [x] Share link (QR + SMS) *(share token + patient panel; SMS not wired)*  
 - [x] Role: Doctor vs Assistant (basic) *(+ Super Admin, Admin, Patient, Pharmacist)*  

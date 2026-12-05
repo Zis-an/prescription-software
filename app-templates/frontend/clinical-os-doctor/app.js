@@ -141,6 +141,10 @@
 
   function requireSession() {
     ClinicalOSDB.ensure();
+    if (global.ClinicalOSApiClient?.isAuthed()) {
+      const session = ClinicalOSApiClient.getSession();
+      if (session) ClinicalOSApiClient.hydrateLocalDemo(session);
+    }
   }
 
   function initSyncEngine() {
@@ -148,11 +152,33 @@
     ClinicalOSSync.start(8000);
   }
 
+  function wireSignOut(header) {
+    const link = header.querySelector('a[href="login.html"]');
+    if (!link) return;
+    link.addEventListener("click", (e) => {
+      if (global.ClinicalOSApiClient) {
+        e.preventDefault();
+        ClinicalOSApiClient.logout();
+        toast("Signed out", "ok");
+        location.href = "login.html";
+      }
+    });
+  }
+
   function initPage(activeNav) {
     requireSession();
-    if (activeNav) renderChrome(activeNav);
+    if (activeNav) {
+      renderChrome(activeNav);
+      const header = document.querySelector(".app-header");
+      if (header) wireSignOut(header);
+    }
     bindGlobalKeys();
     initSyncEngine();
+  }
+
+  /** Prefer API-backed data when doctor JWT is present. */
+  function useApi() {
+    return !!(global.ClinicalOSApiClient && ClinicalOSApiClient.isAuthed());
   }
 
   global.ClinicalOSApp = {
@@ -163,5 +189,6 @@
     renderChrome,
     initPage,
     syncDotClass,
+    useApi,
   };
 })(window);
