@@ -3,12 +3,15 @@ import {
   Controller,
   Get,
   Module,
+  NotFoundException,
+  Param,
+  Patch,
   Post,
   Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
-import { IsArray, IsObject, IsOptional, IsString, ValidateNested } from "class-validator";
+import { IsArray, IsIn, IsObject, IsOptional, IsString, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
 import { randomBytes } from "node:crypto";
 import { PrescriptionStatus, Role, User } from "@prisma/client";
@@ -30,6 +33,16 @@ class SyncPushDto {
   @ValidateNested({ each: true })
   @Type(() => SyncOpDto)
   ops!: SyncOpDto[];
+}
+
+class ResolveConflictDto {
+  @IsOptional()
+  @IsIn(["acknowledged", "closed", "open"])
+  status?: "acknowledged" | "closed" | "open";
+
+  @IsOptional()
+  @IsString()
+  note?: string;
 }
 
 type ConflictRow = {
@@ -69,34 +82,93 @@ class SyncController {
     };
   }
 
-  /** Recent sync conflict notes from audit (admin resolution board). */
+  /**
+   * Sync conflict cases for admin resolution.
+   * `status` filter: open (default) | acknowledged | closed | all
+   */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR)
+  @Get("conflicts")
+  async conflicts(
+    @Query("take") take?: string,
+    @Query("status") status?: string
+  ) {
+    const limit = Math.min(Math.max(Number(take) || 50, 1), 200);
+    const st = (status || "open").toLowerCase();
+    const where =
+      st === "all"
+        ? {}
+        : { status: st === "acknowledged" || st === "closed" ? st : "open" };
+
+    const cases = await this.prisma.syncConflictCase.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        resolvedBy: { select: { id: true, fullName: true, role: true } },
+      },
+    });
+
+    return {
+      conflicts: cases.map((c) => ({
+        id: c.id,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        opId: c.opId,
+        entityType: c.entityType,
+        entityId: c.entityId,
+        resolution: c.conflictKind,
+        reason: c.reason,
+        status: c.status,
+        adminNote: c.adminNote,
+        resolvedAt: c.resolvedAt,
+        resolvedBy: c.resolvedBy,
+        sourceAuditId: c.sourceAuditId,
+      })),
+      serverTime: new Date().toISOString(),
+    };
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  @Get("conflicts")
-  async conflicts(@Query("take") take?: string) {
-    const limit = Math.min(Math.max(Number(take) || 50, 1), 200);
-    const rows = await this.prisma.auditLog.findMany({
-      where: { action: { startsWith: "sync." } },
-      orderBy: { createdAt: "desc" },
-      take: limit * 3,
-      include: { actor: { select: { id: true, fullName: true, role: true } } },
+  @Patch("conflicts/:id")
+  async resolveConflict(
+    @Req() req: { user: User },
+    @Param("id") id: string,
+    @Body() dto: ResolveConflictDto
+  ) {
+    const existing = await this.prisma.syncConflictCase.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException("Conflict case not found");
+
+    const nextStatus = dto.status || "acknowledged";
+    const updated = await this.prisma.syncConflictCase.update({
+      where: { id },
+      data: {
+        status: nextStatus,
+        adminNote: dto.note?.trim() || existing.adminNote,
+        resolvedById: nextStatus === "open" ? null : req.user.id,
+        resolvedAt: nextStatus === "open" ? null : new Date(),
+      },
+      include: {
+        resolvedBy: { select: { id: true, fullName: true, role: true } },
+      },
     });
-    const conflicts = rows
-      .map((r) => {
-        const meta = (r.meta || {}) as Record<string, unknown>;
-        const conflict = meta.conflict as Record<string, unknown> | undefined;
-        if (!conflict) return null;
-        return {
-          id: r.id,
-          createdAt: r.createdAt,
-          action: r.action,
-          actor: r.actor,
-          ...conflict,
-        };
-      })
-      .filter(Boolean)
-      .slice(0, limit);
-    return { conflicts, serverTime: new Date().toISOString() };
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "sync.conflict.resolve",
+        entityType: "SyncConflictCase",
+        entityId: id,
+        meta: {
+          status: nextStatus,
+          note: dto.note || null,
+          priorStatus: existing.status,
+        },
+      },
+    });
+
+    return updated;
   }
 
   /**
@@ -117,7 +189,7 @@ class SyncController {
         const result = await this.applyOp(op, actorId, req.user);
         ackedIds.push(op.id);
         if (result.conflict) conflicts.push(result.conflict);
-        await this.prisma.auditLog.create({
+        const audit = await this.prisma.auditLog.create({
           data: {
             actorId,
             action: `sync.${op.type}`,
@@ -129,6 +201,19 @@ class SyncController {
             },
           },
         });
+        if (result.conflict && result.conflict.resolution !== "idempotent_ack") {
+          await this.prisma.syncConflictCase.create({
+            data: {
+              sourceAuditId: audit.id,
+              opId: result.conflict.opId,
+              entityType: result.conflict.entityType,
+              entityId: result.conflict.entityId,
+              conflictKind: result.conflict.resolution,
+              reason: result.conflict.reason,
+              status: "open",
+            },
+          });
+        }
       } catch (err) {
         errors.push({
           id: op.id,

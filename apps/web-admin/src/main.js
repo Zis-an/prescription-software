@@ -500,25 +500,32 @@ async function renderOtpLogs(q = "") {
   });
 }
 
-async function renderSyncConflicts() {
+async function renderSyncConflicts(filter = "open") {
   const el = document.getElementById("view-sync");
-  const data = await api("/sync/conflicts?take=80");
+  const data = await api(`/sync/conflicts?take=80&status=${encodeURIComponent(filter)}`);
   const rows = data.conflicts || [];
   el.innerHTML = `
     <div class="bar">
       <h2>Sync conflict board</h2>
+      <select id="sync-conflict-filter">
+        <option value="open" ${filter === "open" ? "selected" : ""}>Open</option>
+        <option value="acknowledged" ${filter === "acknowledged" ? "selected" : ""}>Acknowledged</option>
+        <option value="closed" ${filter === "closed" ? "selected" : ""}>Closed</option>
+        <option value="all" ${filter === "all" ? "selected" : ""}>All</option>
+      </select>
       <button type="button" class="secondary" id="sync-conflicts-refresh">Refresh</button>
     </div>
-    <p class="muted">Server-recorded conflict notes from JWT sync push (LWW / idempotent Rx). Resolution already applied on push; use this to investigate multi-device issues.</p>
+    <p class="muted">LWW / server-wins cases from sync push. Acknowledge or close with a note after reviewing multi-device data. Idempotent Rx acks are not listed.</p>
     <table>
       <thead>
         <tr>
           <th>When</th>
-          <th>Actor</th>
-          <th>Op</th>
+          <th>Status</th>
+          <th>Kind</th>
           <th>Entity</th>
-          <th>Resolution</th>
           <th>Reason</th>
+          <th>Admin</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -526,22 +533,51 @@ async function renderSyncConflicts() {
           rows.length
             ? rows
                 .map(
-                  (r) => `<tr>
+                  (r) => `<tr data-id="${r.id}">
             <td>${new Date(r.createdAt).toLocaleString()}</td>
-            <td>${r.actor?.fullName || "—"} <span class="muted small">${r.actor?.role || ""}</span></td>
-            <td><code>${r.type || r.action || "—"}</code></td>
+            <td><strong>${r.status || "open"}</strong></td>
+            <td><code>${r.resolution || "—"}</code></td>
             <td>${r.entityType || "—"} <code class="small">${(r.entityId || "").slice(0, 8)}</code></td>
-            <td><strong>${r.resolution || "—"}</strong></td>
             <td class="small">${r.reason || ""}</td>
+            <td class="small">${r.adminNote || "—"}<div class="muted">${r.resolvedBy?.fullName || ""}</div></td>
+            <td>
+              <button type="button" class="secondary" data-resolve="acknowledged">Ack</button>
+              <button type="button" data-resolve="closed">Close</button>
+              ${r.status !== "open" ? `<button type="button" class="ghost" data-resolve="open">Reopen</button>` : ""}
+            </td>
           </tr>`
                 )
                 .join("")
-            : `<tr><td colspan="6" class="muted">No conflict notes yet.</td></tr>`
+            : `<tr><td colspan="7" class="muted">No cases for this filter.</td></tr>`
         }
       </tbody>
     </table>`;
   document.getElementById("sync-conflicts-refresh")?.addEventListener("click", () => {
-    void renderSyncConflicts();
+    void renderSyncConflicts(document.getElementById("sync-conflict-filter")?.value || "open");
+  });
+  document.getElementById("sync-conflict-filter")?.addEventListener("change", (e) => {
+    void renderSyncConflicts(e.target.value);
+  });
+  el.querySelectorAll("[data-resolve]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.closest("tr")?.dataset.id;
+      if (!id) return;
+      const status = btn.dataset.resolve;
+      const note = window.prompt(
+        status === "closed" ? "Close note (optional)" : "Acknowledge note (optional)",
+        ""
+      );
+      if (note === null) return;
+      try {
+        await api(`/sync/conflicts/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status, note: note || undefined }),
+        });
+        await renderSyncConflicts(document.getElementById("sync-conflict-filter")?.value || "open");
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
   });
 }
 

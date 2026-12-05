@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiBase, getToken } from "../api/client";
 import {
   acknowledgeConflict,
   clearConflicts,
@@ -6,13 +7,46 @@ import {
   subscribe,
 } from "../sync/engine";
 
+type ServerCase = {
+  id: string;
+  createdAt: string;
+  status: string;
+  resolution?: string;
+  entityType?: string;
+  entityId?: string;
+  reason?: string;
+  adminNote?: string;
+};
+
 export function ConflictPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [rows, setRows] = useState(() => listConflicts());
+  const [localRows, setLocalRows] = useState(() => listConflicts());
+  const [serverRows, setServerRows] = useState<ServerCase[]>([]);
+  const [serverErr, setServerErr] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setRows(listConflicts());
-    return subscribe(() => setRows(listConflicts()));
+    setLocalRows(listConflicts());
+    const unsub = subscribe(() => setLocalRows(listConflicts()));
+
+    const token = getToken();
+    if (token) {
+      void fetch(`${apiBase()}/sync/conflicts?status=open&take=40`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(await res.text());
+          return res.json();
+        })
+        .then((body) => {
+          setServerRows(body.conflicts || []);
+          setServerErr("");
+        })
+        .catch((err) => {
+          setServerErr(err instanceof Error ? err.message : String(err));
+        });
+    }
+
+    return unsub;
   }, [open]);
 
   if (!open) return null;
@@ -26,12 +60,49 @@ export function ConflictPanel({ open, onClose }: { open: boolean; onClose: () =>
             Close
           </button>
         </div>
+
+        <h3 style={{ fontSize: "0.95rem" }}>Server cases (open)</h3>
         <p className="muted small">
-          Server-wins and dead-letter notes from push/pull. Acknowledge after reviewing. Admin can
-          also inspect sync.* audit rows.
+          Tracked by API for admin ack/close. Idempotent Rx acks are omitted.
         </p>
-        {rows.length === 0 ? (
-          <p className="muted">No conflict notes.</p>
+        {serverErr ? <p className="error small">{serverErr}</p> : null}
+        {serverRows.length === 0 && !serverErr ? (
+          <p className="muted">No open server cases.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Kind</th>
+                <th>Entity</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {serverRows.map((c) => (
+                <tr key={c.id}>
+                  <td className="small">{String(c.createdAt).slice(0, 19)}</td>
+                  <td>
+                    <code>{c.resolution}</code>
+                  </td>
+                  <td>
+                    {c.entityType}{" "}
+                    <code className="small">{String(c.entityId || "").slice(0, 8)}</code>
+                  </td>
+                  <td className="small">{c.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        <h3 style={{ fontSize: "0.95rem", marginTop: 16 }}>Local notes</h3>
+        <p className="muted small">
+          Client-side conflict/dead-letter log. Acknowledge after reviewing. Admins resolve server
+          cases in the Admin → Sync conflicts board.
+        </p>
+        {localRows.length === 0 ? (
+          <p className="muted">No local conflict notes.</p>
         ) : (
           <table className="table">
             <thead>
@@ -44,7 +115,7 @@ export function ConflictPanel({ open, onClose }: { open: boolean; onClose: () =>
               </tr>
             </thead>
             <tbody>
-              {rows.map((c, i) => {
+              {localRows.map((c, i) => {
                 const id = String(c.opId || c.entityId || i);
                 return (
                   <tr key={`${id}-${i}`}>
@@ -78,11 +149,11 @@ export function ConflictPanel({ open, onClose }: { open: boolean; onClose: () =>
             type="button"
             onClick={() => {
               clearConflicts();
-              setRows([]);
+              setLocalRows([]);
             }}
-            disabled={!rows.length}
+            disabled={!localRows.length}
           >
-            Clear all
+            Clear local
           </button>
         </div>
       </div>

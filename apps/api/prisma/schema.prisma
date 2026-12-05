@@ -36,10 +36,11 @@ model User {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  chambers         UserChamber[]
-  prescriptions    Prescription[] @relation("DoctorPrescriptions")
-  auditLogs        AuditLog[]
-  patientsAsOwner  Patient[]      @relation("PatientOwnerDoctor")
+  chambers               UserChamber[]
+  prescriptions          Prescription[]      @relation("DoctorPrescriptions")
+  auditLogs              AuditLog[]
+  patientsAsOwner        Patient[]           @relation("PatientOwnerDoctor")
+  syncConflictsResolved  SyncConflictCase[]  @relation("ConflictResolver")
 
   @@index([role])
   @@map("users")
@@ -220,6 +221,29 @@ model OrgSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("org_settings")
+}
+
+/// Admin-tracked sync conflict case (created on push conflict; closable with note).
+model SyncConflictCase {
+  id            String    @id @default(uuid())
+  sourceAuditId String?   @map("source_audit_id")
+  opId          String?   @map("op_id")
+  entityType    String?   @map("entity_type")
+  entityId      String?   @map("entity_id")
+  conflictKind  String    @map("conflict_kind") // server_wins | idempotent_ack | dead_letter | …
+  reason        String?
+  status        String    @default("open") // open | acknowledged | closed
+  adminNote     String?   @map("admin_note")
+  resolvedById  String?   @map("resolved_by_id")
+  resolvedAt    DateTime? @map("resolved_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  resolvedBy User? @relation("ConflictResolver", fields: [resolvedById], references: [id])
+
+  @@index([status, createdAt])
+  @@index([entityType, entityId])
+  @@map("sync_conflict_cases")
 }
 
 /// Support log of issued OTPs — ADMIN/SUPER_ADMIN can read codes when a recipient claims non-delivery.
