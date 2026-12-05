@@ -574,10 +574,16 @@
     emit();
 
     try {
+      const wireOps = items.map(({ id, type, payload, createdAt }) => ({
+        id,
+        type,
+        payload,
+        createdAt,
+      }));
       const res = await fetch(`${apiBase()}/sync/push`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ ops: items }),
+        body: JSON.stringify({ ops: wireOps }),
       });
 
       if (res.status === 401) {

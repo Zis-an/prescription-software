@@ -11,6 +11,7 @@ import type {
   Prescription,
   QueueRow,
 } from "./types";
+import { recordError } from "../lib/errorJournal";
 
 const TOKEN_KEY = "cos.doctor.token";
 const SESSION_KEY = "cos.doctor.session";
@@ -80,23 +81,36 @@ export function clearAuth() {
   setSession(null);
 }
 
-async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...((options.headers as Record<string, string>) || {}),
   };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  const method = String(options.method || "GET").toUpperCase();
 
-  const res = await fetch(`${apiBase()}${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}${path}`, { ...options, headers });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    recordError({ source: "api", message: msg || "Failed to fetch", method, path });
+    throw err instanceof Error ? err : new Error(msg);
+  }
+
   if (res.status === 401) {
     clearAuth();
-    throw new Error("Session expired — sign in again");
+    const msg = "Session expired — sign in again";
+    recordError({ source: "api", message: msg, method, path, status: 401 });
+    throw new Error(msg);
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText }));
     const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
-    throw new Error(msg || res.statusText || "API request failed");
+    const finalMsg = msg || res.statusText || "API request failed";
+    recordError({ source: "api", message: finalMsg, method, path, status: res.status });
+    throw new Error(finalMsg);
   }
   if (res.status === 204) return null as T;
   const text = await res.text();
@@ -300,6 +314,8 @@ export async function searchMedicines(query: string, limit = 12): Promise<Medici
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   params.set("limit", String(limit));
+  const specialty = getSession()?.doctor?.specialty?.trim();
+  if (specialty) params.set("discipline", specialty);
   const rows = await request<Array<Record<string, unknown>>>(`/medicines/search?${params}`);
   return rows.map((m) => ({
     id: String(m.externalId || m.id),
@@ -372,7 +388,7 @@ export function patientShareUrl(shareToken: string): string {
   const base =
     window.CLINICAL_OS_PATIENT_URL ||
     import.meta.env.VITE_PATIENT_URL ||
-    (apiBase().includes("3001") ? "http://localhost:5175" : apiBase());
+    "http://localhost:5175";
   return `${String(base).replace(/\/$/, "")}/?token=${encodeURIComponent(shareToken)}`;
 }
 
@@ -411,10 +427,31 @@ export async function clearHelperHistory(): Promise<void> {
 
 export async function askHelper(
   message: string,
-  replyMode: "text" | "voice" = "text"
+  replyMode: "text" | "voice" = "text",
+  extras?: { errorSnippet?: string; clientFindings?: string[] }
 ): Promise<HelperAskResult> {
   return request<HelperAskResult>("/helper/ask", {
     method: "POST",
-    body: JSON.stringify({ message, replyMode }),
+    body: JSON.stringify({
+      message,
+      replyMode,
+      errorSnippet: extras?.errorSnippet,
+      clientFindings: extras?.clientFindings,
+    }),
+  });
+}
+
+export async function diagnoseHelper(
+  replyMode: "text" | "voice" = "text",
+  extras?: { errorSnippet?: string; clientFindings?: string[]; message?: string }
+): Promise<HelperAskResult> {
+  return request<HelperAskResult>("/helper/diagnose", {
+    method: "POST",
+    body: JSON.stringify({
+      replyMode,
+      errorSnippet: extras?.errorSnippet,
+      clientFindings: extras?.clientFindings,
+      message: extras?.message || "Diagnose my system",
+    }),
   });
 }

@@ -1,8 +1,10 @@
 import type { RxLineDraft } from "../api/types";
+import { getSession, getToken, request } from "../api/client";
 
 const PREFS_KEY = "clinicalos.doctor.prefs.v1";
 
 export type DoctorPrefs = {
+  discipline: string;
   favorites: string[];
   recent: string[];
   lastUsed: Record<
@@ -13,8 +15,14 @@ export type DoctorPrefs = {
   diagnoses: string[];
 };
 
+function disciplineKey(): string {
+  const specialty = getSession()?.doctor?.specialty?.trim().toLowerCase();
+  return specialty || "general";
+}
+
 function defaults(): DoctorPrefs {
   return {
+    discipline: disciplineKey(),
     favorites: [],
     recent: [],
     lastUsed: {},
@@ -29,6 +37,7 @@ export function loadPrefs(): DoctorPrefs {
     if (!raw) return defaults();
     const parsed = JSON.parse(raw) as Partial<DoctorPrefs>;
     return {
+      discipline: typeof parsed.discipline === "string" ? parsed.discipline : disciplineKey(),
       favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
       recent: Array.isArray(parsed.recent) ? parsed.recent : [],
       lastUsed: parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
@@ -42,10 +51,58 @@ export function loadPrefs(): DoctorPrefs {
 
 function savePrefs(prefs: DoctorPrefs) {
   localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  void pushPrefsToServer(prefs);
+}
+
+async function pushPrefsToServer(prefs: DoctorPrefs) {
+  if (!getToken()) return;
+  try {
+    await request("/medicines/prefs", {
+      method: "PUT",
+      body: JSON.stringify({
+        discipline: prefs.discipline || disciplineKey(),
+        favorites: prefs.favorites,
+        recent: prefs.recent,
+        lastUsed: prefs.lastUsed,
+      }),
+    });
+  } catch {
+    /* offline / API down — local cache remains source of truth */
+  }
+}
+
+/** Pull server prefs for this doctor's specialty into localStorage. */
+export async function hydratePrefsFromServer(): Promise<DoctorPrefs> {
+  const local = loadPrefs();
+  if (!getToken()) return local;
+  try {
+    const disc = disciplineKey();
+    const remote = await request<{
+      discipline?: string;
+      favorites?: string[];
+      recent?: string[];
+      lastUsed?: DoctorPrefs["lastUsed"];
+    }>(`/medicines/prefs?discipline=${encodeURIComponent(disc)}`);
+    const merged: DoctorPrefs = {
+      ...local,
+      discipline: remote.discipline || disc,
+      favorites: Array.isArray(remote.favorites) ? remote.favorites : local.favorites,
+      recent: Array.isArray(remote.recent) ? remote.recent : local.recent,
+      lastUsed:
+        remote.lastUsed && typeof remote.lastUsed === "object"
+          ? remote.lastUsed
+          : local.lastUsed,
+    };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return local;
+  }
 }
 
 export function toggleFavorite(medicineId: string): boolean {
   const prefs = loadPrefs();
+  prefs.discipline = disciplineKey();
   const idx = prefs.favorites.indexOf(medicineId);
   if (idx >= 0) prefs.favorites.splice(idx, 1);
   else {
@@ -58,6 +115,7 @@ export function toggleFavorite(medicineId: string): boolean {
 
 export function rememberRecent(medicineId: string) {
   const prefs = loadPrefs();
+  prefs.discipline = disciplineKey();
   prefs.recent = [medicineId, ...prefs.recent.filter((id) => id !== medicineId)].slice(0, 12);
   savePrefs(prefs);
 }
@@ -65,6 +123,7 @@ export function rememberRecent(medicineId: string) {
 export function rememberLastUsed(medicineId: string, line: RxLineDraft) {
   if (!medicineId) return;
   const prefs = loadPrefs();
+  prefs.discipline = disciplineKey();
   prefs.lastUsed[medicineId] = {
     dose: line.dose,
     frequency: line.frequency,

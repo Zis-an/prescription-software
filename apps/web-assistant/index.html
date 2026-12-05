@@ -35,6 +35,22 @@
         align-items: center;
         gap: 12px;
       }
+      #org-banner {
+        display: none;
+        padding: 10px 20px;
+        text-align: center;
+        font-size: 0.88rem;
+        font-weight: 600;
+        background: #e4f3ee;
+        color: var(--accent);
+        border-bottom: 1px solid var(--line);
+      }
+      #org-banner.show { display: block; }
+      #org-banner.maint {
+        background: #fce8e6;
+        color: var(--danger);
+      }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
       main { padding: 20px; max-width: 1040px; margin: 0 auto; }
       .card {
         background: var(--card);
@@ -197,6 +213,7 @@
       </div>
       <div id="who"></div>
     </header>
+    <div id="org-banner" role="status"></div>
     <main>
       <div id="login" class="card">
         <h2 style="margin-top:0">Sign in</h2>
@@ -222,8 +239,8 @@
         </div>
         <div class="card">
           <h3>Register patient</h3>
-          <p class="voice-tip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically.</p>
-          <p id="voice-tip" class="voice-tip error" hidden>Voice dictation needs Chrome/Edge and microphone permission.</p>
+          <p class="voice-tip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically. Works in the desktop app and Chromium browsers; allow the mic once if prompted.</p>
+          <p id="voice-tip" class="voice-tip error" hidden>Voice dictation needs a microphone (desktop panel or Chromium). Check OS mic privacy settings if it fails.</p>
           <form id="create-patient" class="row row-register">
             <label class="field"><span>Name</span><input name="name" required placeholder="Karim Hossain" /></label>
             <label class="field"><span>Phone</span><input name="phone" placeholder="+8801811000001" /></label>

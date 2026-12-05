@@ -3,6 +3,7 @@ import * as api from "../api/client";
 import type { MedicineHit, Patient, QueueRow, RxLineDraft } from "../api/types";
 import { ConflictPanel } from "../components/ConflictPanel";
 import { DictationMic } from "../components/DictationMic";
+import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
 import { cdssAlerts } from "../lib/cdss";
 import { localRxForPatient, upsertLocalPatient, upsertLocalRx } from "../lib/ehr";
@@ -27,6 +28,7 @@ import {
   addDaysIso,
   templateById,
 } from "../lib/rxTemplates";
+import { getOrgPublicCached, loadOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
 import { enqueue, flush, getStatus, isNetworkError, listConflicts } from "../sync/engine";
 
@@ -78,6 +80,7 @@ export function WorkbenchPage() {
   const [followUp, setFollowUp] = useState("");
   const [lines, setLines] = useState<RxLineDraft[]>([]);
   const [drugQ, setDrugQ] = useState("");
+  const [drugBusy, setDrugBusy] = useState(false);
   const [hits, setHits] = useState<MedicineHit[]>([]);
   const [signing, setSigning] = useState(false);
   const [lastShare, setLastShare] = useState<{ url: string; code?: string; id?: string } | null>(
@@ -89,6 +92,7 @@ export function WorkbenchPage() {
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [forceCdss, setForceCdss] = useState(false);
   const [prefsTick, setPrefsTick] = useState(0);
+  const [orgTick, setOrgTick] = useState(0);
   const [history, setHistory] = useState<ReturnType<typeof localRxForPatient>>([]);
 
   const alerts = useMemo(() => cdssAlerts(patient, lines), [patient, lines]);
@@ -111,6 +115,10 @@ export function WorkbenchPage() {
   }, [refreshQueue]);
 
   useEffect(() => {
+    void loadOrgPublic().then(() => setOrgTick((n) => n + 1));
+  }, []);
+
+  useEffect(() => {
     if (chamber?.paperDefault === "a4" || chamber?.paperDefault === "a5") {
       setPaper(chamber.paperDefault);
     }
@@ -119,16 +127,43 @@ export function WorkbenchPage() {
   useEffect(() => {
     if (!drugQ.trim()) {
       setHits([]);
+      setDrugBusy(false);
       return;
     }
+    if (!getOrgPublicCached().features.medicineSearch) {
+      setHits([]);
+      setDrugBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setDrugBusy(true);
     const t = window.setTimeout(() => {
       api
         .searchMedicines(drugQ.trim())
-        .then(setHits)
-        .catch(() => setHits([]));
+        .then((rows) => {
+          if (cancelled) return;
+          setHits(rows);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setHits([]);
+          const msg = err instanceof Error ? err.message : "Medicine search failed";
+          toast(
+            /locked by Super Admin/i.test(msg)
+              ? "Medicine search is locked by Super Admin"
+              : msg,
+            "err"
+          );
+        })
+        .finally(() => {
+          if (!cancelled) setDrugBusy(false);
+        });
     }, 220);
-    return () => window.clearTimeout(t);
-  }, [drugQ]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [drugQ, toast]);
 
   async function selectRow(row: QueueRow, idxDelta = 0) {
     const list = queue.length ? queue : [row];
@@ -174,6 +209,15 @@ export function WorkbenchPage() {
   }
 
   function addHit(hit: MedicineHit) {
+    if (!patient) {
+      toast("Select a patient from today’s queue first, then add medicines", "err");
+      return;
+    }
+    const maxLines = getOrgPublicCached().maxRxLines;
+    if (lines.length >= maxLines) {
+      toast(`Super Admin limit: max ${maxLines} medicine lines per Rx`, "err");
+      return;
+    }
     rememberRecent(hit.medicineId);
     setLines((prev) => [...prev, newLine(hit)]);
     setDrugQ("");
@@ -185,12 +229,17 @@ export function WorkbenchPage() {
   async function applyTemplate(id: string) {
     const tpl = templateById(id);
     if (!tpl) return;
+    if (!patient) {
+      toast("Select a patient from today’s queue first, then apply a template", "err");
+      return;
+    }
     setComplaint(tpl.chiefComplaint);
     setDiagnosis(tpl.diagnosis);
     setAdvice(tpl.advice);
     setAdviceBn(tpl.adviceBn);
     setFollowUp(tpl.followUpDays ? addDaysIso(tpl.followUpDays) : "");
     const added: RxLineDraft[] = [];
+    const missing: string[] = [];
     for (const m of tpl.meds) {
       try {
         const found = await api.searchMedicines(m.query, 3);
@@ -203,14 +252,26 @@ export function WorkbenchPage() {
             durationDays: m.durationDays,
             instruction: m.instruction,
           });
+        } else {
+          missing.push(m.query);
         }
-      } catch {
-        /* skip */
+      } catch (err) {
+        missing.push(m.query);
+        toast(err instanceof Error ? err.message : "Medicine search failed", "err");
       }
     }
     if (added.length) setLines(added);
     metrics.track("template_apply", { templateId: id, added: added.length });
-    toast(`Template: ${tpl.label}`, "ok");
+    if (missing.length && !added.length) {
+      toast(
+        `Template medicines not in catalog (${missing.join(", ")}). Re-seed DGDA drugs or search manually.`,
+        "err"
+      );
+    } else if (missing.length) {
+      toast(`Template applied · missing: ${missing.join(", ")}`, "info");
+    } else {
+      toast(`Template: ${tpl.label}`, "ok");
+    }
   }
 
   async function printSigned(rxMeta: {
@@ -220,6 +281,10 @@ export function WorkbenchPage() {
     verifyCode?: string;
   }) {
     if (!patient) return;
+    if (!getOrgPublicCached().features.print) {
+      toast("Pad print is locked by Super Admin", "err");
+      return;
+    }
     try {
       await printPad({
         patient: patient as unknown as Record<string, unknown>,
@@ -242,6 +307,10 @@ export function WorkbenchPage() {
   }
 
   async function onSign(opts?: { forceCdss?: boolean }) {
+    if (!getOrgPublicCached().features.prescriptionSign) {
+      toast("Prescription signing is locked by Super Admin", "err");
+      return;
+    }
     if (!patient || !chamberId) {
       toast("Select a queue patient first", "err");
       return;
@@ -396,7 +465,7 @@ export function WorkbenchPage() {
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
       if (isTypingTarget(e.target)) {
         metrics.noteKeystroke();
         return;
@@ -479,6 +548,9 @@ export function WorkbenchPage() {
               ))}
             </ul>
           )}
+        </div>
+        <div className="panel-brand">
+          <PharmaSpotlight key={orgTick} variant="workbench" />
         </div>
         <div className="panel-foot">
           <button className="btn btn-ghost btn-sm" type="button" onClick={() => setHelpOpen(true)}>
@@ -570,8 +642,8 @@ export function WorkbenchPage() {
         </div>
 
         <p className="voice-hint">
-          Headset dictation: click <strong>Mic</strong> on a field, speak name/complaint/dose text — it types in
-          automatically (Chrome/Edge + mic permission).
+          Headset dictation: click <strong>Mic</strong> on a field (or Alt+M), speak — text fills automatically.
+          Works in the desktop app (Electron) and browser; allow microphone once if prompted.
         </p>
         <div className="rx-grid">
           <label className="field">
@@ -624,31 +696,70 @@ export function WorkbenchPage() {
                 value={drugQ}
                 onChange={(e) => setDrugQ(e.target.value)}
                 onKeyDown={dictationHotkey}
-                placeholder="Brand or generic… (Ctrl+K)"
-                disabled={!patient}
+                disabled={!getOrgPublicCached().features.medicineSearch}
+                placeholder={
+                  !getOrgPublicCached().features.medicineSearch
+                    ? "Medicine search locked by Super Admin"
+                    : patient
+                      ? "Brand or generic… (Ctrl+K)"
+                      : "Search formulary… (select a patient to attach lines)"
+                }
               />
             </label>
+            {!getOrgPublicCached().features.medicineSearch && (
+              <p className="muted small" style={{ margin: "4px 0 0" }}>
+                Medicine search is locked by Super Admin.
+              </p>
+            )}
+            {!patient && getOrgPublicCached().features.medicineSearch && (
+              <p className="muted small" style={{ margin: "4px 0 0" }}>
+                Pick a queue patient before signing — you can still search the drug list now.
+              </p>
+            )}
+            {drugQ.trim() && drugBusy && (
+              <p className="muted small" style={{ margin: "4px 0 0" }}>
+                Searching…
+              </p>
+            )}
+            {drugQ.trim() &&
+              !drugBusy &&
+              hits.length === 0 &&
+              getOrgPublicCached().features.medicineSearch && (
+              <p className="muted small" style={{ margin: "4px 0 0" }}>
+                No matches for “{drugQ.trim()}”. Try another brand or generic spelling.
+              </p>
+            )}
             {hits.length > 0 && (
               <ul className="search-results">
-                {hits.map((h) => (
-                  <li key={h.medicineId} className="actions-row" style={{ gap: 0, margin: 0 }}>
-                    <button type="button" style={{ flex: 1 }} onClick={() => addHit(h)}>
-                      <strong>{h.brand}</strong> · {h.generic} {h.strength}{" "}
-                      <span className="muted">({h.form})</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      title="Toggle favorite"
-                      onClick={() => {
-                        toggleFavorite(h.medicineId);
-                        setPrefsTick((n) => n + 1);
-                      }}
-                    >
-                      {prefs.favorites.includes(h.medicineId) ? "★" : "☆"}
-                    </button>
-                  </li>
-                ))}
+                {hits.map((h) => {
+                  const fav = prefs.favorites.includes(h.medicineId);
+                  return (
+                    <li key={h.medicineId} className="search-hit">
+                      <button type="button" className="search-hit-main" onClick={() => addHit(h)}>
+                        <strong>{h.brand}</strong>
+                        <span className="search-hit-meta">
+                          {h.generic} {h.strength}
+                          {h.form ? ` · ${h.form}` : ""}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`search-hit-fav ${fav ? "is-fav" : ""}`}
+                        title={fav ? "Remove favorite" : "Save favorite"}
+                        aria-pressed={fav}
+                        aria-label={fav ? "Remove favorite" : "Save favorite"}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleFavorite(h.medicineId);
+                          setPrefsTick((n) => n + 1);
+                        }}
+                      >
+                        {fav ? "★" : "☆"}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -865,12 +976,23 @@ export function WorkbenchPage() {
             <button
               className="btn"
               type="button"
-              disabled={!patient || signing}
+              disabled={
+                !patient || signing || !getOrgPublicCached().features.prescriptionSign
+              }
+              title={
+                !getOrgPublicCached().features.prescriptionSign
+                  ? "Signing locked by Super Admin"
+                  : !patient
+                    ? "Select a patient from today’s queue first"
+                    : signing
+                      ? "Signing…"
+                      : "Sign prescription and print pad"
+              }
               onClick={() => void onSign()}
             >
               {signing ? "Signing…" : "Sign + print"}
             </button>
-            {lastShare?.url ? (
+            {lastShare?.url && getOrgPublicCached().features.share ? (
               <button
                 className="btn btn-secondary"
                 type="button"
@@ -891,6 +1013,9 @@ export function WorkbenchPage() {
               >
                 Share / open link
               </button>
+            ) : null}
+            {lastShare?.url && !getOrgPublicCached().features.share ? (
+              <span className="muted small">Share locked by Super Admin</span>
             ) : null}
             {lastShare?.id ? (
               <button

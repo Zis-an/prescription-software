@@ -89,7 +89,9 @@ function stopActive() {
 export function startDictationFor(el, btn) {
   const SR = speechCtor();
   if (!SR) {
-    window.alert("Voice dictation needs Chrome/Edge (Web Speech API) and a connected headset/mic.");
+    window.alert(
+      "Voice dictation needs a microphone. Use the desktop app or a Chromium browser, and allow mic access."
+    );
     return;
   }
   if (!el) return;

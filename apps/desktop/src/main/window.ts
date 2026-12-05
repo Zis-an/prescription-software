@@ -28,6 +28,41 @@ function iconPath() {
   return path.join(__dirname, "..", "..", "resources", "icon.png");
 }
 
+/** Prefer Vite same-origin `/api` when the window is on a localhost Vite port. */
+function resolveInjectedApiUrl(pageUrl?: string): string {
+  if (process.env.CLINICAL_OS_API_URL) {
+    return process.env.CLINICAL_OS_API_URL.replace(/\/$/, "");
+  }
+  const candidates = [
+    pageUrl || "",
+    process.env.CLINICAL_OS_URL || "",
+  ];
+  for (const raw of candidates) {
+    const m = raw.match(/^(https?:\/\/(?:localhost|127\.0\.0\.1)):(\d+)\b/i);
+    if (m) {
+      const port = Number(m[2]);
+      // Doctor :5177 and role panels :5173–5176 all proxy /api → Nest
+      if (port >= 5173 && port <= 5177) {
+        return `${m[1]}:${port}/api`;
+      }
+    }
+  }
+  return "http://127.0.0.1:3001";
+}
+
+function injectApiUrl(win: BrowserWindow) {
+  const api = resolveInjectedApiUrl(win.webContents.getURL());
+  const patient =
+    process.env.CLINICAL_OS_PATIENT_URL ||
+    "http://localhost:5175";
+  win.webContents
+    .executeJavaScript(
+      `window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};
+       window.CLINICAL_OS_PATIENT_URL = window.CLINICAL_OS_PATIENT_URL || ${JSON.stringify(patient)};`
+    )
+    .catch(() => undefined);
+}
+
 export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
   const win = new BrowserWindow({
     width: 1366,
@@ -43,21 +78,9 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
 
   win.once("ready-to-show", () => win.show());
 
-  const injectRuntimeGlobals = () => {
-    // Prefer explicit env; when doctor UI is Vite on :5177, use same-origin `/api`
-    // proxy so CORS/private-network never blocks the renderer.
-    const remote = options.remoteUrl || process.env.CLINICAL_OS_URL || "";
-    const api =
-      process.env.CLINICAL_OS_API_URL ||
-      (/^https?:\/\/(localhost|127\.0\.0\.1):5177\b/i.test(remote)
-        ? `${remote.replace(/\/$/, "")}/api`
-        : "http://127.0.0.1:3001");
-    win.webContents
-      .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
-      .catch(() => undefined);
-  };
-  win.webContents.on("dom-ready", injectRuntimeGlobals);
-  win.webContents.on("did-finish-load", injectRuntimeGlobals);
+  // Prefer Vite same-origin `/api` when loading :5177 so CORS/PNA never blocks medicine search.
+  win.webContents.on("dom-ready", () => injectApiUrl(win));
+  win.webContents.on("did-finish-load", () => injectApiUrl(win));
 
   const load = async () => {
     if (options.remoteUrl) {
@@ -156,13 +179,8 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
     );
   }
 
-  // Inject API base for panels that read window.CLINICAL_OS_API_URL
-  win.webContents.on("did-finish-load", () => {
-    const api = process.env.CLINICAL_OS_API_URL || "http://127.0.0.1:3001";
-    win.webContents
-      .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
-      .catch(() => undefined);
-  });
+  win.webContents.on("dom-ready", () => injectApiUrl(win));
+  win.webContents.on("did-finish-load", () => injectApiUrl(win));
 
   panelWindows.set(kind, win);
   return win;

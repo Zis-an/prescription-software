@@ -2,6 +2,8 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { isDesktop } from "../lib/desktop";
+import { getOrgPublicCached, loadOrgPublic, type OrgPublic } from "../lib/orgControls";
+import { hydratePrefsFromServer } from "../lib/prefs";
 import { useToast } from "../lib/toast";
 import {
   flush,
@@ -17,6 +19,7 @@ export function AppShell() {
   const { session, logout, setChamber } = useAuth();
   const { toast } = useToast();
   const [sync, setSync] = useState<SyncStatus>(() => getStatus());
+  const [org, setOrg] = useState<OrgPublic>(() => getOrgPublicCached());
 
   useEffect(() => {
     const stop = startSync(8000);
@@ -24,6 +27,26 @@ export function AppShell() {
     return () => {
       stop();
       unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const pull = () => {
+      void loadOrgPublic().then((next) => {
+        if (!cancelled) setOrg(next);
+      });
+    };
+    pull();
+    void hydratePrefsFromServer();
+    // Super Admin can flip banners / feature locks while the desktop stays open.
+    const timer = window.setInterval(pull, 15000);
+    const onFocus = () => pull();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
@@ -36,8 +59,22 @@ export function AppShell() {
         ? "offline"
         : "";
 
+  const bannerText =
+    org.bannerMessage ||
+    (org.maintenanceMode
+      ? "Clinic maintenance mode is on — some actions may be locked by Super Admin."
+      : "");
+
   return (
     <div className="app-shell">
+      {bannerText ? (
+        <div
+          className={`org-banner ${org.maintenanceMode ? "org-banner-maint" : ""}`}
+          role="status"
+        >
+          {bannerText}
+        </div>
+      ) : null}
       <header className="app-header">
         <div className="brand">
           <div className="brand-mark">
@@ -58,9 +95,11 @@ export function AppShell() {
           <NavLink to="/queue" className={({ isActive }) => (isActive ? "active" : "")}>
             Queue
           </NavLink>
-          <NavLink to="/library" className={({ isActive }) => (isActive ? "active" : "")}>
-            Library
-          </NavLink>
+          {org.features.library ? (
+            <NavLink to="/library" className={({ isActive }) => (isActive ? "active" : "")}>
+              Library
+            </NavLink>
+          ) : null}
         </nav>
         <div className="header-spacer" />
         <div className="header-meta">
@@ -114,7 +153,7 @@ export function AppShell() {
       <main className="app-main">
         <Outlet />
       </main>
-      <HelperDock />
+      {org.features.helper ? <HelperDock /> : null}
     </div>
   );
 }

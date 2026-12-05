@@ -125,6 +125,14 @@ export interface HelperMessage {
   createdAt: string;
 }
 
+export interface HelperFinding {
+  code: string;
+  title: string;
+  plain: string;
+  whatToDo: string;
+  severity: "ok" | "warn" | "bad";
+}
+
 export interface HelperAskResult {
   reply: HelperMessage;
   speak: boolean;
@@ -132,6 +140,8 @@ export interface HelperAskResult {
   libraryHits: Array<{ id: string; title: string; kind: string; summary?: string }>;
   steps: string[];
   suggestions?: string[];
+  findings?: HelperFinding[];
+  checks?: Array<{ name: string; ok: boolean; detail: string }>;
   intent: string;
 }
 

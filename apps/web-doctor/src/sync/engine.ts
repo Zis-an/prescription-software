@@ -4,6 +4,7 @@
  */
 
 import { applyPullToEhr, hydrateEhr } from "../lib/ehr";
+import { recordError } from "../lib/errorJournal";
 
 const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
 const META_KEY = "clinicalos.sync.meta.v1";
@@ -417,10 +418,18 @@ export async function flush(): Promise<{
     status.message = `Syncing ${items.length} op(s)…`;
     emit();
 
+    // Server DTO only needs id/type/payload/createdAt — strip local retry fields.
+    const wireOps = items.map(({ id, type, payload, createdAt }) => ({
+      id,
+      type,
+      payload,
+      createdAt,
+    }));
+
     const res = await fetch(`${apiBase()}/sync/push`, {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ ops: items }),
+      body: JSON.stringify({ ops: wireOps }),
     });
     if (res.status === 401) throw new Error("Sync auth expired — sign in again");
     if (!res.ok) {
@@ -491,6 +500,12 @@ export async function flush(): Promise<{
     status.state = "offline";
     status.lastError = err instanceof Error ? err.message : String(err);
     status.message = `Sync failed · ${items.length} pending`;
+    recordError({
+      source: "sync",
+      message: status.lastError,
+      method: "POST",
+      path: "/sync/push",
+    });
     emit();
     return { flushed: 0, remaining: items.length, error: status.lastError };
   } finally {

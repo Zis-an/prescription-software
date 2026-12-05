@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { loadOrgPublic } from "./lib/orgControls";
 import { ToastProvider } from "./lib/toast";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -23,6 +25,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    void loadOrgPublic();
+  }, []);
+
   return (
     <ToastProvider>
       <AuthProvider>

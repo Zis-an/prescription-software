@@ -20,7 +20,7 @@ export function useViteDoctorUi(): boolean {
   return v !== "html" && v !== "legacy";
 }
 
-export const DOCTOR_VITE_DEV_URL = "http://localhost:5177";
+export const DOCTOR_VITE_DEV_URL = "http://127.0.0.1:5177";
 
 
 function repoRoot(): string {

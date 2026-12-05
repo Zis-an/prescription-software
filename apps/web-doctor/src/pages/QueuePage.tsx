@@ -62,7 +62,9 @@ export function QueuePage() {
           {rows.length === 0 ? (
             <tr>
               <td colSpan={6} className="muted">
-                Empty queue for this chamber.
+                {chamberId
+                  ? "Empty queue for this chamber."
+                  : "No chamber selected — pick one in the header, then refresh."}
               </td>
             </tr>
           ) : null}

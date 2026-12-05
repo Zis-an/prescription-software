@@ -4,6 +4,7 @@ import { getLibraryItem, listLibrary } from "../api/client";
 import type { LibraryItem, LibraryKind, LibraryMeta } from "../api/types";
 import { AnatomyStudio } from "../components/anatomy/AnatomyStudio";
 import { isAnatomyKitId } from "../components/anatomy/kits";
+import { getOrgPublicCached } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
 
 const TABS: Array<{ id: LibraryKind | ""; label: string }> = [
@@ -85,6 +86,7 @@ export function LibraryPage() {
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [catalog, setCatalog] = useState<LibraryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState(false);
   const [active, setActive] = useState<LibraryItem | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
 
@@ -112,6 +114,7 @@ export function LibraryPage() {
     let cancelled = false;
     void (async () => {
       setLoading(true);
+      setListError(false);
       try {
         const rows = await listLibrary({
           kind,
@@ -119,7 +122,11 @@ export function LibraryPage() {
         });
         if (!cancelled) setItems(rows);
       } catch (err) {
-        if (!cancelled) toast(err instanceof Error ? err.message : "Library failed", "err");
+        if (!cancelled) {
+          setItems([]);
+          setListError(true);
+          toast(err instanceof Error ? err.message : "Library failed", "err");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -172,7 +179,8 @@ export function LibraryPage() {
 
   const activeMeta = active ? asMeta(active.meta) : {};
   const kitOk = isAnatomyKitId(activeMeta.modelKit);
-  const canStudio = !!active && active.kind === "ANATOMY" && kitOk;
+  const anatomyAllowed = getOrgPublicCached().features.anatomy3d;
+  const canStudio = !!active && active.kind === "ANATOMY" && kitOk && anatomyAllowed;
 
   async function openItem(item: LibraryItem) {
     try {
@@ -229,6 +237,8 @@ export function LibraryPage() {
 
       {loading ? (
         <p className="muted">Loading library…</p>
+      ) : listError ? (
+        <p className="muted">Could not load library — check connection and Sync now, then retry.</p>
       ) : items.length === 0 ? (
         <p className="muted">No articles yet. Ask Super Admin to publish content.</p>
       ) : (
@@ -298,7 +308,7 @@ export function LibraryPage() {
                 )}
               </div>
               <div className="lib-article-actions">
-                {active.kind === "ANATOMY" && kitOk && (
+                {active.kind === "ANATOMY" && kitOk && anatomyAllowed && (
                   <button
                     className="btn btn-sm"
                     type="button"
@@ -306,6 +316,9 @@ export function LibraryPage() {
                   >
                     {studioOpen ? "Hide 3D" : "Open 3D studio"}
                   </button>
+                )}
+                {active.kind === "ANATOMY" && kitOk && !anatomyAllowed && (
+                  <span className="muted small">3D Anatomy is locked by Super Admin.</span>
                 )}
                 {active.kind === "ANATOMY" && !kitOk && (
                   <span className="muted small">No 3D kit linked — ask Admin to set modelKit.</span>

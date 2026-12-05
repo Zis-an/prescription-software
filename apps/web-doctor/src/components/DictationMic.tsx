@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getOrgPublicCached } from "../lib/orgControls";
 import {
   formatDictationValue,
   getSpeechRecognition,
@@ -19,6 +20,7 @@ export function DictationMic({ mode = "text", value = "", onTranscript, label }:
   const [listening, setListening] = useState(false);
   const recRef = useRef<{ stop: () => void } | null>(null);
   const supported = !!getSpeechRecognition();
+  const allowed = getOrgPublicCached().features.dictation;
 
   useEffect(() => {
     return () => {
@@ -30,10 +32,12 @@ export function DictationMic({ mode = "text", value = "", onTranscript, label }:
     };
   }, []);
 
+  if (!allowed) return null;
+
   function toggle() {
     const SR = getSpeechRecognition();
     if (!SR) {
-      toast("Voice dictation needs Chrome/Edge and a headset/mic", "err");
+      toast("Voice dictation needs a microphone (desktop app or Chromium browser)", "err");
       return;
     }
     if (listening) {

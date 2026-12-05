@@ -1,12 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   askHelper,
   clearHelperHistory,
+  diagnoseHelper,
   helperContacts,
   helperHistory,
 } from "../api/client";
-import type { HelperAskResult, HelperContact, HelperMessage } from "../api/types";
+import type {
+  HelperAskResult,
+  HelperContact,
+  HelperFinding,
+  HelperMessage,
+} from "../api/types";
+import { collectClientFindings, listErrors } from "../lib/errorJournal";
+import { getOrgPublicCached } from "../lib/orgControls";
+import { getStatus } from "../sync/engine";
 import { useToast } from "../lib/toast";
 
 function speakText(text: string) {
@@ -34,15 +43,66 @@ type Decorated = HelperMessage & {
   steps?: string[];
   libraryHits?: HelperAskResult["libraryHits"];
   suggestions?: string[];
+  findings?: HelperFinding[];
+  checks?: HelperAskResult["checks"];
 };
 
 const QUICK = [
+  "Diagnose my system",
   "How do I sync?",
   "Print came out blank",
   "Show a case study",
-  "Open 3D heart",
   "Who is Super Admin?",
 ];
+
+function decorateFromMeta(m: HelperMessage): Decorated {
+  const meta = (m.meta || {}) as Record<string, unknown>;
+  return {
+    ...m,
+    steps: Array.isArray(meta.steps) ? (meta.steps as string[]) : undefined,
+    libraryHits: Array.isArray(meta.libraryHits)
+      ? (meta.libraryHits as HelperAskResult["libraryHits"])
+      : undefined,
+    suggestions: Array.isArray(meta.suggestions) ? (meta.suggestions as string[]) : undefined,
+    findings: Array.isArray(meta.findings) ? (meta.findings as HelperFinding[]) : undefined,
+    checks: Array.isArray(meta.checks) ? (meta.checks as HelperAskResult["checks"]) : undefined,
+  };
+}
+
+function applyAskResult(
+  result: HelperAskResult,
+  setMessages: Dispatch<SetStateAction<Decorated[]>>,
+  localId: string,
+  userText: string,
+  voiceReply: boolean,
+  setContacts: (c: HelperContact[]) => void,
+  setLastSuggestions: (s: string[]) => void
+) {
+  const decorated: Decorated = {
+    ...result.reply,
+    steps: result.steps,
+    libraryHits: result.libraryHits,
+    suggestions: result.suggestions,
+    findings: result.findings,
+    checks: result.checks,
+  };
+  setMessages((prev) => {
+    const withoutLocal = prev.filter((m) => m.id !== localId);
+    return [
+      ...withoutLocal,
+      {
+        id: `${localId}-saved`,
+        role: "user",
+        content: userText,
+        replyMode: voiceReply ? "voice" : "text",
+        createdAt: new Date().toISOString(),
+      },
+      decorated,
+    ];
+  });
+  if (result.contacts?.length) setContacts(result.contacts);
+  if (result.suggestions?.length) setLastSuggestions(result.suggestions);
+}
 
 export function HelperDock() {
   const { toast } = useToast();
@@ -71,21 +131,7 @@ export function HelperDock() {
       try {
         const [hist, cons] = await Promise.all([helperHistory(), helperContacts()]);
         if (!cancelled) {
-          setMessages(
-            hist.map((m) => {
-              const meta = (m.meta || {}) as Record<string, unknown>;
-              return {
-                ...m,
-                steps: Array.isArray(meta.steps) ? (meta.steps as string[]) : undefined,
-                libraryHits: Array.isArray(meta.libraryHits)
-                  ? (meta.libraryHits as HelperAskResult["libraryHits"])
-                  : undefined,
-                suggestions: Array.isArray(meta.suggestions)
-                  ? (meta.suggestions as string[])
-                  : undefined,
-              };
-            })
-          );
+          setMessages(hist.map(decorateFromMeta));
           setContacts(cons);
         }
       } catch (err) {
@@ -116,9 +162,77 @@ export function HelperDock() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, draft]);
 
+  function clientContext() {
+    const sync = getStatus();
+    const findings = collectClientFindings(sync.message);
+    const latest = listErrors(1)[0];
+    return {
+      clientFindings: findings,
+      errorSnippet: latest
+        ? `${latest.method || ""} ${latest.path || ""} ${latest.status || ""} ${latest.message}`.trim()
+        : sync.lastError || undefined,
+    };
+  }
+
+  async function runDiagnose() {
+    if (!getOrgPublicCached().features.helperDiagnose) {
+      toast("System diagnose is locked by Super Admin", "err");
+      return;
+    }
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setDraft("");
+    setTab("chat");
+    const userText = "Diagnose my system";
+    const localId = `local-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: localId,
+        role: "user",
+        content: userText,
+        replyMode: voiceReply ? "voice" : "text",
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    try {
+      const ctx = clientContext();
+      const result = await diagnoseHelper(voiceReply ? "voice" : "text", {
+        ...ctx,
+        message: userText,
+      });
+      applyAskResult(
+        result,
+        setMessages,
+        localId,
+        userText,
+        voiceReply,
+        setContacts,
+        setLastSuggestions
+      );
+      if (result.speak || voiceReply) speakText(result.reply.content);
+    } catch (err) {
+      try {
+        const hist = await helperHistory();
+        setMessages(hist.map(decorateFromMeta));
+      } catch {
+        setMessages((prev) => prev.filter((m) => m.id !== localId));
+      }
+      toast(err instanceof Error ? err.message : "Diagnose failed", "err");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function send(text: string) {
     const message = text.trim();
     if (!message || busyRef.current) return;
+    if (/^diagnose my system$/i.test(message)) {
+      await runDiagnose();
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setDraft("");
@@ -134,49 +248,23 @@ export function HelperDock() {
       },
     ]);
     try {
-      const result = await askHelper(message, voiceReply ? "voice" : "text");
-      const decorated: Decorated = {
-        ...result.reply,
-        steps: result.steps,
-        libraryHits: result.libraryHits,
-        suggestions: result.suggestions,
-      };
-      setMessages((prev) => {
-        const withoutLocal = prev.filter((m) => m.id !== localId);
-        return [
-          ...withoutLocal,
-          {
-            id: `${localId}-saved`,
-            role: "user",
-            content: message,
-            replyMode: voiceReply ? "voice" : "text",
-            createdAt: new Date().toISOString(),
-          },
-          decorated,
-        ];
-      });
-      if (result.contacts?.length) setContacts(result.contacts);
-      if (result.suggestions?.length) setLastSuggestions(result.suggestions);
+      const ctx = clientContext();
+      const result = await askHelper(message, voiceReply ? "voice" : "text", ctx);
+      applyAskResult(
+        result,
+        setMessages,
+        localId,
+        message,
+        voiceReply,
+        setContacts,
+        setLastSuggestions
+      );
       if (result.speak || voiceReply) speakText(result.reply.content);
     } catch (err) {
       // Network may have committed the ask — resync history instead of leaving a stale optimistic bubble.
       try {
         const hist = await helperHistory();
-        setMessages(
-          hist.map((m) => {
-            const meta = (m.meta || {}) as Record<string, unknown>;
-            return {
-              ...m,
-              steps: Array.isArray(meta.steps) ? (meta.steps as string[]) : undefined,
-              libraryHits: Array.isArray(meta.libraryHits)
-                ? (meta.libraryHits as HelperAskResult["libraryHits"])
-                : undefined,
-              suggestions: Array.isArray(meta.suggestions)
-                ? (meta.suggestions as string[])
-                : undefined,
-            };
-          })
-        );
+        setMessages(hist.map(decorateFromMeta));
       } catch {
         setMessages((prev) => prev.filter((m) => m.id !== localId));
       }
@@ -251,7 +339,7 @@ export function HelperDock() {
           <header className="helper-head">
             <div>
               <strong>Clinical support</strong>
-              <span className="muted">Guidance, Library links, and escalation contacts</span>
+              <span className="muted">Plain-English help, system checks, Library, contacts</span>
             </div>
             <div className="helper-seg" role="tablist" aria-label="Support panels">
               <button
@@ -304,12 +392,23 @@ export function HelperDock() {
                 {messages.length === 0 && (
                   <div className="helper-bubble assistant">
                     <p>
-                      Ask about sync, printing, OTP, Library content (guidelines, case studies, 3D
-                      anatomy), or escalation contacts.
+                      Ask in plain language — or tap <strong>Diagnose my system</strong> when something
+                      fails. I translate technical errors (migrations, GET/POST, sync, login) into simple
+                      English and tell you what to do next.
                     </p>
                     <div className="helper-chips">
-                      {QUICK.map((q) => (
-                        <button key={q} type="button" onClick={() => void send(q)}>
+                      {QUICK.filter(
+                        (q) =>
+                          q !== "Diagnose my system" ||
+                          getOrgPublicCached().features.helperDiagnose
+                      ).map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() =>
+                            q === "Diagnose my system" ? void runDiagnose() : void send(q)
+                          }
+                        >
                           {q}
                         </button>
                       ))}
@@ -322,6 +421,26 @@ export function HelperDock() {
                     className={`helper-bubble ${m.role === "user" ? "user" : "assistant"}`}
                   >
                     <div className="helper-bubble-body">{m.content}</div>
+                    {m.role === "assistant" && m.checks && m.checks.length > 0 && (
+                      <ul className="helper-checks">
+                        {m.checks.map((c) => (
+                          <li key={c.name} className={c.ok ? "ok" : "bad"}>
+                            <strong>{c.ok ? "OK" : "Issue"}</strong> · {c.name}: {c.detail}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {m.role === "assistant" && m.findings && m.findings.length > 0 && (
+                      <div className="helper-findings">
+                        {m.findings.map((f) => (
+                          <div key={f.code} className={`helper-finding ${f.severity}`}>
+                            <strong>{f.title}</strong>
+                            <p>{f.plain}</p>
+                            <em>{f.whatToDo}</em>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {m.role === "assistant" && m.steps && m.steps.length > 0 && (
                       <ol className="helper-steps">
                         {m.steps.map((s) => (
@@ -383,7 +502,7 @@ export function HelperDock() {
                 <div className="helper-row">
                   <textarea
                     rows={2}
-                    placeholder="e.g. Sync stuck · blank print · chest pain case · 3D coronary"
+                    placeholder="e.g. Sync stuck · migration error · Failed to fetch · Diagnose my system"
                     value={draft}
                     disabled={busy}
                     onChange={(e) => setDraft(e.target.value)}
@@ -395,6 +514,17 @@ export function HelperDock() {
                     }}
                   />
                   <div className="helper-actions">
+                    {getOrgPublicCached().features.helperDiagnose ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        title="Check database, migrations, and recent errors in plain English"
+                        onClick={() => void runDiagnose()}
+                      >
+                        Diagnose
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-secondary"

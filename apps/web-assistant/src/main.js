@@ -6,6 +6,80 @@ const API =
   "http://localhost:3001";
 let token = localStorage.getItem("cos.assistant.token") || "";
 let me = null;
+let orgPublic = {
+  features: {
+    patientRegister: true,
+    queue: true,
+    dictation: true,
+  },
+  maintenanceMode: false,
+  bannerMessage: "",
+};
+
+function applyOrgBanner() {
+  const el = document.getElementById("org-banner");
+  if (!el) return;
+  const text =
+    orgPublic.bannerMessage ||
+    (orgPublic.maintenanceMode
+      ? "Clinic maintenance mode is on — some actions may be locked by Super Admin."
+      : "");
+  if (!text) {
+    el.className = "";
+    el.textContent = "";
+    return;
+  }
+  el.textContent = text;
+  el.className = `show${orgPublic.maintenanceMode ? " maint" : ""}`;
+}
+
+function applyOrgLocks() {
+  applyOrgBanner();
+  const createBtn = document.querySelector("#create-patient button[type='submit']");
+  const addBtn = document.querySelector("#add-form button[type='submit']");
+  if (createBtn) {
+    createBtn.disabled = orgPublic.features.patientRegister === false;
+    createBtn.title =
+      orgPublic.features.patientRegister === false
+        ? "Patient registration locked by Super Admin"
+        : "";
+  }
+  if (addBtn) {
+    addBtn.disabled = orgPublic.features.queue === false;
+    addBtn.title =
+      orgPublic.features.queue === false
+        ? "Queue intake locked by Super Admin"
+        : "";
+  }
+  document.querySelectorAll(".voice-mic").forEach((btn) => {
+    if (orgPublic.features.dictation === false) {
+      btn.hidden = true;
+    }
+  });
+}
+
+async function loadOrgPublic() {
+  try {
+    const res = await fetch(`${API}/org/public`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) throw new Error("org public failed");
+    const body = await res.json();
+    orgPublic = {
+      features: {
+        patientRegister: body.features?.patientRegister !== false,
+        queue: body.features?.queue !== false,
+        dictation: body.features?.dictation !== false,
+      },
+      maintenanceMode: body.maintenanceMode === true,
+      bannerMessage: typeof body.bannerMessage === "string" ? body.bannerMessage : "",
+    };
+    if (body.brand?.color) {
+      document.documentElement.style.setProperty("--accent", body.brand.color);
+    }
+  } catch {
+    /* keep defaults */
+  }
+  applyOrgLocks();
+}
 
 (function syncBadge() {
   const el = document.createElement("div");
@@ -52,8 +126,10 @@ async function boot() {
     const chambers = await api("/chambers");
     const sel = document.getElementById("chamber");
     sel.innerHTML = chambers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+    await loadOrgPublic();
     await refreshQueue();
     enableVoiceFields(document);
+    applyOrgLocks();
     // Prefill seeded Karim for the clinic-day demo loop
     const pq = document.getElementById("pq");
     if (pq?.value) await fillPatients(pq.value).catch(() => {});
@@ -137,6 +213,11 @@ document.getElementById("pq").addEventListener("input", (e) => {
 
 document.getElementById("create-patient").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (orgPublic.features.patientRegister === false) {
+    document.getElementById("create-msg").textContent =
+      "Patient registration is locked by Super Admin";
+    return;
+  }
   const fd = new FormData(e.target);
   const msg = document.getElementById("create-msg");
   msg.textContent = "";
@@ -162,6 +243,9 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
 
 document.getElementById("add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (orgPublic.features.queue === false) {
+    return alert("Queue intake is locked by Super Admin");
+  }
   const fd = new FormData(e.target);
   const patientId = document.getElementById("patient").value;
   const chamberId = document.getElementById("chamber").value;
@@ -182,4 +266,4 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
   await refreshQueue();
 });
 
-boot();
+void loadOrgPublic().then(() => boot());

@@ -1,3 +1,5 @@
+import { controlsCopy, getAdminLang, setAdminLang } from "./controls-i18n.js";
+
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
   import.meta.env.VITE_API_URL ||
@@ -6,7 +8,27 @@ const API =
 const state = {
   token: localStorage.getItem("cos.admin.token") || "",
   user: null,
+  lang: getAdminLang(),
 };
+
+function syncLangSwitch() {
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === state.lang);
+  });
+  document.documentElement.lang = state.lang === "bn" ? "bn" : "en";
+}
+
+document.querySelectorAll(".lang-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.lang = setAdminLang(btn.dataset.lang);
+    syncLangSwitch();
+    const controlsView = document.getElementById("view-controls");
+    if (controlsView && !controlsView.hidden && state.user?.role === "SUPER_ADMIN") {
+      void renderControls();
+    }
+  });
+});
+syncLangSwitch();
 
 async function refreshSyncBadge() {
   let el = document.getElementById("sync-badge");
@@ -59,6 +81,9 @@ async function bootSession() {
       throw new Error("Admin role required");
     }
     document.getElementById("whoami").textContent = `${state.user.fullName} · ${state.user.role}`;
+    document.querySelectorAll('aside .nav[data-view="controls"]').forEach((btn) => {
+      btn.hidden = state.user.role !== "SUPER_ADMIN";
+    });
     showApp(true);
     try {
       await renderDashboard();
@@ -118,6 +143,7 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     document.querySelectorAll("main .view").forEach((v) => (v.hidden = true));
     document.getElementById(`view-${view}`).hidden = false;
     if (view === "dashboard") await renderDashboard();
+    if (view === "controls") await renderControls();
     if (view === "users") await renderUsers();
     if (view === "chambers") await renderChambers();
     if (view === "medicines") await renderMedicines();
@@ -127,6 +153,270 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "audit") await renderAudit();
   });
 });
+
+async function renderControls() {
+  const el = document.getElementById("view-controls");
+  if (state.user.role !== "SUPER_ADMIN") {
+    el.innerHTML = `<div class="bar"><h2>Super controls</h2></div>
+      <p class="error">Only SUPER_ADMIN can change org-wide colors, feature locks, and search blocklists.</p>`;
+    return;
+  }
+  const t = controlsCopy(state.lang);
+  const [c, users] = await Promise.all([api("/org/controls"), api("/users")]);
+  const doctors = (users || []).filter((u) => u.role === "DOCTOR");
+  const boundIds = new Set(c.sponsorDoctorIds || []);
+  const targetMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
+  const bannerVal = String(c.bannerMessage || "").replace(/"/g, "&quot;");
+  const esc = (v) => String(v || "").replace(/"/g, "&quot;");
+  const how = (text) =>
+    `<p class="ctrl-how"><span class="ctrl-how-label">${t.howTitle}</span> ${text}</p>`;
+  const flag = (name, checked, label) =>
+    `<label class="ctrl-flag"><input name="${name}" type="checkbox" ${checked ? "checked" : ""} /><span>${label}</span></label>`;
+  const df = t.doctorFeatures.flags;
+  const op = t.clinicOps.flags;
+  const doctorPicks = doctors.length
+    ? `<div class="sponsor-doctor-picks" id="sponsor-doctor-picks">
+        ${doctors
+          .map(
+            (d) =>
+              `<label class="ctrl-flag"><input type="checkbox" name="sponsorDoctorIds" value="${esc(d.id)}" ${
+                boundIds.has(d.id) ? "checked" : ""
+              } ${d.isActive === false ? "disabled" : ""} /><span>${esc(d.fullName || d.email || d.phone || d.id)}${
+                d.isActive === false ? " (locked)" : ""
+              }</span></label>`
+          )
+          .join("")}
+      </div>`
+    : `<p class="muted small">${t.pharma.noDoctors}</p>`;
+
+  el.innerHTML = `
+    <div class="controls-page">
+      <header class="controls-head">
+        <div>
+          <h2>${t.title}</h2>
+          <p class="muted small">${t.subtitle}</p>
+        </div>
+        <div class="controls-related">
+          <span class="muted small">${t.also}</span>
+          <button type="button" class="secondary ctrl-jump" data-jump="users">${t.usersLock}</button>
+          <button type="button" class="secondary ctrl-jump" data-jump="medicines">${t.drugLock}</button>
+          <button type="button" class="secondary ctrl-jump" data-jump="chambers">${t.chambers}</button>
+        </div>
+      </header>
+
+      <aside class="ctrl-overall-how">${how(t.overallHow)}</aside>
+
+      <form id="org-controls" class="controls-form">
+        <div class="controls-grid">
+          <section class="ctrl-section">
+            <header class="ctrl-section-head">
+              <h3>${t.appearance.title}</h3>
+              <p>${t.appearance.blurb}</p>
+            </header>
+            ${how(t.appearance.how)}
+            <div class="ctrl-colors">
+              <label class="ctrl-color">
+                <span>Brand</span>
+                <input name="brandColor" type="color" value="${c.brandColor}" />
+                <em class="swatch" style="background:${c.brandColor}"></em>
+              </label>
+              <label class="ctrl-color">
+                <span>Soft</span>
+                <input name="brandSoft" type="color" value="${c.brandSoft}" />
+                <em class="swatch" style="background:${c.brandSoft};border:1px solid #cfd8d4"></em>
+              </label>
+              <label class="ctrl-color">
+                <span>Hover</span>
+                <input name="brandHover" type="color" value="${c.brandHover}" />
+                <em class="swatch" style="background:${c.brandHover}"></em>
+              </label>
+            </div>
+          </section>
+
+          <section class="ctrl-section">
+            <header class="ctrl-section-head">
+              <h3>${t.clinicStatus.title}</h3>
+              <p>${t.clinicStatus.blurb}</p>
+            </header>
+            ${how(t.clinicStatus.how)}
+            <div class="ctrl-body">
+              ${flag("maintenanceMode", c.maintenanceMode, t.clinicStatus.maintenance)}
+              <div class="ctrl-fields-2">
+                <label class="field"><span>${t.clinicStatus.banner}</span>
+                  <input name="bannerMessage" maxlength="240" value="${bannerVal}" placeholder="${esc(t.clinicStatus.bannerPh)}" />
+                </label>
+                <label class="field"><span>${t.clinicStatus.maxRx}</span>
+                  <input name="maxRxLines" type="number" min="1" max="40" value="${c.maxRxLines || 20}" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <section class="ctrl-section ctrl-span-2">
+            <header class="ctrl-section-head">
+              <h3>${t.pharma.title}</h3>
+              <p>${t.pharma.blurb}</p>
+            </header>
+            ${how(t.pharma.how)}
+            <div class="ctrl-body">
+              <label class="ctrl-flag"><input name="sponsorEnabled" type="checkbox" ${c.sponsorEnabled ? "checked" : ""} /><span>${t.pharma.enable}</span></label>
+              <div class="ctrl-fields-3">
+                <label class="field"><span>${t.pharma.eyebrow}</span>
+                  <input name="sponsorEyebrow" maxlength="80" value="${esc(c.sponsorEyebrow || "Partner product")}" placeholder="Partner product" />
+                </label>
+                <label class="field"><span>${t.pharma.productTitle}</span>
+                  <input name="sponsorTitle" maxlength="120" value="${esc(c.sponsorTitle)}" placeholder="Napa 500 mg" />
+                </label>
+                <label class="field"><span>${t.pharma.caption}</span>
+                  <input name="sponsorCaption" maxlength="200" value="${esc(c.sponsorCaption)}" placeholder="Short supporting line" />
+                </label>
+              </div>
+              <div class="ctrl-fields-2">
+                <label class="field"><span>${t.pharma.imageUrl}</span>
+                  <input name="sponsorImageUrl" maxlength="500" value="${esc(c.sponsorImageUrl)}" placeholder="/sponsor-demo.svg or https://…" />
+                </label>
+                <label class="field"><span>${t.pharma.linkUrl}</span>
+                  <input name="sponsorLinkUrl" maxlength="500" value="${esc(c.sponsorLinkUrl)}" placeholder="Optional https://…" />
+                </label>
+              </div>
+              <div class="ctrl-fields-2" style="margin-top:8px">
+                <label class="field"><span>${t.pharma.target}</span>
+                  <select name="sponsorTargetMode" id="sponsor-target-mode">
+                    <option value="all" ${targetMode === "all" ? "selected" : ""}>${t.pharma.targetAll}</option>
+                    <option value="selected" ${targetMode === "selected" ? "selected" : ""}>${t.pharma.targetSelected}</option>
+                  </select>
+                </label>
+              </div>
+              <div class="sponsor-bind" id="sponsor-bind" style="${targetMode === "selected" ? "" : "display:none"}">
+                <span class="field-label">${t.pharma.doctors}</span>
+                <p class="muted small" style="margin:4px 0 8px">${t.pharma.doctorsHint}</p>
+                ${doctorPicks}
+              </div>
+            </div>
+          </section>
+
+          <section class="ctrl-section">
+            <header class="ctrl-section-head">
+              <h3>${t.doctorFeatures.title}</h3>
+              <p>${t.doctorFeatures.blurb}</p>
+            </header>
+            ${how(t.doctorFeatures.how)}
+            <div class="ctrl-flags">
+              ${flag("helperEnabled", c.helperEnabled, df.helperEnabled)}
+              ${flag("helperDiagnoseEnabled", c.helperDiagnoseEnabled, df.helperDiagnoseEnabled)}
+              ${flag("libraryEnabled", c.libraryEnabled, df.libraryEnabled)}
+              ${flag("dictationEnabled", c.dictationEnabled, df.dictationEnabled)}
+              ${flag("anatomy3dEnabled", c.anatomy3dEnabled, df.anatomy3dEnabled)}
+              ${flag("medicineSearchEnabled", c.medicineSearchEnabled, df.medicineSearchEnabled)}
+              ${flag("prescriptionSignEnabled", c.prescriptionSignEnabled, df.prescriptionSignEnabled)}
+              ${flag("printEnabled", c.printEnabled, df.printEnabled)}
+              ${flag("shareEnabled", c.shareEnabled, df.shareEnabled)}
+            </div>
+          </section>
+
+          <section class="ctrl-section">
+            <header class="ctrl-section-head">
+              <h3>${t.clinicOps.title}</h3>
+              <p>${t.clinicOps.blurb}</p>
+            </header>
+            ${how(t.clinicOps.how)}
+            <div class="ctrl-flags">
+              ${flag("patientRegisterEnabled", c.patientRegisterEnabled, op.patientRegisterEnabled)}
+              ${flag("queueEnabled", c.queueEnabled, op.queueEnabled)}
+              ${flag("syncPushEnabled", c.syncPushEnabled, op.syncPushEnabled)}
+            </div>
+            <div class="ctrl-body" style="margin-top:10px">
+              <label class="field"><span>${t.clinicOps.blocklist}</span>
+                <input name="blockTerms" value="${(c.searchBlocklist || []).join(", ").replace(/"/g, "&quot;")}" placeholder="${esc(t.clinicOps.blocklistPh)}" />
+              </label>
+              <p class="muted small" style="margin:4px 0 0">${t.clinicOps.blocklistHint}</p>
+            </div>
+          </section>
+        </div>
+
+        <footer class="controls-save">
+          <button type="submit">${t.save}</button>
+          <span id="controls-msg" class="muted small"></span>
+        </footer>
+      </form>
+    </div>`;
+
+  const form = document.getElementById("org-controls");
+  const syncSwatches = () => {
+    form.querySelectorAll(".ctrl-color").forEach((wrap) => {
+      const inp = wrap.querySelector('input[type="color"]');
+      const sw = wrap.querySelector(".swatch");
+      if (inp && sw) sw.style.background = inp.value;
+    });
+  };
+  form.querySelectorAll('input[type="color"]').forEach((inp) =>
+    inp.addEventListener("input", syncSwatches)
+  );
+
+  const targetSelect = form.querySelector("#sponsor-target-mode");
+  const bindBox = form.querySelector("#sponsor-bind");
+  if (targetSelect && bindBox) {
+    targetSelect.addEventListener("change", () => {
+      bindBox.style.display = targetSelect.value === "selected" ? "" : "none";
+    });
+  }
+
+  el.querySelectorAll(".ctrl-jump").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nav = document.querySelector(`aside .nav[data-view="${btn.dataset.jump}"]`);
+      if (nav) nav.click();
+    });
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const terms = String(fd.get("blockTerms") || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const maxRxLines = Math.min(40, Math.max(1, Number(fd.get("maxRxLines")) || 20));
+    const msg = document.getElementById("controls-msg");
+    try {
+      await api("/org/controls", {
+        method: "PUT",
+        body: JSON.stringify({
+          brandColor: fd.get("brandColor"),
+          brandSoft: fd.get("brandSoft"),
+          brandHover: fd.get("brandHover"),
+          helperEnabled: fd.get("helperEnabled") === "on",
+          helperDiagnoseEnabled: fd.get("helperDiagnoseEnabled") === "on",
+          libraryEnabled: fd.get("libraryEnabled") === "on",
+          dictationEnabled: fd.get("dictationEnabled") === "on",
+          anatomy3dEnabled: fd.get("anatomy3dEnabled") === "on",
+          medicineSearchEnabled: fd.get("medicineSearchEnabled") === "on",
+          prescriptionSignEnabled: fd.get("prescriptionSignEnabled") === "on",
+          printEnabled: fd.get("printEnabled") === "on",
+          shareEnabled: fd.get("shareEnabled") === "on",
+          patientRegisterEnabled: fd.get("patientRegisterEnabled") === "on",
+          queueEnabled: fd.get("queueEnabled") === "on",
+          syncPushEnabled: fd.get("syncPushEnabled") === "on",
+          maintenanceMode: fd.get("maintenanceMode") === "on",
+          bannerMessage: String(fd.get("bannerMessage") || "").trim(),
+          maxRxLines,
+          sponsorEnabled: fd.get("sponsorEnabled") === "on",
+          sponsorEyebrow: String(fd.get("sponsorEyebrow") || "").trim(),
+          sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
+          sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
+          sponsorImageUrl: String(fd.get("sponsorImageUrl") || "").trim(),
+          sponsorLinkUrl: String(fd.get("sponsorLinkUrl") || "").trim(),
+          sponsorTargetMode: String(fd.get("sponsorTargetMode") || "all") === "selected" ? "selected" : "all",
+          sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
+          searchBlocklist: { terms },
+        }),
+      });
+      msg.textContent = controlsCopy(state.lang).saved;
+      await renderControls();
+    } catch (err) {
+      msg.textContent = err.message || "Save failed";
+    }
+  });
+}
 
 async function renderDashboard() {
   const el = document.getElementById("view-dashboard");
@@ -240,22 +530,24 @@ async function renderUsers() {
       <div class="field-action"><span>Action</span><button type="submit">Create user</button></div>
     </form>
     <table>
-      <thead><tr><th>Name</th><th>Role</th><th>Chambers</th><th>Email / Phone</th><th>Active</th><th></th></tr></thead>
+      <p class="muted">Locking an account blocks login and OTP immediately. Locked users cannot open doctor/assistant panels.</p>
+      <thead><tr><th>Name</th><th>Role</th><th>Chambers</th><th>Email / Phone</th><th>Status</th><th></th></tr></thead>
       <tbody>
         ${users
           .map((u) => {
             const assigned = (u.chambers || []).map((c) => c.id);
             const names = (u.chambers || []).map((c) => c.name).join(", ") || "—";
-            return `<tr data-user="${u.id}">
-            <td>${u.fullName}</td>
+            const self = u.id === state.user.id;
+            return `<tr data-user="${u.id}" class="${u.isActive ? "" : "is-locked-row"}">
+            <td>${u.fullName}${self ? ' <span class="muted small">(you)</span>' : ""}</td>
             <td><span class="badge">${u.role}</span></td>
             <td class="small">${names}</td>
             <td>${u.email || "—"}<br/><span class="muted small">${u.phone || ""}</span></td>
-            <td>${u.isActive ? "yes" : "no"}</td>
+            <td>${u.isActive ? '<span class="badge ok">Active</span>' : '<span class="badge bad">Locked</span>'}</td>
             <td class="row-actions">
-              <button type="button" class="secondary" data-toggle="${u.id}" data-active="${u.isActive}">${
-                u.isActive ? "Disable" : "Enable"
-              }</button>
+              <button type="button" class="secondary" data-toggle="${u.id}" data-active="${u.isActive}" ${
+                self ? "disabled title=\"You cannot lock your own account\"" : ""
+              }>${u.isActive ? "Lock account" : "Unlock"}</button>
               ${
                 u.role === "DOCTOR" || u.role === "ASSISTANT"
                   ? `<button type="button" class="secondary" data-assign="${u.id}" data-selected="${assigned.join(",")}">Assign chambers</button>`
@@ -291,9 +583,13 @@ async function renderUsers() {
 
   el.querySelectorAll("[data-toggle]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const locking = btn.dataset.active === "true";
+      if (locking && !window.confirm("Lock this account? They will be signed out of login until unlocked.")) {
+        return;
+      }
       await api(`/users/${btn.dataset.toggle}`, {
         method: "PATCH",
-        body: JSON.stringify({ isActive: btn.dataset.active !== "true" }),
+        body: JSON.stringify({ isActive: !locking }),
       });
       await renderUsers();
     });
@@ -438,32 +734,51 @@ async function renderChambers() {
   });
 }
 
-async function renderMedicines(q = "") {
+async function renderMedicines(q = "", filter = "all") {
   const el = document.getElementById("view-medicines");
   const isSuper = state.user.role === "SUPER_ADMIN";
-  const data = await api(`/medicines?q=${encodeURIComponent(q)}&take=80`);
+  const activeQs =
+    filter === "active" ? "&active=true" : filter === "locked" ? "&active=false" : "";
+  const data = await api(`/medicines?q=${encodeURIComponent(q)}&take=80${activeQs}`);
   el.innerHTML = `
     <div class="bar">
       <h2>Drug KB ${isSuper ? "· Super Admin ranking" : ""}</h2>
       <form id="med-search" class="form-inline">
         <label><span>Search</span><input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Brand / generic" /></label>
+        <label><span>Show</span>
+          <select name="filter">
+            <option value="all" ${filter === "all" ? "selected" : ""}>All</option>
+            <option value="active" ${filter === "active" ? "selected" : ""}>Searchable</option>
+            <option value="locked" ${filter === "locked" ? "selected" : ""}>Locked from search</option>
+          </select>
+        </label>
         <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
       </form>
     </div>
-    <p class="muted">Order used by doctor search: <code>boost_score DESC</code>, then <code>search_rank ASC</code>, then brand.
-      ${isSuper ? "Edit boost / rank below — only SUPER_ADMIN can save." : "View only for ADMIN (ranking locked)."}</p>
+    <p class="muted">Doctor search order: <code>boost_score DESC</code>, then <code>search_rank ASC</code>, then brand.
+      <strong>Lock</strong> hides a medicine from every doctor search (they can type the brand forever — no hit).
+      ${isSuper ? "Only SUPER_ADMIN can save ranking / locks." : "View only for ADMIN."}</p>
+    ${
+      isSuper
+        ? `<div class="bar" style="margin:8px 0">
+            <button type="button" id="dgda-sync" class="secondary">Sync DGDA pack → Postgres</button>
+            <span id="dgda-sync-msg" class="muted small"></span>
+          </div>
+          <p class="muted small">Upserts from <code>dgda-drugs.js</code> (or <code>DGDA_DRUGS_PATH</code>). Preserves your boost/rank/lock values.</p>`
+        : ""
+    }
     <p class="muted">Showing ${data.items.length} of ${data.total}</p>
     <table>
       <thead>
         <tr>
           <th>Brand</th><th>Generic</th><th>Strength</th><th>Company</th>
-          <th>Boost</th><th>Rank</th><th>Active</th>${isSuper ? "<th></th>" : ""}
+          <th>Boost</th><th>Rank</th><th>Search</th>${isSuper ? "<th></th>" : ""}
         </tr>
       </thead>
       <tbody>
         ${data.items
           .map(
-            (m) => `<tr data-id="${m.id}">
+            (m) => `<tr data-id="${m.id}" class="${m.isActive ? "" : "is-locked-row"}">
             <td>${m.brand}</td>
             <td>${m.generic}</td>
             <td>${m.strength || ""}</td>
@@ -478,10 +793,15 @@ async function renderMedicines(q = "") {
                 ? `<input class="rank" type="number" value="${m.searchRank}" />`
                 : m.searchRank
             }</td>
-            <td>${m.isActive ? "yes" : "no"}</td>
+            <td>${m.isActive ? '<span class="badge ok">Visible</span>' : '<span class="badge bad">Locked</span>'}</td>
             ${
               isSuper
-                ? `<td class="row-actions"><button type="button" class="save-rank">Save</button></td>`
+                ? `<td class="row-actions">
+                    <button type="button" class="save-rank secondary">Save rank</button>
+                    <button type="button" class="toggle-lock" data-active="${m.isActive}">${
+                      m.isActive ? "Lock" : "Unlock"
+                    }</button>
+                  </td>`
                 : ""
             }
           </tr>`
@@ -492,11 +812,28 @@ async function renderMedicines(q = "") {
 
   document.getElementById("med-search").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const qq = new FormData(e.target).get("q") || "";
-    await renderMedicines(String(qq));
+    const fd = new FormData(e.target);
+    await renderMedicines(String(fd.get("q") || ""), String(fd.get("filter") || "all"));
   });
 
   if (isSuper) {
+    const syncBtn = document.getElementById("dgda-sync");
+    const syncMsg = document.getElementById("dgda-sync-msg");
+    if (syncBtn) {
+      syncBtn.addEventListener("click", async () => {
+        syncBtn.disabled = true;
+        syncMsg.textContent = "Syncing… (large packs take a while)";
+        try {
+          const res = await api("/medicines/dgda-sync", { method: "POST" });
+          syncMsg.textContent = `Done — created ${res.created}, updated ${res.updated} (file has ${res.totalInFile}).`;
+          await renderMedicines(q, filter);
+        } catch (err) {
+          syncMsg.textContent = err.message || "Sync failed";
+        } finally {
+          syncBtn.disabled = false;
+        }
+      });
+    }
     el.querySelectorAll(".save-rank").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const tr = btn.closest("tr");
@@ -508,7 +845,27 @@ async function renderMedicines(q = "") {
           body: JSON.stringify({ boostScore, searchRank }),
         });
         btn.textContent = "Saved";
-        setTimeout(() => (btn.textContent = "Save"), 800);
+        setTimeout(() => (btn.textContent = "Save rank"), 800);
+      });
+    });
+    el.querySelectorAll(".toggle-lock").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const tr = btn.closest("tr");
+        const id = tr.dataset.id;
+        const locking = btn.dataset.active === "true";
+        if (
+          locking &&
+          !window.confirm(
+            "Lock this medicine from doctor search? Doctors will not find it no matter what they type."
+          )
+        ) {
+          return;
+        }
+        await api(`/medicines/${id}/ranking`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: !locking }),
+        });
+        await renderMedicines(q, filter);
       });
     });
   }

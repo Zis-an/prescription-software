@@ -394,6 +394,21 @@ kbd {
   color: var(--ink);
 }
 
+.org-banner {
+  padding: 8px var(--space);
+  font-size: 0.86rem;
+  font-weight: 600;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-bottom: 1px solid color-mix(in srgb, var(--brand) 22%, var(--line));
+  text-align: center;
+}
+.org-banner-maint {
+  background: #fce8e6;
+  color: var(--danger, #b42318);
+  border-bottom-color: #f0c2bc;
+}
+
 .app-header {
   position: sticky;
   top: 0;
@@ -681,8 +696,13 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: calc(100vh - var(--header-h) - 220px);
   overflow: auto;
+}
+.panel-queue .queue-list {
+  max-height: none; /* panel-body flex owns the scroll area */
+}
+.panel-queue:not(:has(.panel-brand .pharma-spotlight)) .queue-list {
+  max-height: calc(100vh - var(--header-h) - 220px);
 }
 
 .queue-item {
@@ -735,6 +755,114 @@ kbd {
   }
 }
 
+/* Partner product — doctor screen branding only (never on printed pad) */
+.panel-brand {
+  margin-top: auto;
+  padding-top: 8px;
+  flex: 0 0 auto;
+}
+.panel-queue .panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.pharma-spotlight {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, #d4af37 45%, var(--brand));
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(240, 215, 140, 0.18), transparent 55%),
+    linear-gradient(165deg, #06241e, #0a2f27 55%, #0c3d33);
+  text-align: left;
+  width: 100%;
+  color: #e8f7f1;
+  font: inherit;
+  box-shadow:
+    0 0 0 1px rgba(240, 215, 140, 0.1),
+    0 8px 18px rgba(10, 47, 39, 0.2);
+}
+.pharma-spotlight.is-link {
+  cursor: pointer;
+}
+.pharma-spotlight.is-link:hover {
+  border-color: #f0d78c;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, #d4af37 24%, transparent),
+    0 10px 22px rgba(10, 47, 39, 0.26);
+}
+.pharma-spotlight-media {
+  position: relative;
+  margin: 6px 6px 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #08362c, #041814);
+  box-shadow: inset 0 0 0 1px rgba(240, 215, 140, 0.16);
+}
+.pharma-spotlight-img {
+  width: 100%;
+  display: block;
+  object-fit: contain;
+  object-position: center top;
+  image-rendering: -webkit-optimize-contrast;
+  background: transparent;
+}
+.pharma-spotlight-workbench .pharma-spotlight-img {
+  height: clamp(96px, 14vh, 132px);
+}
+.pharma-spotlight-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px 9px;
+}
+.pharma-spotlight-eyebrow {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f0d78c;
+}
+.pharma-spotlight-copy strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.92rem;
+  color: #fff;
+  line-height: 1.2;
+}
+.pharma-spotlight-caption {
+  font-size: 0.75rem;
+  color: #c5e8da;
+  line-height: 1.3;
+}
+.pharma-spotlight-note {
+  margin-top: 3px;
+  font-size: 0.64rem;
+  color: #8bc4b0;
+  letter-spacing: 0.01em;
+}
+.pharma-spotlight-login {
+  margin-top: 14px;
+}
+.pharma-spotlight-login .pharma-spotlight-media {
+  margin: 8px 8px 0;
+}
+.pharma-spotlight-login .pharma-spotlight-img {
+  height: 140px;
+}
+.login-sponsor {
+  margin-top: 4px;
+}
+@media (max-width: 960px) {
+  .panel-brand {
+    margin-top: 0;
+  }
+  .pharma-spotlight-workbench .pharma-spotlight-img {
+    height: 110px;
+  }
+}
+
 .search-results {
   list-style: none;
   margin: 8px 0 0;
@@ -746,18 +874,80 @@ kbd {
   background: var(--surface);
 }
 
-.search-results li button {
-  width: 100%;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  padding: 8px 10px;
-  cursor: pointer;
+.search-hit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: stretch;
   border-bottom: 1px solid var(--line);
 }
 
-.search-results li button:hover {
+.search-hit:last-child {
+  border-bottom: 0;
+}
+
+.search-hit-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 8px 4px 8px 10px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.search-hit-main strong {
+  font-size: 0.92rem;
+  line-height: 1.2;
+}
+
+.search-hit-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.search-hit:hover .search-hit-main,
+.search-hit-main:focus-visible {
   background: var(--brand-soft);
+}
+
+.search-hit-fav {
+  width: 32px;
+  border: 0;
+  border-left: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.search-hit-fav:hover,
+.search-hit-fav:focus-visible {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.search-hit-fav.is-fav {
+  color: #c47b0a;
+}
+
+.search-hit-fav.is-fav:hover,
+.search-hit-fav.is-fav:focus-visible {
+  color: #a56408;
+  background: #fff6e8;
 }
 
 .toast-host {
@@ -1320,6 +1510,73 @@ kbd {
   color: var(--ink);
   display: grid;
   gap: 2px;
+}
+
+.helper-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+}
+
+.helper-checks li {
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.helper-checks li.ok {
+  border-color: #b7e4c7;
+  background: #f3fbf6;
+}
+
+.helper-checks li.bad {
+  border-color: #f1c0c0;
+  background: #fff5f5;
+}
+
+.helper-findings {
+  display: grid;
+  gap: 8px;
+}
+
+.helper-finding {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  background: var(--surface-2);
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+
+.helper-finding p {
+  margin: 0;
+  color: var(--ink);
+}
+
+.helper-finding em {
+  font-style: normal;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.helper-finding.ok {
+  border-color: #b7e4c7;
+  background: #f3fbf6;
+}
+
+.helper-finding.warn {
+  border-color: #f0d9a8;
+  background: #fffaf0;
+}
+
+.helper-finding.bad {
+  border-color: #f1c0c0;
+  background: #fff5f5;
 }
 
 .helper-hits {

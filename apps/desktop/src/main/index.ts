@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, session, systemPreferences } from "electron";
 import { registerIpcHandlers } from "./ipc";
 import { initLocalDb } from "./local-db";
 import { buildAppMenu } from "./menu";
@@ -23,8 +23,46 @@ function getWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
+/** Headset / Mic dictation uses Chromium Web Speech — grant media in-app. */
+function installMediaPermissions(): void {
+  const allowMedia = (permission: string) =>
+    permission === "media" ||
+    permission === "microphone" ||
+    permission === "audioCapture" ||
+    permission === "mediaKeySystem";
+
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowMedia(permission));
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(allowMedia(permission));
+  });
+
+  if (process.platform === "darwin") {
+    void (async () => {
+      try {
+        if (systemPreferences.getMediaAccessStatus("microphone") !== "granted") {
+          await systemPreferences.askForMediaAccess("microphone");
+        }
+      } catch (err) {
+        console.warn("[permissions] microphone ask failed", err);
+      }
+    })();
+  } else if (process.platform === "win32") {
+    try {
+      const status = systemPreferences.getMediaAccessStatus("microphone");
+      if (status !== "granted") {
+        console.warn(
+          `[permissions] Microphone is "${status}" — enable Clinical OS under Windows Settings → Privacy → Microphone for headset dictation.`
+        );
+      }
+    } catch {
+      /* older Electron builds */
+    }
+  }
+}
+
 async function boot(): Promise<void> {
   ensureDataDirs();
+  installMediaPermissions();
   await initLocalDb();
   registerIpcHandlers(getWindow, ENTRY);
   buildAppMenu(getWindow);
