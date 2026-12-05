@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Module,
   NotFoundException,
@@ -28,7 +29,7 @@ import { LibraryKind, Prisma, Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
-import { loadOrgControls } from "../org/org.module";
+import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class CreateLibraryDto {
@@ -70,13 +71,14 @@ class LibraryController {
     @Query("q") q?: string,
     @Query("take") take?: string
   ) {
-    const isAdmin =
-      req.user.role === Role.SUPER_ADMIN || req.user.role === Role.ADMIN;
-    if (!isAdmin) {
-      const controls = await loadOrgControls(this.prisma);
+    const isSuper = req.user.role === Role.SUPER_ADMIN;
+    const isPlatformAdmin = req.user.role === Role.ADMIN && !req.user.clinicId;
+    const isAdmin = isSuper || isPlatformAdmin;
+    if (!isSuper) {
+      const controls = await loadEffectiveOrgControls(this.prisma, req.user);
       if (!controls.libraryEnabled) {
         throw new ServiceUnavailableException(
-          "Doctor Library is locked by Super Admin"
+          "Doctor Library is locked by Super Admin or your clinic plan"
         );
       }
     }
@@ -120,6 +122,16 @@ class LibraryController {
   @Get(":id")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR)
   async get(@Req() req: { user: User }, @Param("id") id: string) {
+    const isSuper = req.user.role === Role.SUPER_ADMIN;
+    const isPlatformAdmin = req.user.role === Role.ADMIN && !req.user.clinicId;
+    if (!isSuper) {
+      const controls = await loadEffectiveOrgControls(this.prisma, req.user);
+      if (!controls.libraryEnabled) {
+        throw new ServiceUnavailableException(
+          "Doctor Library is locked by Super Admin or your clinic plan"
+        );
+      }
+    }
     const item = await this.prisma.libraryItem.findUnique({
       where: { id },
       include: {
@@ -127,15 +139,18 @@ class LibraryController {
       },
     });
     if (!item) throw new NotFoundException("Library item not found");
-    const isAdmin =
-      req.user.role === Role.SUPER_ADMIN || req.user.role === Role.ADMIN;
-    if (!item.published && !isAdmin) throw new NotFoundException("Library item not found");
+    if (!item.published && !isSuper && !isPlatformAdmin) {
+      throw new NotFoundException("Library item not found");
+    }
     return item;
   }
 
   @Post()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
   create(@Req() req: { user: User }, @Body() dto: CreateLibraryDto) {
+    if (req.user.role === Role.ADMIN && req.user.clinicId) {
+      throw new ForbiddenException("Clinic admins cannot publish org library items");
+    }
     return this.prisma.libraryItem.create({
       data: {
         kind: dto.kind,
@@ -158,7 +173,14 @@ class LibraryController {
 
   @Patch(":id")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  async update(@Param("id") id: string, @Body() dto: UpdateLibraryDto) {
+  async update(
+    @Req() req: { user: User },
+    @Param("id") id: string,
+    @Body() dto: UpdateLibraryDto
+  ) {
+    if (req.user.role === Role.ADMIN && req.user.clinicId) {
+      throw new ForbiddenException("Clinic admins cannot edit org library items");
+    }
     try {
       return await this.prisma.libraryItem.update({
         where: { id },
@@ -185,7 +207,10 @@ class LibraryController {
 
   @Delete(":id")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  async remove(@Param("id") id: string) {
+  async remove(@Req() req: { user: User }, @Param("id") id: string) {
+    if (req.user.role === Role.ADMIN && req.user.clinicId) {
+      throw new ForbiddenException("Clinic admins cannot delete org library items");
+    }
     try {
       await this.prisma.libraryItem.delete({ where: { id } });
     } catch (err) {

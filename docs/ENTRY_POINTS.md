@@ -40,7 +40,8 @@ flowchart LR
 | **Assistant** | `apps/web-assistant` (:5174) | Serial · fee · vitals |
 | **Patient** | `apps/web-patient` · share link | No app install |
 | **Pharmacist** | `apps/web-pharmacy` · QR | Verify latest version |
-| **Admin** | `apps/web-admin` (:5173) | Doctors · Drug KB · audit |
+| **Admin** | `apps/web-admin` (:5173) | Doctors · Drug KB · plans · audit |
+| **Store (public)** | `apps/web-store` (:5180) | Download · register clinic · join staff |
 
 ```mermaid
 flowchart TB
@@ -49,7 +50,8 @@ flowchart TB
     Ast["Assistant<br/>web-assistant :5174<br/>Serial · fee · vitals"]:::assistant
     Pat["Patient<br/>web-patient · share link<br/>No app install"]:::patient
     Pha["Pharmacist<br/>web-pharmacy · QR<br/>Verify latest version"]:::pharmacy
-    Adm["Admin<br/>web-admin :5173<br/>Doctors · KB · audit"]:::admin
+    Adm["Admin<br/>web-admin :5173<br/>Doctors · KB · plans"]:::admin
+    Sto["Store<br/>web-store :5180<br/>Download · register"]:::store
   end
 
   API["API · Auth · RBAC · Sync · Audit"]
@@ -59,12 +61,14 @@ flowchart TB
   Pat --> API
   Pha --> API
   Adm --> API
+  Sto --> API
 
   classDef assistant fill:#1e3a5f,stroke:#60a5fa,color:#e2e8f0
   classDef doctor fill:#14532d,stroke:#4ade80,color:#e2e8f0
   classDef patient fill:#134e4a,stroke:#2dd4bf,color:#e2e8f0
   classDef pharmacy fill:#7c2d12,stroke:#fb923c,color:#e2e8f0
   classDef admin fill:#4c1d95,stroke:#c084fc,color:#e2e8f0
+  classDef store fill:#0f4c3a,stroke:#34d399,color:#e2e8f0
 ```
 
 ---

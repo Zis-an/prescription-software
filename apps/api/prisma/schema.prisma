@@ -30,6 +30,13 @@ enum LibraryKind {
   CASE_STUDY
 }
 
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String?   @unique
@@ -43,9 +50,12 @@ model User {
   specialty      String?   @default("general")
   role           Role
   isActive       Boolean   @default(true) @map("is_active")
+  clinicId       String?   @map("clinic_id")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
+  clinic                 Clinic?             @relation("ClinicStaff", fields: [clinicId], references: [id])
+  ownedClinics           Clinic[]            @relation("ClinicOwner")
   chambers               UserChamber[]
   prescriptions          Prescription[]      @relation("DoctorPrescriptions")
   auditLogs              AuditLog[]
@@ -54,9 +64,93 @@ model User {
   libraryItemsCreated    LibraryItem[]       @relation("LibraryAuthor")
   helperMessages         HelperMessage[]
   medicinePrefs          DoctorMedicinePref[]
+  subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
 
   @@index([role])
+  @@index([clinicId])
   @@map("users")
+}
+
+/// Tenant for per-clinic monthly subscription (covers all staff).
+model Clinic {
+  id          String   @id @default(uuid())
+  name        String
+  phone       String?
+  address     String?
+  inviteCode  String   @unique @map("invite_code")
+  ownerUserId String?  @map("owner_user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  owner         User?          @relation("ClinicOwner", fields: [ownerUserId], references: [id])
+  staff         User[]         @relation("ClinicStaff")
+  subscriptions Subscription[]
+
+  @@index([inviteCode])
+  @@map("clinics")
+}
+
+/// Super Admin–priced plan with feature entitlements (JSON booleans).
+model SubscriptionPlan {
+  id             String   @id @default(uuid())
+  name           String
+  nameBn         String?  @map("name_bn")
+  priceBdt       Int      @map("price_bdt")
+  currency       String   @default("BDT")
+  intervalMonths Int      @default(1) @map("interval_months")
+  /// Feature flags: helper, helperDiagnose, library, dictation, anatomy3d, medicineSearch, …
+  features       Json
+  maxDoctors     Int?     @map("max_doctors")
+  maxAssistants  Int?     @map("max_assistants")
+  isActive       Boolean  @default(true) @map("is_active")
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@index([isActive, sortOrder])
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid())
+  clinicId           String             @map("clinic_id")
+  planId             String             @map("plan_id")
+  status             SubscriptionStatus @default(PENDING)
+  currentPeriodStart DateTime?          @map("current_period_start")
+  currentPeriodEnd   DateTime?          @map("current_period_end")
+  paymentNote        String?            @map("payment_note")
+  activatedById      String?            @map("activated_by_id")
+  activatedAt        DateTime?          @map("activated_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  clinic      Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan        SubscriptionPlan @relation(fields: [planId], references: [id])
+  activatedBy User?            @relation("SubscriptionActivator", fields: [activatedById], references: [id])
+
+  @@index([clinicId, status])
+  @@index([status, createdAt])
+  @@map("subscriptions")
+}
+
+/// Published desktop installer metadata for the public store download CTA.
+model DesktopRelease {
+  id           String   @id @default(uuid())
+  version      String
+  platform     String   @default("win")
+  fileName     String   @map("file_name")
+  downloadUrl  String   @map("download_url")
+  sha256       String?
+  releaseNotes String?  @map("release_notes")
+  isLatest     Boolean  @default(false) @map("is_latest")
+  publishedAt  DateTime @default(now()) @map("published_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([platform, isLatest])
+  @@map("desktop_releases")
 }
 
 model Chamber {

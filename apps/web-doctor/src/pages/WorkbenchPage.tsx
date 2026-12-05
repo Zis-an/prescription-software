@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "../api/client";
 import type { MedicineHit, Patient, QueueRow, RxLineDraft } from "../api/types";
 import { ConflictPanel } from "../components/ConflictPanel";
@@ -30,7 +30,14 @@ import {
 } from "../lib/rxTemplates";
 import { getOrgPublicCached, loadOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
-import { enqueue, flush, getStatus, isNetworkError, listConflicts } from "../sync/engine";
+import {
+  enqueue,
+  flush,
+  getStatus,
+  isAuthError,
+  isNetworkError,
+  listConflicts,
+} from "../sync/engine";
 
 function newLine(hit?: MedicineHit): RxLineDraft {
   let line: RxLineDraft = {
@@ -94,6 +101,7 @@ export function WorkbenchPage() {
   const [prefsTick, setPrefsTick] = useState(0);
   const [orgTick, setOrgTick] = useState(0);
   const [history, setHistory] = useState<ReturnType<typeof localRxForPatient>>([]);
+  const selectGenRef = useRef(0);
 
   const alerts = useMemo(() => cdssAlerts(patient, lines), [patient, lines]);
   const prefs = useMemo(() => loadPrefs(), [prefsTick]);
@@ -174,7 +182,9 @@ export function WorkbenchPage() {
       if (!next) return;
       target = next;
     }
+    const gen = ++selectGenRef.current;
     setSelected(target);
+    setPatient(null);
     setLastShare(null);
     setForceCdss(false);
     setComplaint("");
@@ -187,8 +197,25 @@ export function WorkbenchPage() {
     setHits([]);
     try {
       // Always fetch full patient chart — queue payload can be thin / stale for allergies.
-      let p = await api.getPatient(target.patientId).catch(() => null);
-      if (!p && target.patient) p = target.patient;
+      let p: Patient | null = null;
+      try {
+        p = await api.getPatient(target.patientId);
+      } catch (ex) {
+        if (gen !== selectGenRef.current) return;
+        if (isAuthError(ex)) {
+          toast(ex instanceof Error ? ex.message : "Session expired", "err");
+          return;
+        }
+        // Network-only fallback to thin queue embed (no chronicMeds).
+        if (isNetworkError(ex) && target.patient) {
+          p = target.patient;
+          toast("Offline — using queue chart (allergies may be incomplete)", "err");
+        } else {
+          toast(ex instanceof Error ? ex.message : "Patient load failed", "err");
+          return;
+        }
+      }
+      if (gen !== selectGenRef.current) return;
       setPatient(p);
       if (p) {
         upsertLocalPatient(p);
@@ -196,16 +223,21 @@ export function WorkbenchPage() {
         setHistory(localRxForPatient(p.id));
         try {
           const remote = await api.prescriptionsForPatient(p.id);
+          if (gen !== selectGenRef.current) return;
           setHistory(remote);
         } catch {
           /* keep local */
         }
       }
-      if (String(target.status).toLowerCase() === "waiting") {
+      // Promote waiting/called into consult; leave current/done alone.
+      const st = String(target.status).toLowerCase();
+      if (st === "waiting" || st === "called") {
         await api.updateQueueStatus(target.id, "current");
+        if (gen !== selectGenRef.current) return;
         await refreshQueue();
       }
     } catch (ex) {
+      if (gen !== selectGenRef.current) return;
       toast(ex instanceof Error ? ex.message : "Patient load failed", "err");
     }
   }
@@ -394,17 +426,8 @@ export function WorkbenchPage() {
         .slice(0, 8)
         .toUpperCase();
       const now = new Date().toISOString();
-      enqueue("patient.upsert", {
-        id: patient.id,
-        name: patient.name,
-        nameBn: patient.nameBn,
-        phone: patient.phone,
-        ageYears: patient.ageYears,
-        sex: patient.sex,
-        allergies: patient.allergies || [],
-        conditions: patient.conditions || [],
-        updatedAt: now,
-      });
+      // Do not patient.upsert on offline Rx sign — a full replace with thin/empty
+      // allergies can wipe the server chart. Queue patients already exist server-side.
       enqueue("prescription.sign", {
         id: rxId,
         patientId: patient.id,

@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { Prisma, User } from "@prisma/client";
-import { loadOrgControls } from "../org/org.module";
+import { loadEffectiveOrgControls, loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   BulkRankingDto,
@@ -22,11 +22,17 @@ function normalizeDiscipline(raw?: string | null): string {
 export class MedicinesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async search(query: SearchQueryDto, doctorId?: string | null) {
-    const controls = await loadOrgControls(this.prisma);
+  async search(
+    query: SearchQueryDto,
+    doctorId?: string | null,
+    user?: User | null
+  ) {
+    const controls = user
+      ? await loadEffectiveOrgControls(this.prisma, user)
+      : await loadOrgControls(this.prisma);
     if (!controls.medicineSearchEnabled) {
       throw new ServiceUnavailableException(
-        "Medicine search is temporarily locked by Super Admin"
+        "Medicine search is temporarily locked by Super Admin or your clinic plan"
       );
     }
 

@@ -223,6 +223,7 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
   msg.textContent = "";
   try {
     const ageRaw = fd.get("ageYears");
+    const chamberId = document.getElementById("chamber")?.value || undefined;
     const created = await api("/patients", {
       method: "POST",
       body: JSON.stringify({
@@ -230,6 +231,7 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
         phone: fd.get("phone") || undefined,
         ageYears: ageRaw ? Number(ageRaw) : undefined,
         sex: fd.get("sex") || undefined,
+        chamberId: chamberId || undefined,
       }),
     });
     msg.textContent = `Created ${created.name} — select in queue form.`;

@@ -79,6 +79,8 @@ export function isAuthed(): boolean {
 export function clearAuth() {
   setToken("");
   setSession(null);
+  // Lazy import avoided circular init — dynamic clear of sponsor/org cache.
+  void import("../lib/orgControls").then((m) => m.clearOrgPublicCache?.());
 }
 
 export async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
@@ -101,6 +103,9 @@ export async function request<T = unknown>(path: string, options: RequestInit = 
 
   if (res.status === 401) {
     clearAuth();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("cos:auth-expired"));
+    }
     const msg = "Session expired — sign in again";
     recordError({ source: "api", message: msg, method, path, status: 401 });
     throw new Error(msg);
@@ -388,7 +393,7 @@ export function patientShareUrl(shareToken: string): string {
   const base =
     window.CLINICAL_OS_PATIENT_URL ||
     import.meta.env.VITE_PATIENT_URL ||
-    "http://localhost:5175";
+    "http://127.0.0.1:5175";
   return `${String(base).replace(/\/$/, "")}/?token=${encodeURIComponent(shareToken)}`;
 }
 

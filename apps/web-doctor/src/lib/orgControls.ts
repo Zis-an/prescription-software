@@ -77,6 +77,11 @@ export function applyOrgBrand(brand: OrgPublic["brand"]) {
   root.style.setProperty("--brand-soft", brand.soft);
 }
 
+/** Drop in-memory org cache (call on logout / doctor switch). */
+export function clearOrgPublicCache() {
+  cached = null;
+}
+
 function asSponsor(raw: unknown): OrgSponsor {
   const s = (raw && typeof raw === "object" ? raw : {}) as Partial<OrgSponsor>;
   return {

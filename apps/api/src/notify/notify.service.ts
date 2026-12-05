@@ -69,7 +69,7 @@ export class NotifyService {
     return (
       this.config.get<string>("PATIENT_SHARE_BASE_URL") ||
       this.config.get<string>("VITE_PATIENT_URL") ||
-      "http://localhost:5175"
+      "http://127.0.0.1:5175"
     ).replace(/\/$/, "");
   }
 

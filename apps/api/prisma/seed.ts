@@ -105,6 +105,7 @@ async function upsertUser(data: {
   password?: string;
   bmdcNumber?: string;
   specialty?: string;
+  clinicId?: string;
 }) {
   const passwordHash = data.password ? await bcrypt.hash(data.password, 10) : null;
   const existing = await prisma.user.findFirst({
@@ -127,6 +128,7 @@ async function upsertUser(data: {
         passwordHash: passwordHash ?? existing.passwordHash,
         bmdcNumber: data.bmdcNumber,
         specialty: data.specialty ?? existing.specialty ?? "general",
+        clinicId: data.clinicId ?? existing.clinicId,
         isActive: true,
       },
     });
@@ -141,9 +143,44 @@ async function upsertUser(data: {
       passwordHash,
       bmdcNumber: data.bmdcNumber,
       specialty: data.specialty || "general",
+      clinicId: data.clinicId,
     },
   });
 }
+
+const PLAN_FEATURES_STARTER = {
+  helper: true,
+  helperDiagnose: false,
+  library: true,
+  dictation: false,
+  anatomy3d: false,
+  medicineSearch: true,
+  prescriptionSign: true,
+  patientRegister: true,
+  queue: true,
+  share: true,
+  print: true,
+  syncPush: true,
+};
+
+const PLAN_FEATURES_PRO = {
+  helper: true,
+  helperDiagnose: true,
+  library: true,
+  dictation: true,
+  anatomy3d: true,
+  medicineSearch: true,
+  prescriptionSign: true,
+  patientRegister: true,
+  queue: true,
+  share: true,
+  print: true,
+  syncPush: true,
+};
+
+const PLAN_FEATURES_PLUS = {
+  ...PLAN_FEATURES_PRO,
+};
 
 async function main() {
   // 0 / unset = entire DGDA pack (~50k). Set MEDICINE_SEED_LIMIT=3000 for a smaller demo.
@@ -880,7 +917,7 @@ async function main() {
     {
       patientId: patientAsthma.id,
       serial: 2,
-      status: "called",
+      status: "current",
       feeBdt: 800,
       vitals: { bp: "118/74", pulse: 96, tempC: 37.2, spo2: 95, rr: 22 },
     },
@@ -952,7 +989,7 @@ async function main() {
     {
       patientId: patientMulti.id,
       serial: 3,
-      status: "called",
+      status: "current",
       feeBdt: 600,
       vitals: { bp: "128/82", pulse: 90, spo2: 96 },
     },
@@ -1449,6 +1486,166 @@ Numbers are also in Helper → Contacts.`,
     }
   }
 
+  // —— Billing: plans, demo clinic subscription, desktop release ——
+  const planStarter = await prisma.subscriptionPlan.upsert({
+    where: { id: "plan-starter-seed" },
+    create: {
+      id: "plan-starter-seed",
+      name: "Starter",
+      nameBn: "স্টার্টার",
+      priceBdt: 1499,
+      intervalMonths: 1,
+      features: PLAN_FEATURES_STARTER,
+      maxDoctors: 2,
+      maxAssistants: 2,
+      isActive: true,
+      sortOrder: 10,
+    },
+    update: {
+      priceBdt: 1499,
+      features: PLAN_FEATURES_STARTER,
+      isActive: true,
+    },
+  });
+  const planPro = await prisma.subscriptionPlan.upsert({
+    where: { id: "plan-pro-seed" },
+    create: {
+      id: "plan-pro-seed",
+      name: "Pro",
+      nameBn: "প্রো",
+      priceBdt: 3499,
+      intervalMonths: 1,
+      features: PLAN_FEATURES_PRO,
+      maxDoctors: 8,
+      maxAssistants: 8,
+      isActive: true,
+      sortOrder: 20,
+    },
+    update: {
+      priceBdt: 3499,
+      features: PLAN_FEATURES_PRO,
+      isActive: true,
+    },
+  });
+  await prisma.subscriptionPlan.upsert({
+    where: { id: "plan-plus-seed" },
+    create: {
+      id: "plan-plus-seed",
+      name: "Clinic Plus",
+      nameBn: "ক্লিনিক প্লাস",
+      priceBdt: 6999,
+      intervalMonths: 1,
+      features: PLAN_FEATURES_PLUS,
+      maxDoctors: 25,
+      maxAssistants: 25,
+      isActive: true,
+      sortOrder: 30,
+    },
+    update: {
+      priceBdt: 6999,
+      features: PLAN_FEATURES_PLUS,
+      isActive: true,
+    },
+  });
+
+  let demoClinic = await prisma.clinic.findFirst({ where: { inviteCode: "DEMOCLIN" } });
+  if (!demoClinic) {
+    demoClinic = await prisma.clinic.create({
+      data: {
+        name: "Green Life Demo Clinic",
+        phone: "+8801711000087",
+        address: "Dhaka",
+        inviteCode: "DEMOCLIN",
+        ownerUserId: doctor.id,
+      },
+    });
+  } else {
+    demoClinic = await prisma.clinic.update({
+      where: { id: demoClinic.id },
+      data: { ownerUserId: doctor.id, name: "Green Life Demo Clinic" },
+    });
+  }
+
+  const staffIds = [
+    doctor.id,
+    ...doctors.slice(1).map((d) => d.id),
+    ...assistants.map((a) => a.id),
+  ];
+  const clinicAdmin = await prisma.user.findFirst({
+    where: { email: "clinic.admin@clinicalos.local" },
+  });
+  if (clinicAdmin) staffIds.push(clinicAdmin.id);
+  await prisma.user.updateMany({
+    where: { id: { in: staffIds } },
+    data: { clinicId: demoClinic.id },
+  });
+
+  const periodStart = new Date();
+  const periodEnd = new Date();
+  periodEnd.setMonth(periodEnd.getMonth() + 12);
+  const existingSub = await prisma.subscription.findFirst({
+    where: { clinicId: demoClinic.id, status: "ACTIVE" },
+    orderBy: { activatedAt: "desc" },
+  });
+  if (!existingSub) {
+    await prisma.subscription.create({
+      data: {
+        clinicId: demoClinic.id,
+        planId: planPro.id,
+        status: "ACTIVE",
+        currentPeriodStart: periodStart,
+        currentPeriodEnd: periodEnd,
+        paymentNote: "Seed demo — pre-activated",
+        activatedById: superAdmin.id,
+        activatedAt: periodStart,
+      },
+    });
+  } else {
+    // Keep demo clinic-day logins working on re-seed (extend period + pin Pro).
+    await prisma.subscription.update({
+      where: { id: existingSub.id },
+      data: {
+        planId: planPro.id,
+        currentPeriodStart: periodStart,
+        currentPeriodEnd: periodEnd,
+        paymentNote: existingSub.paymentNote || "Seed demo — pre-activated",
+      },
+    });
+  }
+
+  const downloadUrl =
+    process.env.DESKTOP_DOWNLOAD_URL ||
+    "https://updates.clinicalos.local/desktop/ClinicalOS-Setup-0.1.0.exe";
+  await prisma.desktopRelease.updateMany({
+    where: { platform: "win", isLatest: true },
+    data: { isLatest: false },
+  });
+  const existingRel = await prisma.desktopRelease.findFirst({
+    where: { version: "0.1.0", platform: "win" },
+  });
+  if (existingRel) {
+    await prisma.desktopRelease.update({
+      where: { id: existingRel.id },
+      data: {
+        downloadUrl,
+        fileName: "ClinicalOS-Setup-0.1.0.exe",
+        isLatest: true,
+        releaseNotes: "Phase 1 demo installer (host the real NSIS on your update feed).",
+      },
+    });
+  } else {
+    await prisma.desktopRelease.create({
+      data: {
+        version: "0.1.0",
+        platform: "win",
+        fileName: "ClinicalOS-Setup-0.1.0.exe",
+        downloadUrl,
+        isLatest: true,
+        releaseNotes: "Phase 1 demo installer (host the real NSIS on your update feed).",
+      },
+    });
+  }
+
   // eslint-disable-next-line no-console
   console.log("Seed complete:", {
     superAdmin: superAdmin.email,
@@ -1457,6 +1654,8 @@ Numbers are also in Helper → Contacts.`,
     assistants: assistants.map((a) => a.fullName),
     pharmacist: pharmacist.email,
     patientUser: patientUser.phone,
+    clinic: { name: demoClinic.name, inviteCode: demoClinic.inviteCode, plan: planPro.name },
+    plans: [planStarter.name, planPro.name, "Clinic Plus"],
     chambers: chambers.map((c) => c.name),
     counts: {
       users: await prisma.user.count(),
@@ -1472,7 +1671,9 @@ Numbers are also in Helper → Contacts.`,
     loginHints: {
       doctorOtp: "+8801711000000 / OTP 123456 / BMDC A-54321",
       assistant: "assistant@clinicalos.local / Assistant123!",
-      admin: "admin@clinicalos.local / Admin123!",
+      admin: "admin@clinicalos.local / Admin123! (platform ADMIN, no clinic)",
+      clinicAdmin: "clinic.admin@clinicalos.local / Admin123! (demo clinic ADMIN)",
+      superAdmin: "superadmin@clinicalos.local / SuperAdmin123!",
     },
   });
 }

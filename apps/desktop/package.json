@@ -9,7 +9,7 @@
   "productName": "Clinical OS",
   "scripts": {
     "postinstall": "node scripts/ensure-electron.js",
-    "build:panels": "npm run build --prefix ../web-admin && npm run build --prefix ../web-assistant && npm run build --prefix ../web-patient && npm run build --prefix ../web-pharmacy && npm run build --prefix ../web-doctor",
+    "build:panels": "npm run build --prefix ../web-admin && npm run build --prefix ../web-assistant && npm run build --prefix ../web-patient && npm run build --prefix ../web-pharmacy && npm run build --prefix ../web-doctor && npm run build --prefix ../web-store",
     "dev": "npm run build:panels && npm run build:main && electron .",
     "dev:main": "npm run build:main && electron .",
     "dev:watch": "tsc -p tsconfig.json --watch",
@@ -97,6 +97,13 @@
       {
         "from": "../web-pharmacy/dist",
         "to": "ui/pharmacy",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../web-store/dist",
+        "to": "ui/store",
         "filter": [
           "**/*"
         ]

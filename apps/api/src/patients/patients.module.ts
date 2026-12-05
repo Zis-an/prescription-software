@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Module,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -16,11 +18,23 @@ import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
-import { loadOrgControls } from "../org/org.module";
+import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class CreatePatientDto {
   @IsString() name!: string;
+  @IsOptional() @IsString() nameBn?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsInt() ageYears?: number;
+  @IsOptional() @IsString() sex?: string;
+  @IsOptional() @IsArray() allergies?: string[];
+  @IsOptional() @IsArray() conditions?: string[];
+  /** Chamber used for intake — resolves ownerDoctorId for assistant creates. */
+  @IsOptional() @IsString() chamberId?: string;
+}
+
+class UpdatePatientDto {
+  @IsOptional() @IsString() name?: string;
   @IsOptional() @IsString() nameBn?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsInt() ageYears?: number;
@@ -36,7 +50,7 @@ class PatientsController {
 
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
-  search(@Query("q") q?: string) {
+  search(@Req() req: { user: User }, @Query("q") q?: string) {
     const where = q
       ? {
           OR: [
@@ -45,23 +59,32 @@ class PatientsController {
           ],
         }
       : {};
+    const clinical = req.user.role !== Role.ASSISTANT;
     return this.prisma.patient.findMany({
       where,
       orderBy: { updatedAt: "desc" },
       take: 50,
-      // Assistants must not get clinical depth via this list — strip heavy fields in a later pass;
-      // allergies/conditions stay for doctor; assistant UI simply won't display them.
-      select: {
-        id: true,
-        name: true,
-        nameBn: true,
-        phone: true,
-        ageYears: true,
-        sex: true,
-        allergies: true,
-        conditions: true,
-        updatedAt: true,
-      },
+      select: clinical
+        ? {
+            id: true,
+            name: true,
+            nameBn: true,
+            phone: true,
+            ageYears: true,
+            sex: true,
+            allergies: true,
+            conditions: true,
+            updatedAt: true,
+          }
+        : {
+            id: true,
+            name: true,
+            nameBn: true,
+            phone: true,
+            ageYears: true,
+            sex: true,
+            updatedAt: true,
+          },
     });
   }
 
@@ -102,16 +125,85 @@ class PatientsController {
   @Post()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
   async create(@Req() req: { user: User }, @Body() dto: CreatePatientDto) {
-    const controls = await loadOrgControls(this.prisma);
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
     if (!controls.patientRegisterEnabled) {
       throw new ServiceUnavailableException(
-        "Patient registration is temporarily locked by Super Admin"
+        "Patient registration is temporarily locked by Super Admin or your clinic plan"
       );
+    }
+    const { chamberId, ...fields } = dto;
+    let ownerDoctorId: string | undefined =
+      req.user.role === Role.DOCTOR ? req.user.id : undefined;
+    if (!ownerDoctorId && chamberId) {
+      const link = await this.prisma.userChamber.findFirst({
+        where: { chamberId, user: { role: Role.DOCTOR, isActive: true } },
+        select: { userId: true },
+        orderBy: { userId: "asc" },
+      });
+      ownerDoctorId = link?.userId;
+    }
+    if (!ownerDoctorId && req.user.role === Role.ASSISTANT) {
+      const mine = await this.prisma.userChamber.findMany({
+        where: { userId: req.user.id },
+        select: { chamberId: true },
+      });
+      const chamberIds = mine.map((m) => m.chamberId);
+      if (chamberIds.length) {
+        const link = await this.prisma.userChamber.findFirst({
+          where: {
+            chamberId: { in: chamberIds },
+            user: { role: Role.DOCTOR, isActive: true },
+          },
+          select: { userId: true },
+        });
+        ownerDoctorId = link?.userId;
+      }
     }
     return this.prisma.patient.create({
       data: {
-        ...dto,
-        ownerDoctorId: req.user.role === Role.DOCTOR ? req.user.id : undefined,
+        ...fields,
+        ownerDoctorId,
+      },
+    });
+  }
+
+  @Patch(":id")
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
+  async update(
+    @Req() req: { user: User },
+    @Param("id") id: string,
+    @Body() dto: UpdatePatientDto
+  ) {
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
+    if (!controls.patientRegisterEnabled) {
+      throw new ServiceUnavailableException(
+        "Patient updates are temporarily locked by Super Admin or your clinic plan"
+      );
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+      throw new NotFoundException("Patient not found");
+    }
+    const existing = await this.prisma.patient.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException("Patient not found");
+
+    const clinicalOk =
+      req.user.role === Role.DOCTOR ||
+      req.user.role === Role.ADMIN ||
+      req.user.role === Role.SUPER_ADMIN;
+    if (!clinicalOk && (dto.allergies !== undefined || dto.conditions !== undefined)) {
+      throw new ForbiddenException("Assistants cannot edit allergies or conditions");
+    }
+
+    return this.prisma.patient.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.nameBn !== undefined ? { nameBn: dto.nameBn } : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+        ...(dto.ageYears !== undefined ? { ageYears: dto.ageYears } : {}),
+        ...(dto.sex !== undefined ? { sex: dto.sex } : {}),
+        ...(clinicalOk && dto.allergies !== undefined ? { allergies: dto.allergies } : {}),
+        ...(clinicalOk && dto.conditions !== undefined ? { conditions: dto.conditions } : {}),
       },
     });
   }

@@ -16,7 +16,7 @@ import { Prisma, Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
-import { loadOrgControls } from "../org/org.module";
+import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { findingsToPlainReport, translateTechnicalText } from "./plain-english";
 import { runSystemDiagnose } from "./system-diagnose";
@@ -200,10 +200,10 @@ class HelperController {
 
   @Post("ask")
   async ask(@Req() req: { user: User }, @Body() dto: AskHelperDto) {
-    const controls = await loadOrgControls(this.prisma);
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
     if (!controls.helperEnabled) {
       throw new ServiceUnavailableException(
-        "Clinical Support / Helper is locked by Super Admin"
+        "Clinical Support / Helper is locked by Super Admin or your clinic plan"
       );
     }
     const replyMode = dto.replyMode === "voice" ? "voice" : "text";
@@ -221,10 +221,10 @@ class HelperController {
   /** Self-check: DB/migrations + translate client/server errors into plain English. */
   @Post("diagnose")
   async diagnose(@Req() req: { user: User }, @Body() dto: DiagnoseHelperDto) {
-    const controls = await loadOrgControls(this.prisma);
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
     if (!controls.helperEnabled || !controls.helperDiagnoseEnabled) {
       throw new ServiceUnavailableException(
-        "System diagnose is locked by Super Admin"
+        "System diagnose is locked by Super Admin or your clinic plan"
       );
     }
     const replyMode = dto.replyMode === "voice" ? "voice" : "text";

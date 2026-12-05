@@ -41,18 +41,29 @@ export function saveEhr(ehr: LocalEhr) {
 }
 
 export async function hydrateEhr(): Promise<LocalEhr> {
+  const local = loadEhr();
   if (window.clinicalOSDesktop?.localDbGet) {
     try {
       const raw = await window.clinicalOSDesktop.localDbGet(EHR_KEY);
       if (raw) {
-        localStorage.setItem(EHR_KEY, raw);
-        return { ...blank(), ...JSON.parse(raw) } as LocalEhr;
+        const desktop = { ...blank(), ...JSON.parse(raw) } as LocalEhr;
+        const localMs = stampMs(local.updatedAt);
+        const deskMs = stampMs(desktop.updatedAt);
+        // Keep whichever store is newer — never clobber fresher localStorage.
+        if (deskMs > localMs) {
+          localStorage.setItem(EHR_KEY, raw);
+          return desktop;
+        }
+        if (localMs > deskMs && local.updatedAt) {
+          void window.clinicalOSDesktop.localDbSet?.(EHR_KEY, JSON.stringify(local));
+        }
+        return local;
       }
     } catch {
       /* ignore */
     }
   }
-  return loadEhr();
+  return local;
 }
 
 function stampMs(value: unknown) {
@@ -62,20 +73,23 @@ function stampMs(value: unknown) {
 }
 
 function mapPatient(p: Record<string, unknown>): Patient {
-  return {
+  const mapped: Patient = {
     id: String(p.id),
     name: String(p.name || ""),
     nameBn: String(p.nameBn || ""),
     ageYears: (p.ageYears as number | null) ?? null,
     sex: String(p.sex || ""),
     phone: String(p.phone || ""),
-    allergies: (p.allergies as string[]) || [],
-    conditions: (p.conditions as string[]) || [],
+    allergies: Array.isArray(p.allergies) ? (p.allergies as string[]) : [],
+    conditions: Array.isArray(p.conditions) ? (p.conditions as string[]) : [],
     lastVisit: p.updatedAt ? String(p.updatedAt).slice(0, 10) : "",
     bloodGroup: String(p.bloodGroup || ""),
     address: String(p.address || ""),
-    chronicMeds: (p.chronicMeds as string[]) || [],
+    // Only set when the payload includes it — sync pull omits chronicMeds
+    // (computed on GET /patients/:id). Callers merge with local row.
+    chronicMeds: Array.isArray(p.chronicMeds) ? (p.chronicMeds as string[]) : [],
   };
+  return mapped;
 }
 
 function mapRx(rx: Record<string, unknown>): Prescription {
@@ -158,7 +172,16 @@ export function applyPullToEhr(
       ehr.patients.push(mapped);
       merged += 1;
     } else if (stampMs(sp.updatedAt) >= stampMs(ehr.patients[idx].lastVisit)) {
-      ehr.patients[idx] = { ...ehr.patients[idx], ...mapped };
+      const prev = ehr.patients[idx];
+      // Sync pull never sends chronicMeds — keep local chips unless payload has them.
+      const chronicMeds = Array.isArray(sp.chronicMeds)
+        ? (sp.chronicMeds as string[])
+        : prev.chronicMeds || [];
+      const allergies = Array.isArray(sp.allergies) ? mapped.allergies : prev.allergies || [];
+      const conditions = Array.isArray(sp.conditions)
+        ? mapped.conditions
+        : prev.conditions || [];
+      ehr.patients[idx] = { ...prev, ...mapped, allergies, conditions, chronicMeds };
       merged += 1;
     }
   }

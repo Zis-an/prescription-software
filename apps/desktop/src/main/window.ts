@@ -41,8 +41,8 @@ function resolveInjectedApiUrl(pageUrl?: string): string {
     const m = raw.match(/^(https?:\/\/(?:localhost|127\.0\.0\.1)):(\d+)\b/i);
     if (m) {
       const port = Number(m[2]);
-      // Doctor :5177 and role panels :5173–5176 all proxy /api → Nest
-      if (port >= 5173 && port <= 5177) {
+      // Doctor :5177, role panels :5173–5176, store :5180 — all proxy /api → Nest
+      if ((port >= 5173 && port <= 5177) || port === 5180) {
         return `${m[1]}:${port}/api`;
       }
     }
@@ -54,7 +54,7 @@ function injectApiUrl(win: BrowserWindow) {
   const api = resolveInjectedApiUrl(win.webContents.getURL());
   const patient =
     process.env.CLINICAL_OS_PATIENT_URL ||
-    "http://localhost:5175";
+    "http://127.0.0.1:5175";
   win.webContents
     .executeJavaScript(
       `window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};
@@ -99,7 +99,13 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
               ? null
               : "login.html";
 
-    if (options.entry === "admin" || options.entry === "assistant" || options.entry === "patient" || options.entry === "pharmacy") {
+    if (
+      options.entry === "admin" ||
+      options.entry === "assistant" ||
+      options.entry === "patient" ||
+      options.entry === "pharmacy" ||
+      options.entry === "store"
+    ) {
       await openPanelWindow(options.entry);
       // Still load doctor login as main
       await win.loadFile(resolveDoctorPage("login.html"));
@@ -132,6 +138,7 @@ const PANEL_TITLES: Record<PanelKind, string> = {
   assistant: "Clinical OS — Assistant",
   patient: "Clinical OS — Patient",
   pharmacy: "Clinical OS — Pharmacy",
+  store: "Clinical OS — Store",
 };
 
 export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {

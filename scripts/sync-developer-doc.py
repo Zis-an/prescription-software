@@ -80,6 +80,12 @@ KNOWN_MODULES: list[dict[str, str]] = [
         "maturity": "Implemented (foundation port)",
     },
     {
+        "name": "web-store",
+        "path": "apps/web-store",
+        "role": "Public store: Windows download, plans, clinic register, staff invite join",
+        "maturity": "Implemented (foundation)",
+    },
+    {
         "name": "clinical-os-doctor",
         "path": "app-templates/frontend/clinical-os-doctor",
         "role": "Doctor HTML prototype (full Phase A–D speed UI; default Electron load)",

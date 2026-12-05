@@ -48,6 +48,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const onExpired = () => setSession(null);
+    window.addEventListener("cos:auth-expired", onExpired);
+    return () => window.removeEventListener("cos:auth-expired", onExpired);
+  }, []);
+
   const logout = useCallback(() => {
     api.logout();
     setSession(null);

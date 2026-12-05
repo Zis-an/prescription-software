@@ -62,7 +62,11 @@ async function api(path, options = {}) {
   const res = await fetch(`${API}${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(err.message || JSON.stringify(err));
+    const msg =
+      (typeof err.message === "string" && err.message) ||
+      (Array.isArray(err.message) && err.message.join(", ")) ||
+      JSON.stringify(err);
+    throw new Error(msg);
   }
   if (res.status === 204) return null;
   return res.json();
@@ -73,6 +77,18 @@ function showApp(show) {
   document.getElementById("app-view").hidden = !show;
 }
 
+function resetAdminViews() {
+  document.querySelectorAll("aside .nav").forEach((b) => b.classList.remove("active"));
+  const dashNav = document.querySelector('aside .nav[data-view="dashboard"]');
+  if (dashNav) dashNav.classList.add("active");
+  document.querySelectorAll("main .view").forEach((v) => {
+    v.hidden = true;
+    if (v.id !== "view-dashboard") v.innerHTML = "";
+  });
+  const dash = document.getElementById("view-dashboard");
+  if (dash) dash.hidden = false;
+}
+
 async function bootSession() {
   if (!state.token) return showApp(false);
   try {
@@ -81,9 +97,12 @@ async function bootSession() {
       throw new Error("Admin role required");
     }
     document.getElementById("whoami").textContent = `${state.user.fullName} · ${state.user.role}`;
-    document.querySelectorAll('aside .nav[data-view="controls"]').forEach((btn) => {
+    document.querySelectorAll(
+      'aside .nav[data-view="controls"], aside .nav[data-view="plans"], aside .nav[data-view="subscriptions"], aside .nav[data-view="releases"]'
+    ).forEach((btn) => {
       btn.hidden = state.user.role !== "SUPER_ADMIN";
     });
+    resetAdminViews();
     showApp(true);
     try {
       await renderDashboard();
@@ -98,6 +117,7 @@ async function bootSession() {
   } catch (err) {
     state.token = "";
     localStorage.removeItem("cos.admin.token");
+    resetAdminViews();
     showApp(false);
     const errEl = document.getElementById("login-error");
     if (errEl && err.message) {
@@ -131,19 +151,28 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
 
 document.getElementById("logout").addEventListener("click", () => {
   state.token = "";
+  state.user = null;
   localStorage.removeItem("cos.admin.token");
+  resetAdminViews();
   showApp(false);
 });
 
 document.querySelectorAll("aside .nav").forEach((btn) => {
   btn.addEventListener("click", async () => {
+    const view = btn.dataset.view;
+    const superOnly = ["controls", "plans", "subscriptions", "releases"];
+    if (superOnly.includes(view) && state.user?.role !== "SUPER_ADMIN") {
+      return;
+    }
     document.querySelectorAll("aside .nav").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
-    const view = btn.dataset.view;
     document.querySelectorAll("main .view").forEach((v) => (v.hidden = true));
     document.getElementById(`view-${view}`).hidden = false;
     if (view === "dashboard") await renderDashboard();
     if (view === "controls") await renderControls();
+    if (view === "plans") await renderPlans();
+    if (view === "subscriptions") await renderSubscriptions();
+    if (view === "releases") await renderReleases();
     if (view === "users") await renderUsers();
     if (view === "chambers") await renderChambers();
     if (view === "medicines") await renderMedicines();
@@ -153,6 +182,446 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "audit") await renderAudit();
   });
 });
+
+const PLAN_FEATURE_KEYS = [
+  "helper",
+  "helperDiagnose",
+  "library",
+  "dictation",
+  "anatomy3d",
+  "medicineSearch",
+  "prescriptionSign",
+  "patientRegister",
+  "queue",
+  "share",
+  "print",
+  "syncPush",
+];
+
+const PLAN_FEATURE_LABELS = {
+  helper: "Helper",
+  helperDiagnose: "Diagnose",
+  library: "Library",
+  dictation: "Mic / dictation",
+  anatomy3d: "Anatomy 3D",
+  medicineSearch: "Medicine search",
+  prescriptionSign: "Rx sign",
+  patientRegister: "Patient register",
+  queue: "Queue",
+  share: "Share",
+  print: "Print",
+  syncPush: "Sync push",
+};
+
+function featureChecks(prefix, features = {}) {
+  return `<div class="feat-grid" data-features="${prefix}">
+    ${PLAN_FEATURE_KEYS.map(
+      (k) => `<label class="feat-check"><input type="checkbox" data-feat="${k}" ${
+        features[k] !== false ? "checked" : ""
+      }/> <span>${PLAN_FEATURE_LABELS[k] || k}</span></label>`
+    ).join("")}
+  </div>`;
+}
+
+function readFeatures(root) {
+  const out = {};
+  for (const k of PLAN_FEATURE_KEYS) {
+    const input = root.querySelector(`input[data-feat="${k}"]`);
+    out[k] = !!(input && input.checked);
+  }
+  return out;
+}
+
+function statusPill(status) {
+  const s = String(status || "").toUpperCase();
+  const cls =
+    s === "ACTIVE"
+      ? "ok"
+      : s === "PENDING"
+        ? "warn"
+        : s === "CANCELLED" || s === "PAST_DUE"
+          ? "bad"
+          : "";
+  return `<span class="pill ${cls}">${escapeHtml(s || "—")}</span>`;
+}
+
+async function renderPlans() {
+  const el = document.getElementById("view-plans");
+  if (state.user.role !== "SUPER_ADMIN") {
+    el.innerHTML = `<div class="bar"><h2>Plans</h2></div>
+      <p class="error">Only SUPER_ADMIN can manage subscription plans and pricing.</p>`;
+    return;
+  }
+  const plans = await api("/billing/plans/all");
+  el.innerHTML = `
+    <div class="bar"><h2>Subscription plans</h2></div>
+    <p class="lede muted">Prices in BDT. Feature ticks become clinic entitlements (ANDed with Super controls).</p>
+
+    <section class="card billing-panel">
+      <header class="panel-head">
+        <h3>Create plan</h3>
+        <p class="muted small">New catalog entry for the public store.</p>
+      </header>
+      <form id="create-plan" class="stack">
+        <div class="form-grid form-grid-4">
+          <label><span>Name</span><input name="name" required placeholder="Pro" /></label>
+          <label><span>Name (BN)</span><input name="nameBn" placeholder="প্রো" /></label>
+          <label><span>Price (BDT)</span><input name="priceBdt" type="number" min="0" value="1990" required /></label>
+          <label><span>Interval (months)</span><input name="intervalMonths" type="number" min="1" value="1" /></label>
+          <label><span>Max doctors</span><input name="maxDoctors" type="number" min="1" placeholder="Unlimited" /></label>
+          <label><span>Max assistants</span><input name="maxAssistants" type="number" min="1" placeholder="Unlimited" /></label>
+          <label><span>Sort order</span><input name="sortOrder" type="number" value="100" /></label>
+        </div>
+        <div class="feat-block">
+          <div class="field-label">Features included</div>
+          ${featureChecks("create")}
+        </div>
+        <div class="panel-actions">
+          <button type="submit">Create plan</button>
+          <p id="plan-create-msg" class="muted small" role="status"></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="billing-list">
+      <div class="bar tight">
+        <h3>Existing plans</h3>
+        <span class="muted small">${plans.length} plan${plans.length === 1 ? "" : "s"}</span>
+      </div>
+      ${
+        plans.length
+          ? plans
+              .map(
+                (p) => `<article class="card plan-editor" data-plan-id="${p.id}">
+          <header class="plan-editor-head">
+            <div class="plan-editor-title">
+              <strong>${escapeHtml(p.name)}</strong>
+              ${p.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Off</span>'}
+              <span class="muted small">৳${Number(p.priceBdt).toLocaleString("en-BD")} / ${p.intervalMonths || 1} mo</span>
+            </div>
+            <button type="button" class="plan-save">Save changes</button>
+          </header>
+          <div class="form-grid form-grid-4">
+            <label><span>Name</span><input class="plan-name" value="${escapeAttr(p.name)}" /></label>
+            <label><span>Name (BN)</span><input class="plan-name-bn" value="${escapeAttr(p.nameBn || "")}" placeholder="Optional" /></label>
+            <label><span>Price (BDT)</span><input class="plan-price" type="number" min="0" value="${p.priceBdt}" /></label>
+            <label><span>Interval (months)</span><input class="plan-interval" type="number" min="1" value="${p.intervalMonths || 1}" /></label>
+            <label><span>Max doctors</span><input class="plan-max-d" type="number" min="1" value="${p.maxDoctors ?? ""}" placeholder="Unlimited" /></label>
+            <label><span>Max assistants</span><input class="plan-max-a" type="number" min="1" value="${p.maxAssistants ?? ""}" placeholder="Unlimited" /></label>
+            <label class="check-inline"><span>Listed in store</span>
+              <span class="check-row"><input class="plan-active" type="checkbox" ${p.isActive ? "checked" : ""}/> Active</span>
+            </label>
+          </div>
+          <div class="feat-block">
+            <div class="field-label">Features</div>
+            ${featureChecks(`edit-${p.id}`, p.features)}
+          </div>
+        </article>`
+              )
+              .join("")
+          : `<div class="card empty-state"><p class="muted">No plans yet — create one above.</p></div>`
+      }
+    </section>`;
+
+  document.getElementById("create-plan").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const msg = document.getElementById("plan-create-msg");
+    try {
+      await api("/billing/plans", {
+        method: "POST",
+        body: JSON.stringify({
+          name: String(fd.get("name") || "").trim(),
+          nameBn: String(fd.get("nameBn") || "").trim() || undefined,
+          priceBdt: Number(fd.get("priceBdt")),
+          intervalMonths: Number(fd.get("intervalMonths") || 1),
+          maxDoctors: fd.get("maxDoctors") ? Number(fd.get("maxDoctors")) : undefined,
+          maxAssistants: fd.get("maxAssistants") ? Number(fd.get("maxAssistants")) : undefined,
+          sortOrder: Number(fd.get("sortOrder") || 100),
+          features: readFeatures(e.target),
+        }),
+      });
+      msg.textContent = "Plan created.";
+      await renderPlans();
+    } catch (err) {
+      msg.textContent = err.message;
+    }
+  });
+
+  el.querySelectorAll(".plan-save").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const card = btn.closest(".plan-editor");
+      const id = card.dataset.planId;
+      try {
+        const maxD = card.querySelector(".plan-max-d").value;
+        const maxA = card.querySelector(".plan-max-a").value;
+        await api(`/billing/plans/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: card.querySelector(".plan-name").value.trim(),
+            nameBn: card.querySelector(".plan-name-bn").value.trim() || null,
+            priceBdt: Number(card.querySelector(".plan-price").value),
+            intervalMonths: Number(card.querySelector(".plan-interval").value || 1),
+            maxDoctors: maxD ? Number(maxD) : null,
+            maxAssistants: maxA ? Number(maxA) : null,
+            isActive: card.querySelector(".plan-active").checked,
+            features: readFeatures(card),
+          }),
+        });
+        await renderPlans();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+function escapeAttr(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeHtml(s) {
+  return escapeAttr(s).replace(/'/g, "&#39;");
+}
+
+function safeHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw || ""));
+    if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+  } catch {
+    /* ignore */
+  }
+  return "";
+}
+
+async function renderSubscriptions() {
+  const el = document.getElementById("view-subscriptions");
+  if (state.user.role !== "SUPER_ADMIN") {
+    el.innerHTML = `<div class="bar"><h2>Subscriptions</h2></div>
+      <p class="error">Only SUPER_ADMIN can activate clinic subscriptions.</p>`;
+    return;
+  }
+  const status = el.dataset.filterStatus || "";
+  const q = status ? `?status=${encodeURIComponent(status)}` : "";
+  const rows = await api(`/billing/subscriptions${q}`);
+  el.innerHTML = `
+    <div class="bar">
+      <h2>Clinic subscriptions</h2>
+      <label class="inline"><span>Status</span>
+        <select id="sub-status-filter">
+          <option value="">All</option>
+          ${["PENDING", "ACTIVE", "PAST_DUE", "CANCELLED"]
+            .map((s) => `<option value="${s}" ${status === s ? "selected" : ""}>${s}</option>`)
+            .join("")}
+        </select>
+      </label>
+    </div>
+    <p class="lede muted">Mark Paid / Active after offline bKash or bank payment. One subscription covers all clinic staff.</p>
+    <div class="billing-list">
+      ${
+        rows.length
+          ? rows
+              .map(
+                (s) => `<article class="card sub-card" data-sub-id="${s.id}">
+          <div class="sub-card-main">
+            <div>
+              <div class="sub-card-title">
+                <strong>${escapeHtml(s.clinic?.name || "—")}</strong>
+                ${statusPill(s.status)}
+              </div>
+              <p class="muted small meta-line">
+                Invite <code>${escapeHtml(s.clinic?.inviteCode || "—")}</code>
+                · ${escapeHtml(s.clinic?.phone || "No phone")}
+              </p>
+            </div>
+            <div class="sub-card-plan">
+              <span class="field-label">Plan</span>
+              <strong>${escapeHtml(s.plan?.name || "—")}</strong>
+              <span class="muted small">৳${s.plan?.priceBdt ?? "—"} / ${s.plan?.intervalMonths || 1} mo</span>
+            </div>
+            <div class="sub-card-period">
+              <span class="field-label">Period</span>
+              <span class="small">
+                ${s.currentPeriodStart ? new Date(s.currentPeriodStart).toLocaleDateString() : "—"}
+                →
+                ${s.currentPeriodEnd ? new Date(s.currentPeriodEnd).toLocaleDateString() : "—"}
+              </span>
+            </div>
+          </div>
+          <div class="sub-card-actions">
+            <label><span>Payment note</span>
+              <input class="sub-note" value="${escapeAttr(s.paymentNote || "")}" placeholder="Txn id / bank ref" />
+            </label>
+            <div class="btn-row">
+              <button type="button" class="sub-activate" ${s.status === "ACTIVE" ? "disabled" : ""}>Mark paid / Activate</button>
+              <button type="button" class="ghost sub-cancel" ${s.status === "CANCELLED" ? "disabled" : ""}>Cancel</button>
+            </div>
+          </div>
+        </article>`
+              )
+              .join("")
+          : `<div class="card empty-state"><p class="muted">No subscriptions yet.</p></div>`
+      }
+    </div>`;
+
+  document.getElementById("sub-status-filter").addEventListener("change", async (e) => {
+    el.dataset.filterStatus = e.target.value;
+    await renderSubscriptions();
+  });
+
+  el.querySelectorAll(".sub-activate").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const card = btn.closest(".sub-card");
+      try {
+        await api(`/billing/subscriptions/${card.dataset.subId}/activate`, {
+          method: "POST",
+          body: JSON.stringify({
+            paymentNote: card.querySelector(".sub-note").value.trim() || undefined,
+          }),
+        });
+        await renderSubscriptions();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+
+  el.querySelectorAll(".sub-cancel").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const card = btn.closest(".sub-card");
+      if (!confirm("Cancel this clinic subscription?")) return;
+      try {
+        await api(`/billing/subscriptions/${card.dataset.subId}/cancel`, {
+          method: "POST",
+          body: "{}",
+        });
+        await renderSubscriptions();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+async function renderReleases() {
+  const el = document.getElementById("view-releases");
+  if (state.user.role !== "SUPER_ADMIN") {
+    el.innerHTML = `<div class="bar"><h2>Desktop releases</h2></div>
+      <p class="error">Only SUPER_ADMIN can publish installer URLs.</p>`;
+    return;
+  }
+  const rows = await api("/releases");
+  el.innerHTML = `
+    <div class="bar"><h2>Desktop releases</h2></div>
+    <p class="lede muted">Publish the Windows installer URL shown on the public store. Hosting the .exe is ops.</p>
+
+    <section class="card billing-panel">
+      <header class="panel-head">
+        <h3>Publish release</h3>
+        <p class="muted small">Marks as latest unless you uncheck the box.</p>
+      </header>
+      <form id="create-release" class="stack">
+        <div class="form-grid form-grid-2">
+          <label><span>Version</span><input name="version" required placeholder="0.1.0" /></label>
+          <label><span>File name</span><input name="fileName" required placeholder="ClinicalOS-Setup-0.1.0.exe" /></label>
+          <label class="span-2"><span>Download URL</span><input name="downloadUrl" required placeholder="https://…/ClinicalOS-Setup.exe" /></label>
+          <label class="span-2"><span>SHA-256 (optional)</span><input name="sha256" placeholder="hex digest" /></label>
+          <label class="span-2"><span>Release notes</span><textarea name="releaseNotes" rows="3"></textarea></label>
+        </div>
+        <label class="feat-check"><input name="isLatest" type="checkbox" checked /> <span>Mark as latest (store download CTA)</span></label>
+        <div class="panel-actions">
+          <button type="submit">Publish release</button>
+          <p id="release-msg" class="muted small" role="status"></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="billing-list">
+      <div class="bar tight">
+        <h3>Published builds</h3>
+        <span class="muted small">${rows.length} release${rows.length === 1 ? "" : "s"}</span>
+      </div>
+      ${
+        rows.length
+          ? rows
+              .map((r) => {
+                const href = safeHttpUrl(r.downloadUrl);
+                return `<article class="card release-card" data-rel-id="${r.id}">
+          <div class="release-card-main">
+            <div>
+              <div class="sub-card-title">
+                <strong>v${escapeHtml(r.version)}</strong>
+                ${r.isLatest ? '<span class="pill ok">Latest</span>' : ""}
+              </div>
+              <p class="muted small meta-line">${escapeHtml(r.fileName)}</p>
+              <p class="url-line">
+                ${
+                  href
+                    ? `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.downloadUrl)}</a>`
+                    : `<span class="muted">${escapeHtml(r.downloadUrl || "—")}</span>`
+                }
+              </p>
+            </div>
+            <div class="release-card-meta">
+              <span class="field-label">Published</span>
+              <span class="small">${r.publishedAt ? new Date(r.publishedAt).toLocaleString() : "—"}</span>
+              ${
+                r.isLatest
+                  ? ""
+                  : `<button type="button" class="ghost rel-latest">Make latest</button>`
+              }
+            </div>
+          </div>
+        </article>`;
+              })
+              .join("")
+          : `<div class="card empty-state"><p class="muted">No releases published.</p></div>`
+      }
+    </section>`;
+
+  document.getElementById("create-release").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const msg = document.getElementById("release-msg");
+    try {
+      await api("/releases", {
+        method: "POST",
+        body: JSON.stringify({
+          version: String(fd.get("version") || "").trim(),
+          fileName: String(fd.get("fileName") || "").trim(),
+          downloadUrl: String(fd.get("downloadUrl") || "").trim(),
+          sha256: String(fd.get("sha256") || "").trim() || undefined,
+          releaseNotes: String(fd.get("releaseNotes") || "").trim() || undefined,
+          platform: "win",
+          isLatest: fd.get("isLatest") === "on",
+        }),
+      });
+      msg.textContent = "Release published.";
+      await renderReleases();
+    } catch (err) {
+      msg.textContent = err.message;
+    }
+  });
+
+  el.querySelectorAll(".rel-latest").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.closest(".release-card").dataset.relId;
+      try {
+        await api(`/releases/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isLatest: true }),
+        });
+        await renderReleases();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
 
 async function renderControls() {
   const el = document.getElementById("view-controls");

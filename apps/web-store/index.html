@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clinical OS — Download & subscribe</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=Manrope:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">Clinical OS</div>
+      <nav class="top-nav">
+        <a href="#plans">Plans</a>
+        <a href="#register">Register clinic</a>
+        <a href="#join">Join staff</a>
+      </nav>
+    </header>
+
+    <section class="hero" aria-label="Download">
+      <div class="hero-copy">
+        <p class="eyebrow">Bangladesh chambers · offline-first</p>
+        <h1>Clinical OS</h1>
+        <p class="lede">
+          One doctor. One patient record. Every chamber. Download the Windows desktop app, register your
+          clinic, and start after Super Admin activates your monthly plan.
+        </p>
+        <div class="cta-row">
+          <a id="download-btn" class="btn primary" href="#" aria-disabled="true">Download for Windows</a>
+          <span id="download-meta" class="muted">Loading installer…</span>
+        </div>
+      </div>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="desk-glow"></div>
+        <div class="desk-card">
+          <div class="desk-bar"></div>
+          <div class="desk-lines"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="plans" class="section">
+      <h2>Monthly plans</h2>
+      <p class="section-lede">Super Admin sets price and which features each plan unlocks. Pay offline — we activate after payment.</p>
+      <div id="plans-grid" class="plans-grid"></div>
+    </section>
+
+    <section id="register" class="section section-split">
+      <div>
+        <h2>Register your clinic</h2>
+        <p class="section-lede">
+          Creates your clinic, owner account, and a <strong>pending</strong> subscription. After bKash/bank
+          payment, Super Admin marks Paid / Active. Staff join with your invite code.
+        </p>
+      </div>
+      <form id="register-clinic" class="form-card">
+        <div class="form-group">
+          <h3 class="form-group-title">Clinic</h3>
+          <div class="form-grid">
+            <label class="span-2"><span>Clinic name</span><input name="clinicName" required placeholder="Green Life Chamber" /></label>
+            <label><span>Clinic phone</span><input name="clinicPhone" placeholder="+88017…" /></label>
+            <label><span>Clinic address</span><input name="clinicAddress" placeholder="Dhaka" /></label>
+          </div>
+        </div>
+        <div class="form-group">
+          <h3 class="form-group-title">Owner account</h3>
+          <div class="form-grid">
+            <label class="span-2"><span>Full name</span><input name="ownerFullName" required /></label>
+            <label><span>Phone</span><input name="ownerPhone" required placeholder="+8801711000000" /></label>
+            <label><span>Email</span><input name="ownerEmail" type="email" /></label>
+            <label><span>Password</span><input name="password" type="password" required minlength="6" /></label>
+            <label>
+              <span>Role</span>
+              <select name="ownerRole">
+                <option value="DOCTOR">Doctor (owner)</option>
+                <option value="ADMIN">Clinic admin</option>
+              </select>
+            </label>
+            <label id="bmdc-field" class="span-2"><span>BMDC number</span><input name="bmdc" placeholder="A-54321" /></label>
+          </div>
+        </div>
+        <div class="form-group">
+          <h3 class="form-group-title">Plan & payment</h3>
+          <div class="form-grid">
+            <label class="span-2">
+              <span>Plan</span>
+              <select name="planId" id="plan-select" required></select>
+            </label>
+            <label class="span-2"><span>Payment note</span><input name="paymentNote" placeholder="Will pay via bKash …" /></label>
+          </div>
+        </div>
+        <button type="submit">Submit registration</button>
+        <p id="register-msg" class="form-msg" role="status"></p>
+      </form>
+    </section>
+
+    <section id="join" class="section section-split">
+      <div>
+        <h2>Join as doctor or assistant</h2>
+        <p class="section-lede">
+          Need an active clinic subscription and the clinic invite code (shown after registration / from your owner).
+        </p>
+      </div>
+      <form id="register-staff" class="form-card">
+        <div class="form-group">
+          <h3 class="form-group-title">Clinic invite</h3>
+          <div class="form-grid">
+            <label><span>Invite code</span><input name="inviteCode" required placeholder="DEMOCLIN" style="text-transform:uppercase" /></label>
+            <label>
+              <span>Role</span>
+              <select name="role">
+                <option value="DOCTOR">Doctor</option>
+                <option value="ASSISTANT">Assistant</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="form-group">
+          <h3 class="form-group-title">Your account</h3>
+          <div class="form-grid">
+            <label class="span-2"><span>Full name</span><input name="fullName" required /></label>
+            <label><span>Phone</span><input name="phone" required /></label>
+            <label><span>Email</span><input name="email" type="email" /></label>
+            <label><span>Password</span><input name="password" type="password" required minlength="6" /></label>
+            <label id="staff-bmdc-field"><span>BMDC (doctors)</span><input name="bmdc" placeholder="A-61001" /></label>
+          </div>
+        </div>
+        <button type="submit">Join clinic</button>
+        <p id="join-msg" class="form-msg" role="status"></p>
+      </form>
+    </section>
+
+    <footer class="foot">
+      <p>Clinical OS · assistive clinical software · final prescribing authority remains with the registered physician.</p>
+    </footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

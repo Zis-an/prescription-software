@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -15,6 +17,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { OptionalJwtAuthGuard } from "../auth/optional-jwt.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { pruneRateLimitBuckets, takeToken } from "../common/rate-limit";
 import { DgdaSyncService } from "./dgda-sync.service";
 import {
   BulkRankingDto,
@@ -32,15 +35,45 @@ export class MedicinesController {
     private readonly dgdaSync: DgdaSyncService
   ) {}
 
-  /** Open search; optional Bearer JWT boosts that doctor's discipline favorites. */
+  /**
+   * Open search (desktop offline formulary UX); optional Bearer JWT boosts favorites.
+   * Anonymous callers are rate-limited per IP.
+   */
   @Get("search")
   @UseGuards(OptionalJwtAuthGuard)
-  search(@Query() query: SearchQueryDto, @Req() req: { user?: User | null }) {
+  search(
+    @Query() query: SearchQueryDto,
+    @Req()
+    req: {
+      user?: User | null;
+      ip?: string;
+      headers?: { "x-forwarded-for"?: string };
+      socket?: { remoteAddress?: string };
+    }
+  ) {
+    if (!req.user) {
+      pruneRateLimitBuckets();
+      const fwd = String(req.headers?.["x-forwarded-for"] || "")
+        .split(",")[0]
+        .trim();
+      const ip = fwd || req.ip || req.socket?.remoteAddress || "anon";
+      const gate = takeToken(`med-search:${ip}`, 90, 60_000);
+      if (!gate.ok) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            message: `Medicine search rate limit — retry in ${gate.retryAfterSec}s`,
+            retryAfterSec: gate.retryAfterSec,
+          },
+          HttpStatus.TOO_MANY_REQUESTS
+        );
+      }
+    }
     const doctorId =
       req.user?.role === Role.DOCTOR || req.user?.role === Role.SUPER_ADMIN
         ? req.user.id
         : null;
-    return this.medicines.search(query, doctorId);
+    return this.medicines.search(query, doctorId, req.user || null);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

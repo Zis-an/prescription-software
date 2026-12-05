@@ -5,6 +5,7 @@
 
 import { applyPullToEhr, hydrateEhr } from "../lib/ehr";
 import { recordError } from "../lib/errorJournal";
+import { getOrgPublicCached } from "../lib/orgControls";
 
 const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
 const META_KEY = "clinicalos.sync.meta.v1";
@@ -36,6 +37,9 @@ type Listener = (s: SyncStatus) => void;
 const listeners = new Set<Listener>();
 let outboxCache: SyncOp[] | null = null;
 let outboxHydrated = false;
+/** Ops enqueued while desktop SQLite hydrate is in flight — merged at the end. */
+let hydrateBuffer: SyncOp[] = [];
+let hydrateInFlight: Promise<SyncOp[]> | null = null;
 let flushing = false;
 let started = false;
 let intervalId: number | null = null;
@@ -67,10 +71,10 @@ function hasDesktopDb() {
 }
 
 function authToken() {
+  // Doctor sync only — never fall back to admin token (wrong actor on push).
   return (
     localStorage.getItem("cos.sync.token") ||
     localStorage.getItem("cos.doctor.token") ||
-    localStorage.getItem("cos.admin.token") ||
     ""
   );
 }
@@ -114,14 +118,28 @@ function saveOutbox(items: SyncOp[]) {
   }
 }
 
-async function hydrateOutbox() {
+function mergeOutboxById(...lists: SyncOp[][]): SyncOp[] {
+  const byId = new Map<string, SyncOp>();
+  for (const list of lists) {
+    for (const op of list) {
+      const prev = byId.get(op.id);
+      if (!prev || String(op.createdAt) >= String(prev.createdAt)) byId.set(op.id, op);
+    }
+  }
+  return [...byId.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
+async function hydrateOutbox(): Promise<SyncOp[]> {
   if (outboxHydrated) return loadOutbox();
-  outboxHydrated = true;
-  if (hasDesktopDb()) {
-    try {
-      const rows = await window.clinicalOSDesktop!.localDbGetOutbox();
-      if (rows?.length) {
-        outboxCache = rows.map((r) => {
+  if (hydrateInFlight) return hydrateInFlight;
+
+  hydrateInFlight = (async () => {
+    const before = loadOutbox();
+    let fromDesktop: SyncOp[] = [];
+    if (hasDesktopDb()) {
+      try {
+        const rows = await window.clinicalOSDesktop!.localDbGetOutbox();
+        fromDesktop = (rows || []).map((r) => {
           try {
             return JSON.parse(r.payload) as SyncOp;
           } catch {
@@ -133,16 +151,20 @@ async function hydrateOutbox() {
             };
           }
         });
-        localStorage.setItem(OUTBOX_KEY, JSON.stringify(outboxCache));
-        return outboxCache.slice();
+      } catch (err) {
+        console.warn("Outbox hydrate failed", err);
       }
-      const legacy = loadOutbox();
-      if (legacy.length) saveOutbox(legacy);
-    } catch (err) {
-      console.warn("Outbox hydrate failed", err);
     }
-  }
-  return loadOutbox();
+    // Re-read live cache + hydrateBuffer after the async gap so enqueues are not lost.
+    const merged = mergeOutboxById(fromDesktop, before, loadOutbox(), hydrateBuffer);
+    hydrateBuffer = [];
+    outboxHydrated = true;
+    hydrateInFlight = null;
+    saveOutbox(merged);
+    return merged.slice();
+  })();
+
+  return hydrateInFlight;
 }
 
 function loadMeta(): Record<string, unknown> {
@@ -229,7 +251,6 @@ export function subscribe(fn: Listener): () => void {
 }
 
 export function enqueue(type: string, payload: Record<string, unknown>): string {
-  const items = loadOutbox();
   const op: SyncOp = {
     id: uuid(),
     type,
@@ -240,6 +261,11 @@ export function enqueue(type: string, payload: Record<string, unknown>): string 
     createdAt: new Date().toISOString(),
     attempts: 0,
   };
+  // While desktop hydrate is async, buffer so the merge pass cannot drop this op.
+  if (!outboxHydrated || hydrateInFlight) {
+    hydrateBuffer.push(op);
+  }
+  const items = loadOutbox();
   items.push(op);
   saveOutbox(items);
   status.message =
@@ -247,19 +273,28 @@ export function enqueue(type: string, payload: Record<string, unknown>): string 
       ? `Queued ${items.length} pending — syncing…`
       : `Offline · ${items.length} pending`;
   emit();
-  if (status.apiReachable && authToken()) void flush();
+  if (outboxHydrated && status.apiReachable && authToken()) void flush();
+  else if (!outboxHydrated) void hydrateOutbox().then(() => {
+    if (status.apiReachable && authToken()) void flush();
+  });
   return op.id;
+}
+
+export function isAuthError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message || err || "");
+  return /session expired|sync auth expired|unauthorized|401/i.test(msg);
 }
 
 export function isNetworkError(err: unknown): boolean {
   if (!err) return false;
+  if (isAuthError(err)) return false;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
   const e = err as { name?: string; message?: string };
   const msg = String(e.message || err);
   return (
     e.name === "TypeError" ||
     e.name === "AbortError" ||
-    /failed to fetch|networkerror|network request failed|load failed|aborted|timeout|offline|session expired/i.test(
+    /failed to fetch|networkerror|network request failed|load failed|aborted|timeout|offline/i.test(
       msg
     )
   );
@@ -414,6 +449,14 @@ export async function flush(): Promise<{
       return { flushed: 0, remaining: items.length, error: status.lastError };
     }
 
+    if (getOrgPublicCached().features.syncPush === false) {
+      status.state = "online";
+      status.message = `Online · push locked · ${items.length} pending`;
+      status.lastError = "Sync push locked by Super Admin";
+      emit();
+      return { flushed: 0, remaining: items.length, error: status.lastError };
+    }
+
     status.state = "syncing";
     status.message = `Syncing ${items.length} op(s)…`;
     emit();
@@ -431,7 +474,20 @@ export async function flush(): Promise<{
       headers: authHeaders(),
       body: JSON.stringify({ ops: wireOps }),
     });
-    if (res.status === 401) throw new Error("Sync auth expired — sign in again");
+    if (res.status === 401) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("cos:auth-expired"));
+      }
+      throw new Error("Sync auth expired — sign in again");
+    }
+    if (res.status === 503) {
+      const err = await res.json().catch(() => ({ message: res.statusText }));
+      status.state = "online";
+      status.message = `Online · push locked · ${items.length} pending`;
+      status.lastError = err.message || "Sync push locked";
+      emit();
+      return { flushed: 0, remaining: items.length, error: status.lastError };
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ message: res.statusText }));
       throw new Error(err.message || "Sync push failed");
@@ -497,9 +553,18 @@ export async function flush(): Promise<{
     };
   } catch (err) {
     const items = loadOutbox();
-    status.state = "offline";
-    status.lastError = err instanceof Error ? err.message : String(err);
-    status.message = `Sync failed · ${items.length} pending`;
+    const msg = err instanceof Error ? err.message : String(err);
+    status.lastError = msg;
+    if (isAuthError(err)) {
+      status.state = "online";
+      status.message = `Sign in required · ${items.length} pending`;
+    } else if (isNetworkError(err)) {
+      status.state = "offline";
+      status.message = `Offline · ${items.length} pending`;
+    } else {
+      status.state = "error";
+      status.message = `Sync failed · ${items.length} pending`;
+    }
     recordError({
       source: "sync",
       message: status.lastError,
@@ -545,8 +610,12 @@ export function start(intervalMs = 8000): () => void {
     };
   }
   started = true;
+  // Await hydrate before first flush so SQLite cannot race past in-memory enqueue.
   void Promise.all([hydrateOutbox(), hydrateMeta()]).then(() => flush());
-  intervalId = window.setInterval(() => void flush(), intervalMs);
+  intervalId = window.setInterval(() => {
+    if (!outboxHydrated) return;
+    void flush();
+  }, intervalMs);
   const onOnline = () => void flush();
   const onOffline = () => {
     status.state = "offline";

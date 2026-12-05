@@ -41,7 +41,10 @@ export class OtpService {
   }
 
   mode(): OtpMode {
+    const nodeEnv = this.config.get<string>("NODE_ENV") || process.env.NODE_ENV || "development";
     const m = (this.config.get<string>("AUTH_OTP_MODE") || "demo").toLowerCase();
+    // Never allow global demo OTP bypass in production deploys.
+    if (nodeEnv === "production") return "live";
     return m === "live" ? "live" : "demo";
   }
 
@@ -184,11 +187,6 @@ export class OtpService {
     const code = String(otp || "").trim();
     if (!phone || !code) return false;
 
-    if (this.mode() === "demo" && code === this.demoCode()) {
-      void this.markConsumedByCode(phone, code);
-      return true;
-    }
-
     const entry = this.store.get(phone);
     if (!entry) return false;
 
@@ -203,7 +201,11 @@ export class OtpService {
       return false;
     }
 
-    if (entry.code !== code) {
+    // Demo: accept the configured demo code only after a prior requestOtp for this phone.
+    const ok =
+      entry.code === code ||
+      (this.mode() === "demo" && code === this.demoCode());
+    if (!ok) {
       this.store.set(phone, entry);
       return false;
     }
@@ -216,6 +218,8 @@ export class OtpService {
           data: { consumedAt: new Date() },
         })
         .catch(() => undefined);
+    } else if (this.mode() === "demo") {
+      void this.markConsumedByCode(phone, entry.code);
     }
     return true;
   }
@@ -261,11 +265,18 @@ export class OtpService {
     });
 
     const now = Date.now();
-    return rows.map((r) => ({
-      ...r,
-      expired: r.expiresAt.getTime() < now,
-      active: !r.consumedAt && r.expiresAt.getTime() >= now,
-    }));
+    return rows.map((r) => {
+      const code = String(r.code || "");
+      const redacted =
+        code.length <= 2 ? "**" : `${"*".repeat(Math.max(0, code.length - 2))}${code.slice(-2)}`;
+      return {
+        ...r,
+        code: redacted,
+        codeHint: redacted,
+        expired: r.expiresAt.getTime() < now,
+        active: !r.consumedAt && r.expiresAt.getTime() >= now,
+      };
+    });
   }
 
   status() {

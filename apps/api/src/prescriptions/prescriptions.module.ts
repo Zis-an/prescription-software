@@ -22,7 +22,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { NotifyModule } from "../notify/notify.module";
 import { NotifyService } from "../notify/notify.service";
 import type { NotifyChannel } from "../notify/notify.types";
-import { loadOrgControls } from "../org/org.module";
+import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class MedLineDto {
@@ -67,18 +67,23 @@ class PrescriptionsController {
     private readonly notify: NotifyService
   ) {}
 
-  /** Timeline / admin overview — filter by patientId when provided */
+  /** Timeline / admin overview — filter by patientId when provided.
+   * Doctors only see their own signed Rx (or the requested patient's chart). */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)
   @Get()
   async list(
+    @Req() req: { user: User },
     @Query("patientId") patientId?: string,
     @Query("take") take?: string
   ) {
     const limit = Math.min(Number(take) || 30, 100);
+    const doctorScope =
+      req.user.role === Role.DOCTOR && !patientId ? { doctorId: req.user.id } : {};
     return this.prisma.prescription.findMany({
       where: {
         ...(patientId ? { patientId } : {}),
+        ...doctorScope,
         status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
       },
       orderBy: { signedAt: "desc" },
@@ -93,13 +98,13 @@ class PrescriptionsController {
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)
+  @Roles(Role.DOCTOR)
   @Post("sign")
   async sign(@Req() req: { user: User }, @Body() dto: SignPrescriptionDto) {
-    const controls = await loadOrgControls(this.prisma);
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
     if (!controls.prescriptionSignEnabled) {
       throw new ServiceUnavailableException(
-        "Prescription signing is temporarily locked by Super Admin"
+        "Prescription signing is temporarily locked by Super Admin or your clinic plan"
       );
     }
     if ((dto.lines?.length || 0) > controls.maxRxLines) {
@@ -191,12 +196,15 @@ class PrescriptionsController {
               : rx.patient.sex === "female"
                 ? "female"
                 : "unknown",
-          extension: [
-            {
-              url: "https://clinicalos.local/fhir/StructureDefinition/age-years",
-              valueInteger: rx.patient.ageYears,
-            },
-          ],
+          extension:
+            rx.patient.ageYears != null
+              ? [
+                  {
+                    url: "https://clinicalos.local/fhir/StructureDefinition/age-years",
+                    valueInteger: rx.patient.ageYears,
+                  },
+                ]
+              : [],
         },
       },
       {
@@ -278,10 +286,10 @@ class PrescriptionsController {
     @Param("id") id: string,
     @Body() dto: SharePrescriptionDto
   ) {
-    const controls = await loadOrgControls(this.prisma);
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
     if (!controls.shareEnabled) {
       throw new ServiceUnavailableException(
-        "Prescription sharing is temporarily locked by Super Admin"
+        "Prescription sharing is temporarily locked by Super Admin or your clinic plan"
       );
     }
     const rx = await this.prisma.prescription.findUnique({

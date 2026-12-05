@@ -27,6 +27,14 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { OptionalJwtAuthGuard } from "../auth/optional-jwt.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import {
+  ALL_FEATURES_OFF,
+  ALL_FEATURES_ON,
+  andFeatures,
+  asPlanFeatures,
+  type PlanFeatures,
+} from "../billing/plan-features";
+import { getActiveClinicSubscription } from "../billing/billing.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -335,37 +343,71 @@ class OrgController {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Public branding + feature flags for doctor/assistant panels.
-   * Optional Bearer JWT: when present, sponsor is filtered to that doctor. */
+   * Optional Bearer JWT: sponsor filtered to doctor; features ANDed with clinic plan. */
   @Get("public")
   @UseGuards(OptionalJwtAuthGuard)
   async getPublic(@Req() req: { user?: User | null }) {
     const row = await this.prisma.orgSetting.findUnique({ where: { key: KEY } });
     const controls = asControls(row?.value);
+    const orgFeatures: PlanFeatures = {
+      helper: controls.helperEnabled,
+      helperDiagnose: controls.helperDiagnoseEnabled,
+      library: controls.libraryEnabled,
+      dictation: controls.dictationEnabled,
+      anatomy3d: controls.anatomy3dEnabled,
+      medicineSearch: controls.medicineSearchEnabled,
+      prescriptionSign: controls.prescriptionSignEnabled,
+      patientRegister: controls.patientRegisterEnabled,
+      queue: controls.queueEnabled,
+      share: controls.shareEnabled,
+      print: controls.printEnabled,
+      syncPush: controls.syncPushEnabled,
+    };
+
+    let planFeatures: PlanFeatures = ALL_FEATURES_ON;
+    let subscriptionBanner = "";
+    const user = req.user;
+    if (
+      user &&
+      user.role !== Role.SUPER_ADMIN &&
+      (user.role === Role.DOCTOR ||
+        user.role === Role.ASSISTANT ||
+        user.role === Role.ADMIN)
+    ) {
+      const sub = await getActiveClinicSubscription(this.prisma, user.clinicId);
+      if (!sub) {
+        planFeatures = ALL_FEATURES_OFF;
+        subscriptionBanner =
+          "Clinic subscription inactive — contact Super Admin after payment.";
+      } else {
+        planFeatures = asPlanFeatures(sub.plan.features, ALL_FEATURES_ON);
+      }
+    }
+
+    const features = andFeatures(orgFeatures, planFeatures);
+    const bannerMessage = [controls.bannerMessage, subscriptionBanner]
+      .filter(Boolean)
+      .join(" · ");
+
     return {
       brand: {
         color: controls.brandColor,
         soft: controls.brandSoft,
         hover: controls.brandHover,
       },
-      features: {
-        helper: controls.helperEnabled,
-        helperDiagnose: controls.helperDiagnoseEnabled,
-        library: controls.libraryEnabled,
-        dictation: controls.dictationEnabled,
-        anatomy3d: controls.anatomy3dEnabled,
-        medicineSearch: controls.medicineSearchEnabled,
-        prescriptionSign: controls.prescriptionSignEnabled,
-        patientRegister: controls.patientRegisterEnabled,
-        queue: controls.queueEnabled,
-        share: controls.shareEnabled,
-        print: controls.printEnabled,
-        syncPush: controls.syncPushEnabled,
-      },
+      features,
       maintenanceMode: controls.maintenanceMode,
-      bannerMessage: controls.bannerMessage,
+      bannerMessage,
       maxRxLines: controls.maxRxLines,
       sponsor: sponsorPayload(controls, req.user?.id || null),
       searchBlocklist: controls.searchBlocklist,
+      subscription:
+        user &&
+        (user.role === Role.DOCTOR ||
+          user.role === Role.ASSISTANT ||
+          (user.role === Role.ADMIN && user.clinicId))
+          ? { active: !subscriptionBanner }
+          : undefined,
     };
   }
 
@@ -482,4 +524,44 @@ export class OrgModule {}
 export async function loadOrgControls(prisma: PrismaService): Promise<OrgControls> {
   const row = await prisma.orgSetting.findUnique({ where: { key: KEY } });
   return asControls(row?.value);
+}
+
+/** Org kill-switches ANDed with the caller's active clinic plan (when applicable). */
+export async function loadEffectiveOrgControls(
+  prisma: PrismaService,
+  user?: { id?: string; role: Role; clinicId?: string | null } | null
+): Promise<OrgControls> {
+  const controls = await loadOrgControls(prisma);
+  if (!user || user.role === Role.SUPER_ADMIN) return controls;
+  if (
+    user.role !== Role.DOCTOR &&
+    user.role !== Role.ASSISTANT &&
+    user.role !== Role.ADMIN
+  ) {
+    return controls;
+  }
+  // Platform ADMIN (no clinic) keeps global org flags only.
+  if (user.role === Role.ADMIN && !user.clinicId) return controls;
+
+  const sub = await getActiveClinicSubscription(prisma, user.clinicId);
+  const plan = sub
+    ? asPlanFeatures(sub.plan.features, ALL_FEATURES_ON)
+    : ALL_FEATURES_OFF;
+  return {
+    ...controls,
+    helperEnabled: controls.helperEnabled && plan.helper,
+    helperDiagnoseEnabled: controls.helperDiagnoseEnabled && plan.helperDiagnose,
+    libraryEnabled: controls.libraryEnabled && plan.library,
+    dictationEnabled: controls.dictationEnabled && plan.dictation,
+    anatomy3dEnabled: controls.anatomy3dEnabled && plan.anatomy3d,
+    medicineSearchEnabled: controls.medicineSearchEnabled && plan.medicineSearch,
+    prescriptionSignEnabled:
+      controls.prescriptionSignEnabled && plan.prescriptionSign,
+    patientRegisterEnabled:
+      controls.patientRegisterEnabled && plan.patientRegister,
+    queueEnabled: controls.queueEnabled && plan.queue,
+    shareEnabled: controls.shareEnabled && plan.share,
+    printEnabled: controls.printEnabled && plan.print,
+    syncPushEnabled: controls.syncPushEnabled && plan.syncPush,
+  };
 }

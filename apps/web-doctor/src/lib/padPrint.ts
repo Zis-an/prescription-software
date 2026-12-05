@@ -47,7 +47,7 @@ function patientAppBase() {
   return String(
     window.CLINICAL_OS_PATIENT_URL ||
       import.meta.env.VITE_PATIENT_URL ||
-      "http://localhost:5175"
+      "http://127.0.0.1:5175"
   ).replace(/\/$/, "");
 }
 

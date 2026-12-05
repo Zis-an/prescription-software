@@ -16,12 +16,19 @@ import { OtpService } from "./otp.service";
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>("JWT_SECRET") || "dev-secret",
-        signOptions: {
-          expiresIn: config.get<string>("JWT_EXPIRES_IN") || "7d",
-        },
-      }),
+      useFactory: (config: ConfigService) => {
+        const secret = config.get<string>("JWT_SECRET") || "";
+        const nodeEnv = config.get<string>("NODE_ENV") || process.env.NODE_ENV || "development";
+        if ((!secret || secret === "dev-secret") && nodeEnv === "production") {
+          throw new Error("JWT_SECRET must be set to a strong value in production");
+        }
+        return {
+          secret: secret || "dev-secret",
+          signOptions: {
+            expiresIn: config.get<string>("JWT_EXPIRES_IN") || "7d",
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController],

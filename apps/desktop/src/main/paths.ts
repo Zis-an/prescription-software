@@ -2,13 +2,14 @@ import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 
-export type PanelKind = "admin" | "assistant" | "patient" | "pharmacy";
+export type PanelKind = "admin" | "assistant" | "patient" | "pharmacy" | "store";
 
 const PANEL_DEV_PORTS: Record<PanelKind, number> = {
   admin: 5173,
   assistant: 5174,
   patient: 5175,
   pharmacy: 5176,
+  store: 5180,
 };
 
 /**
@@ -41,6 +42,7 @@ export function resolveUiRoot(kind: "doctor" | "print" | PanelKind): string {
       assistant: "assistant",
       patient: "patient",
       pharmacy: "pharmacy",
+      store: "store",
     };
     return path.join(process.resourcesPath, "ui", map[kind]);
   }
@@ -81,7 +83,8 @@ export function resolvePanelIndex(kind: PanelKind): string {
 }
 
 export function panelDevUrl(kind: PanelKind): string {
-  return `http://localhost:${PANEL_DEV_PORTS[kind]}`;
+  // Match Vite `server.host: 127.0.0.1` — localhost can resolve to ::1 on Windows.
+  return `http://127.0.0.1:${PANEL_DEV_PORTS[kind]}`;
 }
 
 /** Prefer built dist; fall back to Vite dev server URL when dist is missing. */

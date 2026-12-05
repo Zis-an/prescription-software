@@ -30,7 +30,9 @@ prescription/
 │   ├── web-admin/               # SUPER_ADMIN / ADMIN panel
 │   ├── web-assistant/           # Assistant queue panel
 │   ├── web-patient/             # Patient Rx share view
-│   └── web-pharmacy/            # Pharmacy verify panel
+│   ├── web-pharmacy/            # Pharmacy verify panel
+│   ├── web-doctor/              # Doctor React/Vite shell
+│   └── web-store/               # Public download + clinic register (:5180)
 ├── app-templates/               # Doctor HTML prototype + DGDA pack
 ├── templates/                   # Rx print/PDF pads + schemas
 ├── loadtest/                    # k6 smoke + search burst
@@ -85,9 +87,10 @@ cd apps/web-admin && npm install && npm run dev      # :5173
 cd apps/web-assistant && npm install && npm run dev  # :5174
 cd apps/web-patient && npm install && npm run dev    # :5175
 cd apps/web-pharmacy && npm install && npm run dev   # :5176
+cd apps/web-store && npm install && npm run dev      # :5180 public store
 ```
 
-Super Admin controls **medicine search order** (`boost_score` / `search_rank`) on the Drug KB page.
+Super Admin controls **medicine search order** (`boost_score` / `search_rank`) on the Drug KB page, plus **Plans / Subscriptions / Desktop releases** for clinic billing.
 
 ### Optional Docker / scale
 

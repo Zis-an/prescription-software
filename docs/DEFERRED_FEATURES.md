@@ -11,6 +11,8 @@ See also: [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md), [`PHASE1_ONE_MONTH_DELIV
 | Clinic-day UI acceptance | Outstanding | Non-tech reviewer + Kawsar tick `DEMO_CLINIC_DAY.md` |
 | Live SMS / WhatsApp credit | Outstanding | Buy credit → provider env → `AUTH_OTP_MODE=live` |
 | Hosted desktop update feed | Outstanding | electron-updater foundation exists; needs published `latest.yml` URL |
+| Host real Windows `.exe` for store | Outstanding | `DESKTOP_DOWNLOAD_URL` / Super Admin Releases; same ops as update feed |
+| Live payment gateway | Deferred | Clinic store uses manual bKash/bank + Super Admin Mark paid / Activate until gateway chosen |
 
 ## Partner-dependent
 

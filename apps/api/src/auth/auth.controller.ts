@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post, Query, Req, UseGuards } from "@nestjs/comm
 import { Role, User } from "@prisma/client";
 import { AuthService } from "./auth.service";
 import { LoginDto, RequestOtpDto, VerifyBmdcDto } from "./dto/login.dto";
+import { RegisterClinicDto, RegisterStaffDto } from "./dto/register.dto";
 import { JwtAuthGuard } from "./jwt-auth.guard";
 import { Roles } from "./roles.decorator";
 import { RolesGuard } from "./roles.guard";
@@ -9,6 +10,18 @@ import { RolesGuard } from "./roles.guard";
 @Controller("auth")
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  /** Public: register a clinic + owner + PENDING subscription. */
+  @Post("register-clinic")
+  registerClinic(@Body() dto: RegisterClinicDto) {
+    return this.auth.registerClinic(dto);
+  }
+
+  /** Public: join an active clinic as doctor or assistant via invite code. */
+  @Post("register-staff")
+  registerStaff(@Body() dto: RegisterStaffDto) {
+    return this.auth.registerStaff(dto);
+  }
 
   /** Public: OTP + BMDC mode (demo vs live). */
   @Get("status")
@@ -23,8 +36,8 @@ export class AuthController {
   }
 
   /**
-   * Support inbox: ADMIN / SUPER_ADMIN can read issued OTP codes
-   * when a recipient claims they never got the message.
+   * Support inbox: ADMIN / SUPER_ADMIN can read OTP delivery logs
+   * (codes are redacted to last 2 digits).
    */
   @Get("otp/logs")
   @UseGuards(JwtAuthGuard, RolesGuard)

@@ -132,6 +132,13 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
             void openPanelWindow("pharmacy");
           },
         },
+        {
+          label: "Store / download",
+          accelerator: "CmdOrCtrl+Shift+O",
+          click: () => {
+            void openPanelWindow("store");
+          },
+        },
       ],
     },
     {
