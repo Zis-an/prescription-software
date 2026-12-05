@@ -40,13 +40,13 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "clinical-os-api",
         "path": "apps/api",
-        "role": "NestJS + Prisma API, RBAC, medicines ranking, PostgreSQL",
+        "role": "NestJS + Prisma API, RBAC, medicines, notify SMS/WA, PostgreSQL",
         "maturity": "Implemented (foundation)",
     },
     {
         "name": "clinical-os-desktop",
         "path": "apps/desktop",
-        "role": "Electron main/preload, IPC, packaging",
+        "role": "Electron main/preload, IPC, encrypted SQLite, packaging",
         "maturity": "Implemented (Phase 0)",
     },
     {
@@ -82,8 +82,8 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "prescription-template-kit",
         "path": "templates",
-        "role": "Schemas, forms, A4/A5 pads, preview",
-        "maturity": "Kit implemented; not wired to workbench print",
+        "role": "Schemas, forms, A4/A5 pads, PadRender (wired to workbench)",
+        "maturity": "Implemented (foundation)",
     },
     {
         "name": "repo-scripts",
