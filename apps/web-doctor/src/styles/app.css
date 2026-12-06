@@ -2150,3 +2150,224 @@ kbd {
   background: var(--brand);
   border-color: var(--brand);
 }
+
+/* —— Client kickoff starter (medicines + Rx only) —— */
+.starter {
+  min-height: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 24px 48px;
+  background:
+    radial-gradient(ellipse 80% 40% at 10% -10%, rgba(11, 95, 75, 0.12), transparent 55%),
+    linear-gradient(180deg, #f6faf8 0%, var(--bg) 40%);
+}
+
+.starter-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.starter-eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+.starter h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--bg-deep);
+}
+
+.starter-lede {
+  margin: 8px 0 0;
+  max-width: 36rem;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.starter-badge {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--mono);
+}
+
+.starter-search,
+.starter-rx {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 18px 16px;
+  margin-bottom: 16px;
+}
+
+.starter-search label,
+.starter-rx-head h2 {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.starter-search input[type="search"] {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  background: var(--surface-2);
+}
+
+.starter-search input[type="search"]:focus {
+  outline: 2px solid color-mix(in srgb, var(--focus) 45%, transparent);
+  outline-offset: 1px;
+  background: var(--surface);
+}
+
+.starter-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.starter-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.starter-hits {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.starter-hits li + li {
+  border-top: 1px solid var(--line);
+}
+
+.starter-hits button {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+
+.starter-hits button:hover {
+  background: var(--brand-soft);
+}
+
+.starter-hits strong {
+  font-size: 14px;
+}
+
+.starter-hits span,
+.starter-hits em,
+.starter-sub {
+  font-size: 12px;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.starter-rx-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.starter-rx-head .starter-hint {
+  margin: 0;
+}
+
+.starter-empty {
+  margin: 0;
+  padding: 20px 0 8px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.starter-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.starter-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0 8px 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.starter-table td {
+  padding: 10px 8px 10px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.starter-table input,
+.starter-table select {
+  height: var(--control-h-sm);
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  background: var(--surface-2);
+  max-width: 88px;
+}
+
+.starter-table input[type="number"] {
+  max-width: 64px;
+}
+
+.starter-remove {
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.starter-remove:hover {
+  background: var(--danger-bg);
+}

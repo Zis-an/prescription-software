@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clinical OS · Assistant (starter)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ink: #15241f;
+        --muted: #5f7169;
+        --line: #dce6e1;
+        --surface: #fff;
+        --bg: #eef3f0;
+        --brand: #0b5f4b;
+        --deep: #0a2f27;
+        --font: "Noto Sans", "Noto Sans Bengali", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; font-family: var(--font); color: var(--ink); background: var(--bg); }
+      header {
+        background: var(--deep); color: #fff; padding: 14px 22px;
+        display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+      }
+      header strong { font-size: 15px; }
+      header span { font-size: 12px; color: #9fc4b7; }
+      .wrap { max-width: 720px; margin: 0 auto; padding: 28px 22px 48px; }
+      .lede { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+      .badge {
+        display: inline-block; margin-bottom: 18px; padding: 4px 8px; border: 1px solid #c2d0c9;
+        border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600;
+      }
+      .card {
+        padding: 16px; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 6px; margin-bottom: 14px;
+      }
+      h2 { margin: 0 0 10px; font-size: 14px; }
+      label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+      input {
+        width: 100%; max-width: 280px; height: 34px; padding: 0 10px;
+        border: 1px solid #c2d0c9; border-radius: 4px; font: inherit; background: #f3f7f5;
+      }
+      button {
+        margin-top: 12px; height: 34px; padding: 0 14px; border: 0; border-radius: 4px;
+        background: #9bb5ab; color: #fff; font: inherit; font-weight: 600; cursor: not-allowed;
+      }
+      .empty {
+        margin: 8px 0 0; padding: 28px 12px; text-align: center; color: var(--muted);
+        border: 1px dashed #c2d0c9; border-radius: 4px; background: #f7faf8; font-size: 14px;
+      }
+      .hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <strong>Clinical OS · Assistant</strong>
+        <div style="font-size:12px;color:#9fc4b7;margin-top:2px">Front desk starter</div>
+      </div>
+      <span>v0 starter</span>
+    </header>
+    <div class="wrap">
+      <p class="lede">Early build — basic patient name entry and an empty queue. More tools come later.</p>
+      <span class="badge">Work in progress</span>
+
+      <section class="card">
+        <h2>Add patient (draft)</h2>
+        <label for="name">Patient name</label>
+        <input id="name" placeholder="Type a name…" />
+        <button type="button" disabled>Save — not wired yet</button>
+        <p class="hint">Phone, vitals, fees, and serials are not built on this screen yet.</p>
+      </section>
+
+      <section class="card">
+        <h2>Today’s queue</h2>
+        <div class="empty">No patients in queue yet.</div>
+      </section>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clinical OS · Doctor (starter)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ink: #15241f;
+        --muted: #5f7169;
+        --line: #dce6e1;
+        --surface: #fff;
+        --bg: #eef3f0;
+        --brand: #0b5f4b;
+        --radius: 6px;
+        --font: "Noto Sans", "Noto Sans Bengali", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: var(--font);
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse 70% 35% at 8% -8%, rgba(11, 95, 75, 0.1), transparent 50%),
+          var(--bg);
+      }
+      .wrap { max-width: 720px; margin: 0 auto; padding: 36px 24px 48px; }
+      .eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--brand); }
+      h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+      .lede { margin: 8px 0 0; color: var(--muted); font-size: 14px; max-width: 34rem; }
+      .badge {
+        float: right; margin-top: 4px; padding: 5px 9px; border: 1px solid #c2d0c9;
+        border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600;
+      }
+      .card {
+        clear: both; margin-top: 22px; padding: 16px; background: var(--surface);
+        border: 1px solid var(--line); border-radius: var(--radius);
+      }
+      label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
+      input, select {
+        height: 34px; padding: 0 10px; border: 1px solid #c2d0c9; border-radius: 4px;
+        font: inherit; background: #f3f7f5;
+      }
+      input[type="search"] { width: 100%; }
+      .hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+      .empty { margin: 18px 0 6px; text-align: center; color: var(--muted); font-size: 14px; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+      th { text-align: left; font-size: 11px; color: var(--muted); text-transform: uppercase; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+      td { padding: 10px 8px 10px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+      .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+      .head h2 { margin: 0; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <span class="badge">v0 starter</span>
+      <p class="eyebrow">Clinical OS · Doctor</p>
+      <h1>Prescription starter</h1>
+      <p class="lede">Early build — search medicines and draft an Rx. Everything else comes later.</p>
+
+      <section class="card">
+        <label for="q">Medicines</label>
+        <input id="q" type="search" placeholder="Type brand or generic…" value="" />
+        <p class="hint">Medicine catalog wiring in progress.</p>
+      </section>
+
+      <section class="card">
+        <div class="head">
+          <h2>Rx</h2>
+          <span class="hint" style="margin:0">Add medicines from search</span>
+        </div>
+        <p class="empty">No medicines on this prescription yet.</p>
+        <table>
+          <thead>
+            <tr><th>Medicine</th><th>Dose</th><th>Freq</th><th>Days</th></tr>
+          </thead>
+        </table>
+      </section>
+    </div>
+  </body>
+</html>

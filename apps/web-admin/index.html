@@ -3,66 +3,88 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Clinical OS — Admin</title>
+    <title>Clinical OS · Admin (starter)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Mono:wght@500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/src/styles.css" />
+    <style>
+      :root {
+        --ink: #15241f;
+        --muted: #5f7169;
+        --line: #dce6e1;
+        --surface: #fff;
+        --bg: #eef3f0;
+        --brand: #0b5f4b;
+        --deep: #0a2f27;
+        --font: "Noto Sans", "Noto Sans Bengali", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; min-height: 100vh; font-family: var(--font); color: var(--ink);
+        background: var(--bg);
+        display: grid; grid-template-columns: 200px 1fr;
+      }
+      aside {
+        background: var(--deep); color: #d7ebe4; padding: 20px 14px;
+      }
+      .brand { font-weight: 700; font-size: 15px; color: #fff; }
+      .role { margin: 4px 0 20px; font-size: 11px; color: #8fb5a8; }
+      nav button {
+        display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 8px 10px;
+        border: 0; border-radius: 4px; background: transparent; color: #b7d4ca;
+        font: inherit; font-size: 13px; cursor: default; opacity: 0.55;
+      }
+      nav button.active { background: rgba(255,255,255,0.08); color: #fff; opacity: 1; }
+      nav button.soon::after { content: " · soon"; font-size: 10px; opacity: 0.7; }
+      main { padding: 28px 28px 40px; }
+      .eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--brand); text-transform: uppercase; letter-spacing: 0.04em; }
+      h1 { margin: 0; font-size: 24px; }
+      .lede { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+      .badge {
+        display: inline-block; margin-top: 12px; padding: 4px 8px; border: 1px solid #c2d0c9;
+        border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600;
+      }
+      .card {
+        margin-top: 22px; padding: 16px; background: var(--surface);
+        border: 1px solid var(--line); border-radius: 6px; max-width: 640px;
+      }
+      h2 { margin: 0 0 8px; font-size: 14px; }
+      .hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+      .row {
+        margin-top: 14px; padding: 12px; border: 1px dashed #c2d0c9; border-radius: 4px;
+        color: var(--muted); font-size: 13px; background: #f7faf8;
+      }
+    </style>
   </head>
   <body>
-    <div id="login-view" class="login-wrap">
-      <form id="login-form" class="login-card">
-        <h1>Clinical OS Admin</h1>
-        <p class="muted">SUPER_ADMIN / ADMIN panel</p>
-        <label><span>Email</span><input name="email" type="email" value="superadmin@clinicalos.local" required /></label>
-        <label><span>Password</span><input name="password" type="password" value="SuperAdmin123!" required /></label>
-        <button type="submit">Sign in</button>
-        <p id="login-error" class="error" hidden></p>
-      </form>
-    </div>
+    <aside>
+      <div class="brand">Clinical OS</div>
+      <div class="role">Admin · starter</div>
+      <nav>
+        <button class="active" type="button">Home</button>
+        <button class="soon" type="button">Users</button>
+        <button class="soon" type="button">Clinics</button>
+        <button class="soon" type="button">Settings</button>
+      </nav>
+    </aside>
+    <main>
+      <p class="eyebrow">Super Admin panel</p>
+      <h1>Admin starter</h1>
+      <p class="lede">Shell only — management screens will be added step by step.</p>
+      <span class="badge">v0 starter</span>
 
-    <div id="app-view" class="layout" hidden>
-      <aside>
-        <div class="brand">Clinical OS</div>
-        <div id="whoami" class="muted small"></div>
-        <nav>
-          <button type="button" data-view="dashboard" class="nav active">Dashboard</button>
-          <button type="button" data-view="controls" class="nav">Super controls</button>
-          <button type="button" data-view="plans" class="nav">Plans</button>
-          <button type="button" data-view="subscriptions" class="nav">Subscriptions</button>
-          <button type="button" data-view="releases" class="nav">Desktop releases</button>
-          <button type="button" data-view="users" class="nav">Users</button>
-          <button type="button" data-view="chambers" class="nav">Chambers</button>
-          <button type="button" data-view="medicines" class="nav">Drug KB / Ranking</button>
-          <button type="button" data-view="otp" class="nav">OTP support log</button>
-          <button type="button" data-view="library" class="nav">Doctor library</button>
-          <button type="button" data-view="sync" class="nav">Sync conflicts</button>
-          <button type="button" data-view="audit" class="nav">Audit</button>
-        </nav>
-        <div class="lang-switch" role="group" aria-label="Language">
-          <button type="button" data-lang="en" class="lang-btn">EN</button>
-          <button type="button" data-lang="bn" class="lang-btn">বাংলা</button>
-        </div>
-        <button type="button" id="logout" class="ghost">Log out</button>
-      </aside>
-      <main>
-        <section id="view-dashboard" class="view"></section>
-        <section id="view-controls" class="view" hidden></section>
-        <section id="view-plans" class="view" hidden></section>
-        <section id="view-subscriptions" class="view" hidden></section>
-        <section id="view-releases" class="view" hidden></section>
-        <section id="view-users" class="view" hidden></section>
-        <section id="view-chambers" class="view" hidden></section>
-        <section id="view-medicines" class="view" hidden></section>
-        <section id="view-otp" class="view" hidden></section>
-        <section id="view-library" class="view" hidden></section>
-        <section id="view-sync" class="view" hidden></section>
-        <section id="view-audit" class="view" hidden></section>
-      </main>
-    </div>
-    <script type="module" src="/src/main.js"></script>
+      <section class="card">
+        <h2>Home</h2>
+        <p class="hint">
+          This panel will later manage clinics, staff accounts, and basic settings.
+          Nothing is wired yet.
+        </p>
+        <div class="row">No clinics listed yet.</div>
+        <div class="row">No admin actions available yet.</div>
+      </section>
+    </main>
   </body>
 </html>

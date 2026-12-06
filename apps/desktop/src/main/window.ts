@@ -69,7 +69,10 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     height: 840,
     minWidth: 1024,
     minHeight: 640,
-    title: "Clinical OS — Doctor",
+    title:
+      options.entry === "starter"
+        ? "Clinical OS — Doctor (starter)"
+        : "Clinical OS — Doctor",
     backgroundColor: "#e8efeb",
     icon: iconPath(),
     show: false,
@@ -85,6 +88,26 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
   const load = async () => {
     if (options.remoteUrl) {
       await win.loadURL(options.remoteUrl);
+      return;
+    }
+
+    // Bare medicines + Rx slice for client kickoff demos.
+    if (options.entry === "starter") {
+      try {
+        const doctorTarget = resolveDoctorLoadTarget("index.html");
+        if (doctorTarget.type === "url") {
+          await win.loadURL(`${doctorTarget.target.replace(/\/$/, "")}/#/starter`);
+        } else {
+          await win.loadFile(doctorTarget.target, { hash: "/starter" });
+        }
+      } catch (err) {
+        console.error("Failed to load starter UI:", err);
+        await win.loadURL(
+          `data:text/html,${encodeURIComponent(
+            `<h1>Clinical OS</h1><p>Could not load starter. Start apps/web-doctor with VITE_STARTER=1 on :5177.</p><pre>${String(err)}</pre>`
+          )}`
+        );
+      }
       return;
     }
 

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5177",
+    "dev": "vite --host 127.0.0.1 --port 5177 --mode starter",
+    "dev:full": "vite --host 127.0.0.1 --port 5177",
+    "dev:starter": "vite --host 127.0.0.1 --port 5177 --mode starter",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5177"
   },
