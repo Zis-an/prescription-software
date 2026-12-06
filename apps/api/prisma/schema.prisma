@@ -195,6 +195,12 @@ model Patient {
   phone           String?
   ageYears        Int?     @map("age_years")
   sex             String?
+  weightKg        Float?   @map("weight_kg")
+  heightCm        Float?   @map("height_cm")
+  bloodGroup      String?  @map("blood_group")
+  address         String?
+  /// Doctor-maintained chronic / ongoing meds (chip strip); GET also merges recent Rx brands.
+  chronicMeds     String[] @default([]) @map("chronic_meds")
   allergies       String[] @default([])
   conditions      String[] @default([])
   ownerDoctorId   String?  @map("owner_doctor_id")

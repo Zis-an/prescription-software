@@ -349,6 +349,35 @@ export async function getPatient(id: string): Promise<Patient | null> {
   return mapPatient(await request<Record<string, unknown>>(`/patients/${id}`));
 }
 
+export type PatientUpdateFields = Partial<{
+  name: string;
+  nameBn: string;
+  phone: string;
+  ageYears: number | null;
+  sex: string;
+  weightKg: number | null;
+  heightCm: number | null;
+  bloodGroup: string;
+  address: string;
+  chronicMeds: string[];
+  allergies: string[];
+  conditions: string[];
+}>;
+
+/** PATCH clinical / demographic fields. Assistants cannot send allergies/conditions/chronicMeds. */
+export async function updatePatient(id: string, fields: PatientUpdateFields): Promise<Patient | null> {
+  const body: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined) body[k] = v;
+  }
+  return mapPatient(
+    await request<Record<string, unknown>>(`/patients/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    })
+  );
+}
+
 export async function listQueue(chamberId: string): Promise<QueueRow[]> {
   if (!chamberId) return [];
   const rows = await request<Array<Record<string, unknown>>>(

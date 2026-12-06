@@ -13,7 +13,7 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
-import { IsArray, IsInt, IsOptional, IsString } from "class-validator";
+import { IsArray, IsInt, IsNumber, IsOptional, IsString } from "class-validator";
 import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
@@ -27,6 +27,11 @@ class CreatePatientDto {
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsInt() ageYears?: number;
   @IsOptional() @IsString() sex?: string;
+  @IsOptional() @IsNumber() weightKg?: number;
+  @IsOptional() @IsNumber() heightCm?: number;
+  @IsOptional() @IsString() bloodGroup?: string;
+  @IsOptional() @IsString() address?: string;
+  @IsOptional() @IsArray() chronicMeds?: string[];
   @IsOptional() @IsArray() allergies?: string[];
   @IsOptional() @IsArray() conditions?: string[];
   /** Chamber used for intake — resolves ownerDoctorId for assistant creates. */
@@ -39,6 +44,11 @@ class UpdatePatientDto {
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsInt() ageYears?: number;
   @IsOptional() @IsString() sex?: string;
+  @IsOptional() @IsNumber() weightKg?: number;
+  @IsOptional() @IsNumber() heightCm?: number;
+  @IsOptional() @IsString() bloodGroup?: string;
+  @IsOptional() @IsString() address?: string;
+  @IsOptional() @IsArray() chronicMeds?: string[];
   @IsOptional() @IsArray() allergies?: string[];
   @IsOptional() @IsArray() conditions?: string[];
 }
@@ -72,6 +82,11 @@ class PatientsController {
             phone: true,
             ageYears: true,
             sex: true,
+            weightKg: true,
+            heightCm: true,
+            bloodGroup: true,
+            address: true,
+            chronicMeds: true,
             allergies: true,
             conditions: true,
             updatedAt: true,
@@ -83,6 +98,7 @@ class PatientsController {
             phone: true,
             ageYears: true,
             sex: true,
+            address: true,
             updatedAt: true,
           },
     });
@@ -98,15 +114,15 @@ class PatientsController {
     const patient = await this.prisma.patient.findUnique({ where: { id } });
     if (!patient) throw new NotFoundException("Patient not found");
 
-    // Chronic meds chip strip: unique brands from recent signed Rx (newest first).
+    // Chip strip: stored chronicMeds first, then unique brands from recent signed Rx.
     const recentRx = await this.prisma.prescription.findMany({
       where: { patientId: id, status: { in: ["SIGNED", "SUPERSEDED"] } },
       orderBy: { signedAt: "desc" },
       take: 5,
       include: { lines: { orderBy: { sortOrder: "asc" }, select: { brand: true, dose: true, frequency: true } } },
     });
-    const chronicMeds: string[] = [];
-    const seen = new Set<string>();
+    const chronicMeds: string[] = [...(patient.chronicMeds || [])];
+    const seen = new Set(chronicMeds.map((m) => m.split("·")[0].trim().toLowerCase()));
     for (const rx of recentRx) {
       for (const line of rx.lines) {
         const label = [line.brand, line.dose, line.frequency].filter(Boolean).join(" · ");
@@ -190,8 +206,13 @@ class PatientsController {
       req.user.role === Role.DOCTOR ||
       req.user.role === Role.ADMIN ||
       req.user.role === Role.SUPER_ADMIN;
-    if (!clinicalOk && (dto.allergies !== undefined || dto.conditions !== undefined)) {
-      throw new ForbiddenException("Assistants cannot edit allergies or conditions");
+    if (
+      !clinicalOk &&
+      (dto.allergies !== undefined ||
+        dto.conditions !== undefined ||
+        dto.chronicMeds !== undefined)
+    ) {
+      throw new ForbiddenException("Assistants cannot edit clinical chart fields");
     }
 
     return this.prisma.patient.update({
@@ -202,6 +223,11 @@ class PatientsController {
         ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
         ...(dto.ageYears !== undefined ? { ageYears: dto.ageYears } : {}),
         ...(dto.sex !== undefined ? { sex: dto.sex } : {}),
+        ...(dto.weightKg !== undefined ? { weightKg: dto.weightKg } : {}),
+        ...(dto.heightCm !== undefined ? { heightCm: dto.heightCm } : {}),
+        ...(dto.bloodGroup !== undefined ? { bloodGroup: dto.bloodGroup } : {}),
+        ...(dto.address !== undefined ? { address: dto.address } : {}),
+        ...(clinicalOk && dto.chronicMeds !== undefined ? { chronicMeds: dto.chronicMeds } : {}),
         ...(clinicalOk && dto.allergies !== undefined ? { allergies: dto.allergies } : {}),
         ...(clinicalOk && dto.conditions !== undefined ? { conditions: dto.conditions } : {}),
       },

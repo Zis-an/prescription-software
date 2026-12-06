@@ -403,7 +403,7 @@ async function pull(depth = 0): Promise<{
     status.state = status.apiReachable ? "online" : "offline";
     status.message = `Pull failed · ${status.lastError}`;
     emit();
-    return { pulled: false, error: status.lastError };
+    return { pulled: false, error: status.lastError ?? undefined };
   }
 }
 
@@ -446,7 +446,7 @@ export async function flush(): Promise<{
       status.message = `Online · ${items.length} pending (sign in to sync)`;
       status.lastError = "JWT required for sync push";
       emit();
-      return { flushed: 0, remaining: items.length, error: status.lastError };
+      return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
     }
 
     if (getOrgPublicCached().features.syncPush === false) {
@@ -454,7 +454,7 @@ export async function flush(): Promise<{
       status.message = `Online · push locked · ${items.length} pending`;
       status.lastError = "Sync push locked by Super Admin";
       emit();
-      return { flushed: 0, remaining: items.length, error: status.lastError };
+      return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
     }
 
     status.state = "syncing";
@@ -486,7 +486,7 @@ export async function flush(): Promise<{
       status.message = `Online · push locked · ${items.length} pending`;
       status.lastError = err.message || "Sync push locked";
       emit();
-      return { flushed: 0, remaining: items.length, error: status.lastError };
+      return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ message: res.statusText }));
@@ -572,7 +572,7 @@ export async function flush(): Promise<{
       path: "/sync/push",
     });
     emit();
-    return { flushed: 0, remaining: items.length, error: status.lastError };
+    return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
   } finally {
     flushing = false;
   }

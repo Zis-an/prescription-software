@@ -1907,14 +1907,19 @@
     let overlayIndex = 0;
     let activeOverlay = null;
 
-    function closeOverlay() {
-      const wasShare = activeOverlay === "share";
+    function hideOverlaysOnly() {
       Object.values(overlays).forEach((el) => {
         if (el) el.hidden = true;
       });
       activeOverlay = null;
       overlayHits = [];
       overlayIndex = 0;
+    }
+
+    /** Intentional dismiss (Esc / backdrop / Close). Advances queue after Share. */
+    function closeOverlay() {
+      const wasShare = activeOverlay === "share";
+      hideOverlaysOnly();
       if (wasShare && state.pendingAdvancePatientId) {
         const nextId = state.pendingAdvancePatientId;
         state.pendingAdvancePatientId = null;
@@ -1923,9 +1928,24 @@
     }
 
     function openOverlay(name) {
-      closeOverlay();
       const el = overlays[name];
       if (!el) return;
+      // Re-opening the same overlay must NOT count as Share dismiss (avoids advance race).
+      if (activeOverlay === name) {
+        if (name === "patient") {
+          overlayPatientQ.value = "";
+          void refreshPatientOverlay();
+          setTimeout(() => overlayPatientQ.focus(), 0);
+        } else if (name === "queue") refreshQueueOverlay();
+        else if (name === "help") refreshMetricsReport();
+        return;
+      }
+      if (activeOverlay === "share") {
+        // Leaving Share for another panel → treat as dismiss + advance.
+        closeOverlay();
+      } else {
+        hideOverlaysOnly();
+      }
       el.hidden = false;
       activeOverlay = name;
       if (name === "patient") {

@@ -4,7 +4,7 @@
 **Product:** Unified Clinical Practice Platform for Bangladesh  
 **Tagline:** One Doctor. One Patient Record. Every Chamber.  
 **Status:** Phase 1 skeleton in progress — doctor JWT shares Postgres with admin/assistant  
-**Last reviewed:** 2026-12-05  
+**Last reviewed:** 2026-12-06  
 
 > **Keep this document current.** After any meaningful change (new module, DB wiring, IPC, schema, dependency, or runtime path), update the narrative sections below **and** run `python scripts/sync-developer-doc.py`. Cursor agents are instructed to do this automatically via `.cursor/rules/update-developer-doc.mdc`.
 
@@ -143,9 +143,9 @@ Live SMS credit + `AUTH_OTP_MODE=live`, external BMDC partner URL, hosted deskto
 
 **Local networking note:** API listens on `0.0.0.0:3001` (override with `API_HOST`). All Vite panels bind `127.0.0.1` and default API URL is `http://127.0.0.1:3001` so Windows IPv6-only `localhost`/`::1` mismatches do not show false “API unreachable” badges.
 
-**Demo seed:** `npx prisma db seed` (default `MEDICINE_SEED_LIMIT=0` = full DGDA ~50k drugs). Also seeds 8 specialty doctors, 5 assistants, 3 pharmacists, 2 admins + SUPER_ADMIN, 5 chambers with staff links, multi-allergy patients, today’s queue (statuses `waiting`/`current`/`done`), signed Rx samples, doctor favorites, library, and org banner. `GET /patients/:id` returns `chronicMeds` from recent signed Rx.
+**Demo seed:** `npx prisma db seed` (default `MEDICINE_SEED_LIMIT=0` = full DGDA ~50k drugs). Also seeds 8 specialty doctors, 5 assistants, 3 pharmacists, 2 admins + SUPER_ADMIN, 5 chambers with staff links, multi-allergy patients with weight/height/blood group/address/`chronicMeds`, today’s queue (statuses `waiting`/`current`/`done`), signed Rx samples, doctor favorites, library, and org banner. `GET /patients/:id` merges stored `chronicMeds` with brands from recent signed Rx.
 
-**Authz / sync / ops hardening:** Queue requires `chamberId` + membership; serial allocation retries on unique collision; `PATCH /patients/:id` for online edits (assistants cannot change allergies/conditions); clinicians’ chambers membership-scoped; Rx sign doctor-only; sync allergy-safe upserts + assistant pull scope; `called`→`current`; maintenanceMode blocks mutating API (Super Admin + auth/health/share exempt); OTP demo cannot bypass without prior `requestOtp`, forced `live` in production, admin OTP logs redact codes; anonymous `GET /medicines/search` rate-limited; JWT refuses `dev-secret` in production. Doctor client: 401 clears session, outbox hydrate gated/merged, `syncPush` lock honored.
+**Authz / sync / ops hardening:** Queue requires `chamberId` + membership; serial allocation retries on unique collision; `PATCH /patients/:id` covers demographics + clinical chart (`weightKg`/`heightCm`/`bloodGroup`/`address`/`chronicMeds`/allergies/conditions — assistants cannot change clinical chart arrays); `PATCH /queue/:id` to `done` promotes the next waiting serial to `current` (one `current` per chamber/day); clinicians’ chambers membership-scoped; Rx sign doctor-only; sync allergy-safe upserts (incl. clinical fields) + assistant pull scope; `called`→`current`; maintenanceMode blocks mutating API (Super Admin + auth/health/share exempt); OTP demo cannot bypass without prior `requestOtp`, forced `live` in production, admin OTP logs redact codes; anonymous `GET /medicines/search` rate-limited; JWT refuses `dev-secret` in production. Doctor client: 401 clears session, outbox hydrate gated/merged, `syncPush` lock honored.
 
 ---
 
@@ -276,7 +276,7 @@ Security defaults: `contextIsolation: true`, `nodeIntegration: false`, `sandbox:
 
 **DGDA sync:** refresh offline pack with `scripts/import-dgda-medicines.py`, then `POST /medicines/dgda-sync` (SUPER_ADMIN) to upsert Postgres while preserving ranking / locks.
 
-**Core tables:** `users`, `chambers`, `user_chambers`, `patients`, `medicines` (`search_rank`, `boost_score`), `prescriptions`, `medication_lines`, `queue_items`, `audit_logs`, `org_settings`.
+**Core tables:** `users`, `chambers`, `user_chambers`, `patients` (incl. `weight_kg`/`height_cm`/`blood_group`/`address`/`chronic_meds`), `medicines` (`search_rank`, `boost_score`), `prescriptions`, `medication_lines`, `queue_items`, `audit_logs`, `org_settings`.
 
 **Medicine search order (Super Admin controllable):**
 
@@ -346,7 +346,7 @@ Path resolution (`paths.ts`):
 |---|---|---|
 | Login | `login.html` | Demo OTP gate (`123456`) |
 | Workbench | `workbench.html` | Compose Rx + Phase A–D speed UX (chips, templates, overlays, bilingual pad, share, metrics) |
-| Patients | `patients.html` | Search / open chart |
+| Patients | `patients.html` | Search / edit clinical chart / open chart |
 | Queue | `queue.html` | Serial / waiting list |
 
 Shared assets: `app.js`, `demo-db.js`, `drug-kb.js`, `rx-templates.js`, `metrics.js`, `pad-print.js`, `shared.css`, `data/dgda-drugs.js`.
@@ -360,7 +360,7 @@ Shared assets: `app.js`, `demo-db.js`, `drug-kb.js`, `rx-templates.js`, `metrics
 5. Advice EN+BN phrase chips and follow-up day chips cut free typing on the action rail.
 6. Keyboard path (Phase C): `Ctrl+K` / `Ctrl+Q` overlays (both always), `N`/`J` next and `P`/`K` prev queue, `1`–`6` templates, `?` cheat sheet — no Patients/Queue page reload for day-to-day flow.
 7. Header **chamber switcher** updates `session.activeChamberId` (demo + API), filters queue by chamber, applies `paperDefault`, then loads that chamber’s current patient.
-8. **Sign & print** uses pad locale `en` / `bn` / `both`, then opens **Share** (API: patient link + QR; local: verify-code honesty). Next patient advances when share overlay closes.
+8. **Sign & print** uses pad locale `en` / `bn` / `both`, then opens **Share** (API: patient link + QR; local: verify-code honesty). Next patient advances only on intentional Share dismiss (Esc / backdrop / Close) — opening Patient/Queue/Help while Share is up advances; re-opening the same overlay does not.
 9. Phase D **metrics** (`metrics.js`) record open→sign duration, keystrokes, and reuse events locally (`clinicalos.metrics.v1`); view via `?` help.
 10. Sync chip uses `sync-engine.js` + `POST /sync/push` when online; API-mode sign writes directly to Postgres.
 
@@ -535,6 +535,7 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-06 | Patient clinical fields + PATCH, queue promote-on-done, share overlay advance race fix |
 | 2026-12-05 | Fix rx-line Mic/dose alignment to shared control height |
 | 2026-12-05 | Project-wide Noto Sans + Noto Sans Bengali typography |
 | 2026-12-05 | Organize admin billing + store registration screens |
@@ -639,7 +640,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-05T13:44:08Z`
+- Snapshot time (UTC): `2026-12-06T08:16:18Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

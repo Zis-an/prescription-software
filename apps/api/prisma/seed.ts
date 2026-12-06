@@ -435,6 +435,11 @@ async function main() {
     phone: string;
     ageYears?: number;
     sex?: string;
+    weightKg?: number;
+    heightCm?: number;
+    bloodGroup?: string;
+    address?: string;
+    chronicMeds?: string[];
     allergies?: string[];
     conditions?: string[];
     ownerDoctorId?: string;
@@ -449,6 +454,11 @@ async function main() {
           nameBn: data.nameBn ?? existing.nameBn,
           ageYears: data.ageYears ?? existing.ageYears,
           sex: data.sex ?? existing.sex,
+          weightKg: data.weightKg ?? existing.weightKg,
+          heightCm: data.heightCm ?? existing.heightCm,
+          bloodGroup: data.bloodGroup ?? existing.bloodGroup,
+          address: data.address ?? existing.address,
+          chronicMeds: data.chronicMeds ?? existing.chronicMeds,
           allergies: data.allergies ?? existing.allergies,
           conditions: data.conditions ?? existing.conditions,
           ownerDoctorId: ownerId,
@@ -462,6 +472,11 @@ async function main() {
         phone: data.phone,
         ageYears: data.ageYears,
         sex: data.sex,
+        weightKg: data.weightKg,
+        heightCm: data.heightCm,
+        bloodGroup: data.bloodGroup,
+        address: data.address,
+        chronicMeds: data.chronicMeds || [],
         allergies: data.allergies || [],
         conditions: data.conditions || [],
         ownerDoctorId: ownerId,
@@ -469,13 +484,18 @@ async function main() {
     });
   }
 
-  // Diverse clinic-day patients (always refresh allergies/conditions on re-seed).
+  // Diverse clinic-day patients (always refresh clinical chart fields on re-seed).
   const patient = await upsertPatient({
     name: "Karim Hossain",
     nameBn: "করিম হোসেন",
     phone: "+8801811000001",
     ageYears: 42,
     sex: "male",
+    weightKg: 72,
+    heightCm: 168,
+    bloodGroup: "B+",
+    address: "Mirpur-10, Dhaka",
+    chronicMeds: ["Metformin 500 mg BID", "Amlodipine 5 mg OD"],
     allergies: ["Penicillin", "Sulfa drugs"],
     conditions: ["Type 2 Diabetes Mellitus", "Hypertension"],
   });
@@ -485,6 +505,11 @@ async function main() {
     phone: "+8801811000002",
     ageYears: 28,
     sex: "female",
+    weightKg: 61,
+    heightCm: 158,
+    bloodGroup: "O+",
+    address: "Banani, Dhaka",
+    chronicMeds: ["Salbutamol inhaler PRN", "Budesonide inhaler BID"],
     allergies: ["NSAID", "Aspirin", "Ibuprofen"],
     conditions: ["Bronchial asthma", "Allergic rhinitis"],
   });
@@ -494,6 +519,11 @@ async function main() {
     phone: "+8801811000003",
     ageYears: 6,
     sex: "male",
+    weightKg: 18,
+    heightCm: 112,
+    bloodGroup: "A+",
+    address: "Uttara, Dhaka",
+    chronicMeds: [],
     allergies: ["Egg protein"],
     conditions: ["Recurrent viral URTI"],
   });
@@ -503,6 +533,11 @@ async function main() {
     phone: "+8801811000004",
     ageYears: 74,
     sex: "male",
+    weightKg: 55,
+    heightCm: 162,
+    bloodGroup: "AB+",
+    address: "Old Dhaka",
+    chronicMeds: ["Furosemide 40 mg OD", "Bisoprolol 2.5 mg OD", "Iron sucrose protocol"],
     allergies: ["Codeine", "Morphine"],
     conditions: ["CKD stage 3", "IHD", "BPH"],
   });
@@ -512,6 +547,11 @@ async function main() {
     phone: "+8801811000005",
     ageYears: 35,
     sex: "female",
+    weightKg: 58,
+    heightCm: 156,
+    bloodGroup: "B+",
+    address: "Mohammadpur, Dhaka",
+    chronicMeds: ["Iron + Folic acid OD", "Calcium OD"],
     allergies: [],
     conditions: ["Pregnancy — 24 weeks", "Anemia"],
   });
@@ -521,6 +561,11 @@ async function main() {
     phone: "+8801811000006",
     ageYears: 51,
     sex: "male",
+    weightKg: 78,
+    heightCm: 170,
+    bloodGroup: "A+",
+    address: "Mirpur, Dhaka",
+    chronicMeds: ["Tiotropium inhaler OD", "Aspirin 75 mg OD", "Atorvastatin 20 mg OD"],
     allergies: ["Penicillin", "Cephalosporin", "Quinolone"],
     conditions: ["COPD", "GERD", "Osteoarthritis"],
   });
@@ -530,6 +575,11 @@ async function main() {
     phone: "+8801811000007",
     ageYears: 31,
     sex: "Others",
+    weightKg: 64,
+    heightCm: 165,
+    bloodGroup: "O-",
+    address: "Dhanmondi, Dhaka",
+    chronicMeds: ["Sertraline 50 mg OD"],
     allergies: ["Latex", "Iodine contrast"],
     conditions: ["Migraine", "Anxiety disorder"],
   });
@@ -539,6 +589,11 @@ async function main() {
     phone: "+8801811000008",
     ageYears: 19,
     sex: "female",
+    weightKg: 52,
+    heightCm: 158,
+    bloodGroup: "B-",
+    address: "Bashundhara, Dhaka",
+    chronicMeds: [],
     allergies: ["Seafood", "Prawn"],
     conditions: ["Atopic dermatitis"],
     ownerDoctorId: doctors[6].id,
@@ -549,6 +604,11 @@ async function main() {
     phone: "+8801811000009",
     ageYears: 58,
     sex: "male",
+    weightKg: 81,
+    heightCm: 172,
+    bloodGroup: "O+",
+    address: "Gulshan, Dhaka",
+    chronicMeds: ["Aspirin 75 mg OD", "Atorvastatin 40 mg OD"],
     allergies: ["ACE inhibitor cough (history)"],
     conditions: ["Ischemic heart disease", "Dyslipidemia"],
     ownerDoctorId: doctors[1].id,

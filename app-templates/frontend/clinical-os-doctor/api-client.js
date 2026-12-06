@@ -320,6 +320,34 @@
     return mapPatient(await request(`/patients/${id}`));
   }
 
+  /** PATCH clinical / demographic fields. Assistants cannot send allergies/conditions/chronicMeds. */
+  async function updatePatient(id, fields) {
+    const body = {};
+    const keys = [
+      "name",
+      "nameBn",
+      "phone",
+      "ageYears",
+      "sex",
+      "weightKg",
+      "heightCm",
+      "bloodGroup",
+      "address",
+      "chronicMeds",
+      "allergies",
+      "conditions",
+    ];
+    for (const k of keys) {
+      if (fields[k] !== undefined) body[k] = fields[k];
+    }
+    return mapPatient(
+      await request(`/patients/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      })
+    );
+  }
+
   async function listQueue(chamberId) {
     if (!chamberId) return [];
     const rows = await request(`/queue?chamberId=${encodeURIComponent(chamberId)}`);
@@ -424,6 +452,7 @@
     searchMedicines,
     searchPatients,
     getPatient,
+    updatePatient,
     listQueue,
     updateQueueStatus,
     prescriptionsForPatient,

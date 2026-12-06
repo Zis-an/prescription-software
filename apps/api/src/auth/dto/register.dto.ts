@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { IsEmail, IsIn, IsOptional, IsString, MinLength } from "class-validator";
 
 export class RegisterClinicDto {
   @IsString() clinicName!: string;
@@ -14,7 +14,8 @@ export class RegisterClinicDto {
   @IsOptional() @IsString() bmdc?: string;
   @IsOptional() @IsString() specialty?: string;
 
-  @IsUUID() planId!: string;
+  /** Plan id (UUID or stable seed id like plan-starter-seed); existence checked in service. */
+  @IsString() @MinLength(1) planId!: string;
   @IsOptional() @IsString() paymentNote?: string;
 }
 

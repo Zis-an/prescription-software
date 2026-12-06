@@ -80,13 +80,14 @@ function mapPatient(p: Record<string, unknown>): Patient {
     ageYears: (p.ageYears as number | null) ?? null,
     sex: String(p.sex || ""),
     phone: String(p.phone || ""),
+    weightKg: (p.weightKg as number | null) ?? null,
+    heightCm: (p.heightCm as number | null) ?? null,
     allergies: Array.isArray(p.allergies) ? (p.allergies as string[]) : [],
     conditions: Array.isArray(p.conditions) ? (p.conditions as string[]) : [],
     lastVisit: p.updatedAt ? String(p.updatedAt).slice(0, 10) : "",
     bloodGroup: String(p.bloodGroup || ""),
     address: String(p.address || ""),
-    // Only set when the payload includes it — sync pull omits chronicMeds
-    // (computed on GET /patients/:id). Callers merge with local row.
+    // Stored chronicMeds on Patient; GET /patients/:id may also merge recent Rx brands.
     chronicMeds: Array.isArray(p.chronicMeds) ? (p.chronicMeds as string[]) : [],
   };
   return mapped;
@@ -173,7 +174,7 @@ export function applyPullToEhr(
       merged += 1;
     } else if (stampMs(sp.updatedAt) >= stampMs(ehr.patients[idx].lastVisit)) {
       const prev = ehr.patients[idx];
-      // Sync pull never sends chronicMeds — keep local chips unless payload has them.
+      // Prefer server chronicMeds when present; otherwise keep local chips.
       const chronicMeds = Array.isArray(sp.chronicMeds)
         ? (sp.chronicMeds as string[])
         : prev.chronicMeds || [];
