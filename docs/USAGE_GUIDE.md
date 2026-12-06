@@ -30,11 +30,14 @@ This guide covers **how to use** Clinical OS day to day. For the end-to-end proc
 
 | You are… | Use |
 |---|---|
-| Prescribing doctor | **Doctor app** — Workbench, Patients, Queue (desktop or browser) |
-| Reception / assistant | **Assistant portal** *(planned)* — serial, fee, vitals only |
-| Patient | **Share link / QR / paper pad** — no install |
-| Pharmacist | **Verify QR / URL** on the Rx |
-| Clinic / platform ops | **Admin pages** — doctors, chambers, drug KB, audit, settings |
+| Prescribing doctor | **`web-doctor` / Desktop** — Workbench, Patients, Queue, Library |
+| Reception / assistant | **`web-assistant`** — serial, fee, vitals only |
+| Patient | **Share link / `web-patient`** — no install; PDF download |
+| Pharmacist | **`web-pharmacy`** — verify code (no login) |
+| Clinic / platform ops | **`web-admin`** — users, chambers, Drug KB, library, audit (+ plans for Super Admin) |
+| New clinic / staff | **`web-store`** — download, register clinic, join via invite |
+
+Role flow diagrams: [`ENTRY_POINTS.md`](./ENTRY_POINTS.md).
 
 ### 1.2 Launch the doctor demo (today)
 

@@ -26,24 +26,27 @@ This document describes the end-to-end clinical and operational workflows the pl
 ```
 ┌──────────────┐     ┌─────────────────┐     ┌──────────────┐
 │ Receptionist │────▶│ Doctor (owner)  │────▶│   Patient    │
-│ / Assistant  │     │ Workbench + EHR │     │ SMS/WA/QR    │
+│ / Assistant  │     │ web-doctor EHR  │     │ share · PDF  │
 └──────────────┘     └────────┬────────┘     └──────┬───────┘
                               │                     │
                               ▼                     ▼
                      ┌─────────────────┐     ┌──────────────┐
                      │ Platform Admin  │     │  Pharmacist  │
-                     │ Drug KB · Audit │     │ Verify latest│
+                     │ + Public Store  │     │ Verify code  │
                      └─────────────────┘     └──────────────┘
 ```
 
 | Actor | Enters workflow at | Leaves with |
 |---|---|---|
-| **Receptionist / Assistant** | Patient arrival | Serial slip, fee, vitals on queue |
-| **Doctor** | Queue / patient search | Signed Rx (print + digital share) |
-| **Patient** | Share link or paper pad | Instructions (EN/BN), follow-up date |
-| **Pharmacist** | QR / verify URL | Confirmation of latest Rx version |
-| **Platform Admin** | Ops console | Doctors, chambers, drug KB, audit, org settings |
+| **Clinic owner / staff** *(public store)* | `web-store` download / register / invite join | Pending or ACTIVE clinic subscription |
+| **Receptionist / Assistant** | Patient arrival (`web-assistant`) | Serial, fee, vitals on shared queue |
+| **Doctor** | Queue / workbench (`web-doctor` / Desktop) | Signed Rx (print + share + verify code) |
+| **Patient** | Share link or paper pad (`web-patient`) | Instructions (EN/BN), PDF, verify code |
+| **Pharmacist** | Verify code (`web-pharmacy`, no login) | Confirmation of latest Rx version |
+| **Platform Admin** | Ops console (`web-admin`) | Users, chambers, Drug KB, library, audit; Super Admin: plans / subs / releases |
 | **Lab partner** *(Phase 2+)* | Report push | Attached observation on timeline |
+
+Diagram set (Mermaid): [`ENTRY_POINTS.md`](./ENTRY_POINTS.md).
 
 ---
 
@@ -160,11 +163,13 @@ Desktop data roots (Phase 0 shell):
 
 | Step | Action |
 |---|---|
-| Onboard | Phone OTP + BMDC registration verify |
-| Daily | Select chamber → open Queue or Workbench |
-| Prescribe | Compose → resolve CDSS → Sign & print / Share |
-| History | Open patient → prior Rx timeline → re-Rx if chronic |
-| Governance | Review audit when amending; export FHIR/PDF when leaving vendor *(Phase 2)* |
+| Onboard | Phone OTP + BMDC fields; JWT session on `web-doctor` / Desktop |
+| Daily | Queue → Workbench (allergies, vitals, EHR merge) |
+| Prescribe | Compose (API DGDA search) → CDSS banners → Sign & print / Share |
+| Support | Library / Helper / Anatomy / Mic when plan ∩ org entitlements allow |
+| Sync | Outbox push/pull; resolve via Admin conflict board when needed |
+| History | Patients → prior Rx → re-Rx if chronic |
+| Governance | Audit on sign/amend; FHIR export depth *(Phase 2+)* |
 
 ### 6.2 Receptionist / Assistant
 
@@ -199,11 +204,23 @@ Form contract: `templates/forms/assistant-serial.form.json`
 
 | Step | Action |
 |---|---|
-| Doctors | Registry by BMDC, plan tier, status |
+| Users | Create/update staff; assign chambers |
 | Chambers | Addresses, hours, doctor linkage |
-| Drug KB | Browse / curate DGDA formulary releases for offline clients |
-| Audit | `rx.sign`, `rx.amend`, `assistant.login`, access events |
-| Settings | Org name, default pad language/paper, SMS/WhatsApp tokens, branding |
+| Drug KB | Browse / rank DGDA formulary (`boost_score` / `search_rank`) |
+| Library | Publish guidelines, case studies, anatomy kits for doctors |
+| Sync | View / ack / close conflict cases |
+| Audit | `prescription.sign`, amendments, access events |
+| Super Admin | Plans, subscriptions (Mark paid / Activate), desktop releases, org controls |
+| Store handoff | Clinic registers on `web-store` → admin activates sub before staff join |
+
+### 6.5b Public store
+
+| Step | Action |
+|---|---|
+| Download | Latest Windows installer (`GET /releases/latest`) |
+| Plans | Browse catalog + feature matrix |
+| Register clinic | Owner account + **PENDING** subscription |
+| Join staff | Invite code (requires **ACTIVE** subscription) |
 
 ### 6.6 Lab partner *(Phase 2+)*
 
@@ -283,38 +300,41 @@ Systems filterable in UI: Allopathic (default), Ayurvedic, Herbal, Homeopathic, 
 ## 11. System architecture of the workflow
 
 ```
-Doctor PWA / Electron     Assistant portal      Patient / Pharmacy view
-        │                        │                         │
-        └──────── offline DB ────┘                         │
-                 │                                         │
-                 ▼                                         ▼
-          Sync / API Gateway ◀──────── Auth (OTP + BMDC) + RBAC + Audit
-                 │
-                 ▼
-     Domain: Rx · EHR · Chamber · CDSS · Drug KB · Notify · FHIR I/O
-                 │
-                 ▼
-     Postgres · Object storage · Search · Redis jobs
+web-doctor / Electron   web-assistant   web-patient / web-pharmacy   web-store
+        │                     │                    │                    │
+        └──────── JWT + sync ─┴────────────────────┴────────────────────┘
+                              │
+                              ▼
+                     NestJS API (:3001) — Auth · RBAC · Billing · Audit
+                              │
+                              ▼
+              Domain: Rx · Queue · Library · Helper · Drug KB · Sync · Org
+                              │
+                              ▼
+                         PostgreSQL (+ optional Redis / Nginx)
 ```
 
 ---
 
 ## 12. Implementation status (workflow fidelity)
 
-| Workflow piece | In repo today | Planned |
+| Workflow piece | In repo today | Planned / deferred |
 |---|---|---|
-| Doctor login (demo OTP) | Yes (`123456` + API JWT) | Real OTP + BMDC verify |
-| Queue + vitals UI | Yes (demo DB + `web-assistant` API queue) | Live multi-user polish |
-| Workbench compose + DGDA search | Yes (local + optional PG ranked search) | Favorites / templates depth |
-| Allergy CDSS demo | Partial | Full severity-ranked CDSS |
-| Sign & print / share buttons | Demo print + API sign/share/verify | Immutable versions + real SMS/WA |
-| Multi-chamber session | Seeded chambers (demo + PG) | Full switch + per-chamber staff |
-| Offline sync | Client outbox + `POST /sync/push` + sync chip (API must be up to flush) | Encrypted SQLite + conflict polish |
-| Assistant portal | `apps/web-assistant` (RBAC-safe) | Deeper vitals/payments UX |
-| Patient / pharmacy verify | `web-patient` / `web-pharmacy` + API | Production SMS/QR delivery |
-| Admin ops + Super Admin ranking | `apps/web-admin` + PostgreSQL | Org billing, richer curation |
-| PostgreSQL + API / LB readiness | NestJS + Compose + k6 harness | PgBouncer, soak tests, multi-AZ |
-| Lab attach / FHIR export | Spec + mapping JSON | Phase 2–4 |
+| Doctor login (demo OTP) | Yes (`123456` + API JWT on `web-doctor`) | Live OTP + BMDC registry |
+| Queue + vitals UI | Yes (`web-assistant` + doctor queue from API) | Deeper multi-user polish |
+| Workbench compose + DGDA search | Yes (JWT ranked search + pad print) | Favorites / templates depth |
+| Library / Helper / Anatomy / Mic | Yes (entitlement-gated) | Richer content ops |
+| Allergy CDSS demo | Partial | Full severity-ranked CDSS / DDI |
+| Sign & print / share | API sign/share/verify + patient PDF | Live SMS/WhatsApp delivery |
+| Multi-chamber session | Seeded chambers + staff assign | Fuller chamber switch UX |
+| Offline sync + conflicts | JWT outbox + Admin conflict board | Encrypted SQLite polish |
+| Assistant portal | `web-assistant` (RBAC-safe) | Deeper vitals/payments UX |
+| Patient / pharmacy verify | `web-patient` / `web-pharmacy` | Production QR delivery |
+| Admin + Super Admin | Users, KB, library, plans, subs, releases | Richer billing automation |
+| Public store | `web-store` register / join / download | Payment gateway charge |
+| PostgreSQL + API | NestJS + native PG; optional Compose/PgBouncer | Multi-AZ soak |
+| Lab attach / FHIR export | Spec + partial API | Phase 2–4 |
+| Clinic-day acceptance | Script ready | Human reviewer run still pending |
 
 Product roadmap phases: see root [`DEVELOPMENT_PLAN.md`](../DEVELOPMENT_PLAN.md) §9–10.
 

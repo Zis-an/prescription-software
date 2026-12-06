@@ -8,6 +8,7 @@ dist/
 build/
 release/
 out/
+.vite/
 *.tsbuildinfo
 
 # Env / secrets
