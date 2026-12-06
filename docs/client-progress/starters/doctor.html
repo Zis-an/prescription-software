@@ -40,7 +40,7 @@
         border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600;
       }
       .card {
-        clear: both; margin-top: 22px; padding: 16px; background: var(--surface);
+        clear: both; margin-top: 16px; padding: 16px; background: var(--surface);
         border: 1px solid var(--line); border-radius: var(--radius);
       }
       label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
@@ -48,41 +48,147 @@
         height: 34px; padding: 0 10px; border: 1px solid #c2d0c9; border-radius: 4px;
         font: inherit; background: #f3f7f5;
       }
-      input[type="search"] { width: 100%; }
+      input[type="search"], input[type="text"] { width: 100%; max-width: 100%; }
       .hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
       .empty { margin: 18px 0 6px; text-align: center; color: var(--muted); font-size: 14px; }
       table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
       th { text-align: left; font-size: 11px; color: var(--muted); text-transform: uppercase; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-      td { padding: 10px 8px 10px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+      td { padding: 10px 8px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
       .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
       .head h2 { margin: 0; font-size: 13px; }
+      .hits { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; max-height: 180px; overflow: auto; }
+      .hits li + li { border-top: 1px solid var(--line); }
+      .hits button {
+        width: 100%; text-align: left; border: 0; background: transparent; padding: 10px 12px;
+        font: inherit; cursor: pointer; display: grid; gap: 2px;
+      }
+      .hits button:hover { background: #e4f3ee; }
+      .hits span { font-size: 12px; color: var(--muted); }
+      .sub { font-size: 12px; color: var(--muted); }
+      .remove {
+        height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px;
+        background: #fff; color: #9b1c1c; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      }
+      .note {
+        clear: both; margin: 10px 0 0; font-size: 12px; color: var(--muted);
+      }
     </style>
   </head>
   <body>
     <div class="wrap">
-      <span class="badge">v0 starter</span>
+      <span class="badge">v0.1 draft</span>
       <p class="eyebrow">Clinical OS · Doctor</p>
       <h1>Prescription starter</h1>
-      <p class="lede">Early build — search medicines and draft an Rx. Everything else comes later.</p>
+      <p class="lede">Early build — patient name + a few sample medicines can go on an Rx draft. Print / sign not ready.</p>
+      <p class="note">Today: local sample catalog (Napa / Seclo) for demo typing. Full DGDA list comes later.</p>
+
+      <section class="card">
+        <label for="patient">Patient name (draft)</label>
+        <input id="patient" type="text" placeholder="e.g. Karim Hossain" />
+      </section>
 
       <section class="card">
         <label for="q">Medicines</label>
-        <input id="q" type="search" placeholder="Type brand or generic…" value="" />
-        <p class="hint">Medicine catalog wiring in progress.</p>
+        <input id="q" type="search" placeholder="Try napa or seclo…" autocomplete="off" />
+        <p id="hint" class="hint">Type at least 2 letters.</p>
+        <ul id="hits" class="hits" hidden></ul>
       </section>
 
       <section class="card">
         <div class="head">
           <h2>Rx</h2>
-          <span class="hint" style="margin:0">Add medicines from search</span>
+          <span id="rxCount" class="hint" style="margin:0">No lines yet</span>
         </div>
-        <p class="empty">No medicines on this prescription yet.</p>
-        <table>
+        <p id="empty" class="empty">No medicines on this prescription yet.</p>
+        <table id="rxTable" hidden>
           <thead>
-            <tr><th>Medicine</th><th>Dose</th><th>Freq</th><th>Days</th></tr>
+            <tr><th>Medicine</th><th>Dose</th><th>Freq</th><th>Days</th><th></th></tr>
           </thead>
+          <tbody id="rxBody"></tbody>
         </table>
       </section>
     </div>
+    <script>
+      const SAMPLE = [
+        { brand: "Napa", generic: "Paracetamol", strength: "500 mg" },
+        { brand: "Napa", generic: "Paracetamol", strength: "120 mg/5 ml" },
+        { brand: "Seclo", generic: "Omeprazole", strength: "20 mg" },
+      ];
+      const hitsEl = document.getElementById("hits");
+      const hint = document.getElementById("hint");
+      const empty = document.getElementById("empty");
+      const table = document.getElementById("rxTable");
+      const body = document.getElementById("rxBody");
+      const rxCount = document.getElementById("rxCount");
+      let lines = [];
+
+      function renderRx() {
+        rxCount.textContent = lines.length ? lines.length + " line(s)" : "No lines yet";
+        empty.hidden = lines.length > 0;
+        table.hidden = lines.length === 0;
+        body.innerHTML = "";
+        lines.forEach((line, i) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            "<td><strong>" + line.brand + "</strong><div class='sub'>" + line.generic + " · " + line.strength + "</div></td>" +
+            "<td><input value='" + line.dose + "' data-i='" + i + "' data-f='dose' style='max-width:64px'/></td>" +
+            "<td><select data-i='" + i + "' data-f='freq'><option>OD</option><option>BD</option><option>TDS</option></select></td>" +
+            "<td><input type='number' min='1' value='" + line.days + "' data-i='" + i + "' data-f='days' style='max-width:56px'/></td>" +
+            "<td><button type='button' class='remove' data-rm='" + i + "'>Remove</button></td>";
+          tr.querySelector("select").value = line.freq;
+          body.appendChild(tr);
+        });
+      }
+
+      document.getElementById("q").addEventListener("input", (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        hitsEl.innerHTML = "";
+        if (q.length < 2) {
+          hitsEl.hidden = true;
+          hint.textContent = "Type at least 2 letters.";
+          return;
+        }
+        const rows = SAMPLE.filter((m) =>
+          (m.brand + " " + m.generic).toLowerCase().includes(q)
+        );
+        hint.textContent = rows.length ? "Click a medicine to add." : "No sample match — try napa / seclo.";
+        hitsEl.hidden = rows.length === 0;
+        rows.forEach((m) => {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.innerHTML = "<strong>" + m.brand + "</strong><span>" + m.generic + " · " + m.strength + "</span>";
+          btn.onclick = () => {
+            lines.push({ ...m, dose: "1", freq: "OD", days: 5 });
+            renderRx();
+          };
+          li.appendChild(btn);
+          hitsEl.appendChild(li);
+        });
+      });
+
+      body.addEventListener("input", (e) => {
+        const t = e.target;
+        const i = Number(t.getAttribute("data-i"));
+        const f = t.getAttribute("data-f");
+        if (Number.isNaN(i) || !f) return;
+        if (f === "dose") lines[i].dose = t.value;
+        if (f === "days") lines[i].days = Math.max(1, Number(t.value) || 1);
+        if (f === "freq") lines[i].freq = t.value;
+      });
+      body.addEventListener("change", (e) => {
+        const t = e.target;
+        if (t.tagName === "SELECT") {
+          const i = Number(t.getAttribute("data-i"));
+          lines[i].freq = t.value;
+        }
+      });
+      body.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-rm]");
+        if (!btn) return;
+        lines.splice(Number(btn.getAttribute("data-rm")), 1);
+        renderRx();
+      });
+    </script>
   </body>
 </html>

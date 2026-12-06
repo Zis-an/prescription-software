@@ -18,6 +18,7 @@ function newLine(hit: MedicineHit): RxLineDraft {
 
 /** Intentionally bare first slice for client kickoff demos — medicines + Rx draft only. */
 export function StarterPage() {
+  const [patientName, setPatientName] = useState("");
   const [drugQ, setDrugQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [hits, setHits] = useState<MedicineHit[]>([]);
@@ -72,11 +73,23 @@ export function StarterPage() {
           <p className="starter-eyebrow">Clinical OS · Doctor</p>
           <h1>Prescription starter</h1>
           <p className="starter-lede">
-            Early build — search medicines and draft an Rx. Everything else comes later.
+            Early build — patient name + medicine search into an Rx draft. Print / sign not ready.
           </p>
         </div>
-        <span className="starter-badge">v0 starter</span>
+        <span className="starter-badge">v0.1 draft</span>
       </header>
+
+      <section className="starter-search" aria-label="Patient">
+        <label htmlFor="starter-patient">Patient name (draft)</label>
+        <input
+          id="starter-patient"
+          type="text"
+          placeholder="e.g. Karim Hossain"
+          value={patientName}
+          onChange={(e) => setPatientName(e.target.value)}
+          autoComplete="off"
+        />
+      </section>
 
       <section className="starter-search" aria-label="Medicine search">
         <label htmlFor="starter-drug-q">Medicines</label>

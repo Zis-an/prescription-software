@@ -27,18 +27,17 @@
         background: var(--bg);
         display: grid; grid-template-columns: 200px 1fr;
       }
-      aside {
-        background: var(--deep); color: #d7ebe4; padding: 20px 14px;
-      }
+      aside { background: var(--deep); color: #d7ebe4; padding: 20px 14px; }
       .brand { font-weight: 700; font-size: 15px; color: #fff; }
       .role { margin: 4px 0 20px; font-size: 11px; color: #8fb5a8; }
       nav button {
         display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 8px 10px;
         border: 0; border-radius: 4px; background: transparent; color: #b7d4ca;
-        font: inherit; font-size: 13px; cursor: default; opacity: 0.55;
+        font: inherit; font-size: 13px; cursor: pointer; opacity: 0.55;
       }
       nav button.active { background: rgba(255,255,255,0.08); color: #fff; opacity: 1; }
       nav button.soon::after { content: " · soon"; font-size: 10px; opacity: 0.7; }
+      nav button:not(.soon) { opacity: 1; cursor: pointer; }
       main { padding: 28px 28px 40px; }
       .eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--brand); text-transform: uppercase; letter-spacing: 0.04em; }
       h1 { margin: 0; font-size: 24px; }
@@ -52,10 +51,26 @@
         border: 1px solid var(--line); border-radius: 6px; max-width: 640px;
       }
       h2 { margin: 0 0 8px; font-size: 14px; }
-      .hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+      .hint { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.45; }
       .row {
-        margin-top: 14px; padding: 12px; border: 1px dashed #c2d0c9; border-radius: 4px;
-        color: var(--muted); font-size: 13px; background: #f7faf8;
+        margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 4px;
+        font-size: 13px; background: #f7faf8; display: flex; justify-content: space-between; gap: 12px;
+      }
+      .row strong { color: var(--ink); }
+      .muted { color: var(--muted); font-size: 12px; }
+      label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+      input {
+        width: 100%; max-width: 320px; height: 34px; padding: 0 10px;
+        border: 1px solid #c2d0c9; border-radius: 4px; font: inherit; background: #f3f7f5;
+      }
+      button.primary {
+        margin-top: 10px; height: 34px; padding: 0 14px; border: 0; border-radius: 4px;
+        background: var(--brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+      }
+      .panel[hidden] { display: none !important; }
+      .stat {
+        display: inline-block; margin-right: 10px; padding: 6px 10px; border-radius: 4px;
+        background: #e4f3ee; color: var(--brand); font-size: 12px; font-weight: 600;
       }
     </style>
   </head>
@@ -64,27 +79,72 @@
       <div class="brand">Clinical OS</div>
       <div class="role">Admin · starter</div>
       <nav>
-        <button class="active" type="button">Home</button>
+        <button class="active" type="button" data-panel="home">Home</button>
+        <button type="button" data-panel="clinics">Clinics</button>
         <button class="soon" type="button">Users</button>
-        <button class="soon" type="button">Clinics</button>
         <button class="soon" type="button">Settings</button>
       </nav>
     </aside>
     <main>
       <p class="eyebrow">Super Admin panel</p>
       <h1>Admin starter</h1>
-      <p class="lede">Shell only — management screens will be added step by step.</p>
-      <span class="badge">v0 starter</span>
+      <p class="lede">Small step today — clinic name draft list on this machine only.</p>
+      <span class="badge">v0.1 draft · 6 Dec</span>
 
-      <section class="card">
+      <section id="panel-home" class="card panel">
         <h2>Home</h2>
-        <p class="hint">
-          This panel will later manage clinics, staff accounts, and basic settings.
-          Nothing is wired yet.
-        </p>
-        <div class="row">No clinics listed yet.</div>
-        <div class="row">No admin actions available yet.</div>
+        <p class="hint">Overview only. Real accounts / billing screens are not built yet.</p>
+        <span class="stat" id="clinicStat">0 draft clinics</span>
+        <span class="stat">Users · soon</span>
+      </section>
+
+      <section id="panel-clinics" class="card panel" hidden>
+        <h2>Clinics (draft)</h2>
+        <p class="hint">Local notes for tomorrow’s review — not saved to a server yet.</p>
+        <label for="clinicName">Clinic name</label>
+        <input id="clinicName" placeholder="e.g. Green Life Chamber" />
+        <button class="primary" type="button" id="addClinic">Add draft</button>
+        <div id="clinicList"></div>
       </section>
     </main>
+    <script>
+      const clinics = [{ name: "Demo Chamber (draft)", at: "today" }];
+      const list = document.getElementById("clinicList");
+      const clinicStat = document.getElementById("clinicStat");
+
+      function render() {
+        clinicStat.textContent = clinics.length + " draft clinic" + (clinics.length === 1 ? "" : "s");
+        list.innerHTML = clinics
+          .map((c) => {
+            const row = document.createElement("div");
+            row.className = "row";
+            row.innerHTML =
+              "<div><strong></strong><div class=\"muted\"></div></div><span class=\"muted\">Draft</span>";
+            row.querySelector("strong").textContent = c.name;
+            row.querySelector(".muted").textContent = "Added " + c.at + " · local only";
+            return row.outerHTML;
+          })
+          .join("");
+      }
+
+      document.querySelectorAll("nav button[data-panel]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          document.querySelectorAll(".panel").forEach((p) => (p.hidden = true));
+          document.getElementById("panel-" + btn.getAttribute("data-panel")).hidden = false;
+        });
+      });
+
+      document.getElementById("addClinic").onclick = () => {
+        const name = document.getElementById("clinicName").value.trim();
+        if (!name) return;
+        clinics.unshift({ name, at: "just now" });
+        document.getElementById("clinicName").value = "";
+        render();
+      };
+
+      render();
+    </script>
   </body>
 </html>

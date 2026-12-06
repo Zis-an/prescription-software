@@ -41,19 +41,25 @@
       }
       h2 { margin: 0 0 10px; font-size: 14px; }
       label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
       input {
-        width: 100%; max-width: 280px; height: 34px; padding: 0 10px;
+        width: 100%; max-width: 260px; height: 34px; padding: 0 10px;
         border: 1px solid #c2d0c9; border-radius: 4px; font: inherit; background: #f3f7f5;
       }
       button {
-        margin-top: 12px; height: 34px; padding: 0 14px; border: 0; border-radius: 4px;
-        background: #9bb5ab; color: #fff; font: inherit; font-weight: 600; cursor: not-allowed;
+        height: 34px; padding: 0 14px; border: 0; border-radius: 4px;
+        background: var(--brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
       }
+      button:disabled { background: #9bb5ab; cursor: not-allowed; }
       .empty {
         margin: 8px 0 0; padding: 28px 12px; text-align: center; color: var(--muted);
         border: 1px dashed #c2d0c9; border-radius: 4px; background: #f7faf8; font-size: 14px;
       }
       .hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+      th { text-align: left; font-size: 11px; color: var(--muted); text-transform: uppercase; padding: 0 8px 8px 0; border-bottom: 1px solid var(--line); }
+      td { padding: 10px 8px 10px 0; border-bottom: 1px solid var(--line); }
+      .status { color: var(--brand); font-weight: 600; font-size: 12px; }
     </style>
   </head>
   <body>
@@ -62,24 +68,69 @@
         <strong>Clinical OS · Assistant</strong>
         <div style="font-size:12px;color:#9fc4b7;margin-top:2px">Front desk starter</div>
       </div>
-      <span>v0 starter</span>
+      <span>v0.1 draft</span>
     </header>
     <div class="wrap">
-      <p class="lede">Early build — basic patient name entry and an empty queue. More tools come later.</p>
-      <span class="badge">Work in progress</span>
+      <p class="lede">Today’s small step — add a patient name to a local draft queue (no phone / fee / serial yet).</p>
+      <span class="badge">Work in progress · 6 Dec</span>
 
       <section class="card">
         <h2>Add patient (draft)</h2>
-        <label for="name">Patient name</label>
-        <input id="name" placeholder="Type a name…" />
-        <button type="button" disabled>Save — not wired yet</button>
-        <p class="hint">Phone, vitals, fees, and serials are not built on this screen yet.</p>
+        <div class="row">
+          <div>
+            <label for="name">Patient name</label>
+            <input id="name" placeholder="Type a name…" />
+          </div>
+          <button type="button" id="save">Add to queue</button>
+        </div>
+        <p class="hint">Phone, vitals, fees, and serials are still not on this screen.</p>
       </section>
 
       <section class="card">
         <h2>Today’s queue</h2>
-        <div class="empty">No patients in queue yet.</div>
+        <div id="empty" class="empty">No patients in queue yet.</div>
+        <table id="table" hidden>
+          <thead>
+            <tr><th>#</th><th>Patient</th><th>Status</th></tr>
+          </thead>
+          <tbody id="body"></tbody>
+        </table>
       </section>
     </div>
+    <script>
+      const queue = [];
+      const empty = document.getElementById("empty");
+      const table = document.getElementById("table");
+      const body = document.getElementById("body");
+      const nameInput = document.getElementById("name");
+
+      function render() {
+        empty.hidden = queue.length > 0;
+        table.hidden = queue.length === 0;
+        body.innerHTML = queue
+          .map(
+            (p, i) =>
+              "<tr><td>" +
+              (i + 1) +
+              "</td><td>" +
+              p +
+              "</td><td class='status'>waiting (local)</td></tr>"
+          )
+          .join("");
+      }
+
+      document.getElementById("save").onclick = () => {
+        const name = nameInput.value.trim();
+        if (!name) return;
+        queue.push(name);
+        nameInput.value = "";
+        nameInput.focus();
+        render();
+      };
+
+      nameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") document.getElementById("save").click();
+      });
+    </script>
   </body>
 </html>
