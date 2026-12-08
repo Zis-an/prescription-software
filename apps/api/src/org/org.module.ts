@@ -48,6 +48,7 @@ import { getActiveClinicSubscription } from "../billing/billing.module";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   isAllowedSponsorMime,
+  publicSponsorImagePath,
   readSponsorImageBytes,
   saveSponsorImageOriginal,
 } from "./sponsor-image.store";
@@ -302,8 +303,16 @@ function asDoctorIds(raw: unknown): string[] {
   );
 }
 
+/** Image bytes live on disk (`uploads/sponsor`); DB only stores enable/targeting (+ legacy path). */
+function resolveSponsorImageUrl(controls: OrgControls): string {
+  const fromDisk = publicSponsorImagePath();
+  if (fromDisk) return fromDisk;
+  return safeMediaUrl(controls.sponsorImageUrl);
+}
+
 function sponsorVisibleTo(controls: OrgControls, doctorId?: string | null): boolean {
-  if (!controls.sponsorEnabled || !controls.sponsorImageUrl) return false;
+  if (!controls.sponsorEnabled) return false;
+  if (!resolveSponsorImageUrl(controls)) return false;
   if (controls.sponsorTargetMode === "all") return true;
   // No doctor session (starter / unsigned): still show the chamber creative.
   if (!doctorId) return true;
@@ -346,12 +355,13 @@ export function sponsorCompanyForDoctor(
 /** Marketing spotlight payload only — never includes search-bind fields. */
 function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
   const visible = sponsorVisibleTo(controls, doctorId);
+  const imageUrl = resolveSponsorImageUrl(controls);
   return {
     enabled: visible,
     eyebrow: controls.sponsorEyebrow,
     title: controls.sponsorTitle,
     caption: controls.sponsorCaption,
-    imageUrl: visible ? controls.sponsorImageUrl : "",
+    imageUrl: visible ? imageUrl : "",
     linkUrl: visible ? controls.sponsorLinkUrl : "",
     targetMode: controls.sponsorTargetMode,
     doctorCount: controls.sponsorDoctorIds.length,
@@ -560,7 +570,13 @@ class OrgController {
   @Roles(Role.SUPER_ADMIN)
   async getControls() {
     const row = await this.prisma.orgSetting.findUnique({ where: { key: KEY } });
-    return asControls(row?.value);
+    const controls = asControls(row?.value);
+    const diskImage = publicSponsorImagePath();
+    return {
+      ...controls,
+      // Prefer on-disk creative so Admin preview matches doctor panels.
+      sponsorImageUrl: diskImage || controls.sponsorImageUrl,
+    };
   }
 
   @Put("controls")

@@ -58,13 +58,18 @@ export function AppShell() {
     pull();
     void hydratePrefsFromServer();
     // Super Admin can flip spotlight / banners / locks while the desktop stays open.
-    const timer = window.setInterval(pull, 5000);
+    const timer = window.setInterval(pull, 2000);
     const onFocus = () => pull();
+    const onVis = () => {
+      if (document.visibilityState === "visible") pull();
+    };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
 

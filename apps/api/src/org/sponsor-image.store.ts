@@ -91,6 +91,18 @@ export function readSponsorImageBytes(): { meta: SponsorImageMeta; buffer: Buffe
   return { meta, buffer };
 }
 
+/** Public path doctors load — derived from disk file, not a DB blob. */
+export function publicSponsorImagePath(): string {
+  const meta = readSponsorImageMeta();
+  if (!meta) return "";
+  return `/org/sponsor-image?v=${meta.sha256}`;
+}
+
+/** Absolute folder where original spotlight bytes live. */
+export function sponsorUploadRoot(): string {
+  return uploadRoot();
+}
+
 /**
  * Persist the uploaded file exactly as received (no resize / recompress).
  * Returns the public org path doctors load in <img src>.

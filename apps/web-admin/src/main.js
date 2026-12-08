@@ -1489,40 +1489,71 @@ async function renderPharmaBind() {
   wireDoctorToggles(spotForm);
   wireSpotlightImageField(spotForm, t);
   const fileInput = spotForm.querySelector('input[name="sponsorImageFile"]');
+  const msg = () => document.getElementById("pharma-spotlight-msg");
+
+  async function saveSpotlightFields(partial = {}) {
+    const fd = new FormData(spotForm);
+    const file = fileInput?.files?.[0];
+    if (file) {
+      const up = new FormData();
+      up.append("file", file, file.name);
+      await apiUpload("/org/controls/sponsor-image", up);
+      fileInput.value = "";
+    }
+    const enabled =
+      typeof partial.sponsorEnabled === "boolean"
+        ? partial.sponsorEnabled
+        : fd.get("sponsorEnabled") === "on";
+    if (enabled && !c.sponsorImageUrl && !file) {
+      throw new Error(t.imageRequired || "Upload a spotlight image before enabling.");
+    }
+    await api("/org/controls", {
+      method: "PUT",
+      body: JSON.stringify({
+        sponsorEnabled: enabled,
+        sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
+        sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
+        sponsorEyebrow: c.sponsorEyebrow || "Partner product",
+        sponsorLinkUrl: c.sponsorLinkUrl || "",
+        sponsorTargetMode:
+          String(fd.get("sponsorTargetMode") || "all") === "selected"
+            ? "selected"
+            : "all",
+        sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
+        ...partial,
+      }),
+    });
+  }
+
+  // Toggle applies immediately — do not wait for "Save spotlight" (desktop polls /org/public).
+  spotForm.querySelector('input[name="sponsorEnabled"]')?.addEventListener("change", async (e) => {
+    const box = e.target;
+    const enabled = box.checked === true;
+    const el = msg();
+    try {
+      if (el) el.textContent = enabled ? "Turning spotlight on…" : "Turning spotlight off…";
+      await saveSpotlightFields({ sponsorEnabled: enabled });
+      if (el) {
+        el.textContent = enabled
+          ? t.spotlightSaved || "Saved — spotlight on."
+          : "Spotlight off — doctor desktop/web hide it within a few seconds.";
+      }
+      c.sponsorEnabled = enabled;
+    } catch (err) {
+      box.checked = !enabled;
+      if (el) el.textContent = err.message || "Could not update spotlight";
+    }
+  });
 
   spotForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(spotForm);
-    const msg = document.getElementById("pharma-spotlight-msg");
-    const file = fileInput?.files?.[0];
+    const el = msg();
     try {
-      if (file) {
-        const up = new FormData();
-        up.append("file", file, file.name);
-        await apiUpload("/org/controls/sponsor-image", up);
-      } else if (fd.get("sponsorEnabled") === "on" && !c.sponsorImageUrl) {
-        msg.textContent = t.imageRequired || "Upload a spotlight image before enabling.";
-        return;
-      }
-      await api("/org/controls", {
-        method: "PUT",
-        body: JSON.stringify({
-          sponsorEnabled: fd.get("sponsorEnabled") === "on",
-          sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
-          sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
-          sponsorEyebrow: c.sponsorEyebrow || "Partner product",
-          sponsorLinkUrl: c.sponsorLinkUrl || "",
-          sponsorTargetMode:
-            String(fd.get("sponsorTargetMode") || "all") === "selected"
-              ? "selected"
-              : "all",
-          sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
-        }),
-      });
-      msg.textContent = t.spotlightSaved;
+      await saveSpotlightFields();
+      if (el) el.textContent = t.spotlightSaved;
       await renderPharmaBind();
     } catch (err) {
-      msg.textContent = err.message || "Save failed";
+      if (el) el.textContent = err.message || "Save failed";
     }
   });
 }

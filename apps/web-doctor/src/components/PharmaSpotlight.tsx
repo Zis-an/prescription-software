@@ -33,18 +33,23 @@ export function PharmaSpotlight({ variant = "workbench" }: Props) {
       setBroken(false);
       setTick((n) => n + 1);
     });
-    void loadOrgPublic();
-    const timer = window.setInterval(() => {
-      void loadOrgPublic();
-    }, 5000);
-    const onFocus = () => {
+    const pull = () => {
       void loadOrgPublic();
     };
+    pull();
+    // 2s while visible — admin checkbox must hide the ad without restarting Electron.
+    const timer = window.setInterval(pull, 2000);
+    const onFocus = () => pull();
+    const onVis = () => {
+      if (document.visibilityState === "visible") pull();
+    };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       unsub();
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
 

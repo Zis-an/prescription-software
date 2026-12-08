@@ -148,7 +148,7 @@ export async function loadOrgPublic(): Promise<OrgPublic> {
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`${base}/org/public`, {
+      const res = await fetch(`${base}/org/public?_=${Date.now()}`, {
         signal: AbortSignal.timeout(4000),
         cache: "no-store",
         headers,
