@@ -197,7 +197,8 @@ document.getElementById("chamber").addEventListener("change", refreshQueue);
 async function fillPatients(q) {
   const query = (q || "").trim();
   if (query.length < 2) return;
-  const patients = await api(`/patients?q=${encodeURIComponent(query)}`);
+  const raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
+  const patients = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
   document.getElementById("patient").innerHTML = patients
     .map((p) => `<option value="${p.id}">${p.name} · ${p.phone || "no phone"}</option>`)
     .join("");

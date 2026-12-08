@@ -44,11 +44,13 @@ export class AuthController {
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
   listOtpLogs(
     @Query("take") take?: string,
+    @Query("page") page?: string,
     @Query("phone") phone?: string,
     @Query("q") q?: string
   ) {
     return this.auth.listOtpLogs({
-      take: take ? Number(take) : 50,
+      take: take ? Number(take) : 25,
+      page: page ? Number(page) : 1,
       phone,
       q,
     });

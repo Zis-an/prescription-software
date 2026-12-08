@@ -101,25 +101,36 @@ class SyncController {
   @Get("conflicts")
   async conflicts(
     @Query("take") take?: string,
+    @Query("page") page?: string,
     @Query("status") status?: string
   ) {
-    const limit = Math.min(Math.max(Number(take) || 50, 1), 200);
+    const limit = Math.min(Math.max(Number(take) || 25, 1), 100);
+    const pageN = Math.max(1, Number(page) || 1);
+    const skip = (pageN - 1) * limit;
     const st = (status || "open").toLowerCase();
     const where =
       st === "all"
         ? {}
         : { status: st === "acknowledged" || st === "closed" ? st : "open" };
 
-    const cases = await this.prisma.syncConflictCase.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: limit,
-      include: {
-        resolvedBy: { select: { id: true, fullName: true, role: true } },
-      },
-    });
+    const [total, cases] = await this.prisma.$transaction([
+      this.prisma.syncConflictCase.count({ where }),
+      this.prisma.syncConflictCase.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        skip,
+        include: {
+          resolvedBy: { select: { id: true, fullName: true, role: true } },
+        },
+      }),
+    ]);
 
     return {
+      total,
+      page: pageN,
+      take: limit,
+      pageCount: Math.max(1, Math.ceil(total / limit)),
       conflicts: cases.map((c) => ({
         id: c.id,
         createdAt: c.createdAt,

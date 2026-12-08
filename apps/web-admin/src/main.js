@@ -732,6 +732,10 @@ function asPage(data, fallbackTake = 25) {
 
 const usersUi = { q: "", role: "", status: "all", page: 1, take: 25 };
 const chambersUi = { q: "", page: 1, take: 25 };
+const medicinesUi = { q: "", filter: "all", page: 1, take: 25 };
+const otpUi = { q: "", page: 1, take: 25 };
+const auditUi = { page: 1, take: 25 };
+const syncUi = { filter: "open", page: 1, take: 25 };
 
 function pagerHtml({ page, pageCount, total, take, idPrefix }) {
   const from = total === 0 ? 0 : (page - 1) * take + 1;
@@ -1580,15 +1584,16 @@ async function renderControls() {
 
 async function renderDashboard() {
   const el = document.getElementById("view-dashboard");
-  const [ops, medStats, audit, prescriptions, ready] = await Promise.all([
+  const [ops, medStats, auditPage, prescriptions, ready] = await Promise.all([
     api("/ops/summary").catch(() => null),
     api("/medicines/stats"),
-    api("/audit?take=5"),
+    api("/audit?take=5&page=1"),
     api("/prescriptions?take=8").catch(() => []),
     fetch((window.CLINICAL_OS_API_URL || "http://127.0.0.1:3001").replace(/\/$/, "") + "/ready")
       .then((r) => r.json().catch(() => ({ status: r.ok ? "ready" : "not_ready" })))
       .catch(() => ({ status: "unreachable" })),
   ]);
+  const audit = asPage(auditPage, 5).items;
   const medTotal = medStats.reduce((n, s) => n + s._count._all, 0);
   const c = ops?.counts || {};
   el.innerHTML = `
@@ -2170,86 +2175,154 @@ async function renderChambers() {
   });
 }
 
-async function renderMedicines(q = "", filter = "all") {
+async function renderMedicines(q, filter) {
+  if (typeof q === "string") medicinesUi.q = q;
+  if (typeof filter === "string") medicinesUi.filter = filter;
   const el = document.getElementById("view-medicines");
   const isSuper = state.user.role === "SUPER_ADMIN";
-  const activeQs =
-    filter === "active" ? "&active=true" : filter === "locked" ? "&active=false" : "";
-  const data = await api(`/medicines?q=${encodeURIComponent(q)}&take=80${activeQs}`);
+  const params = new URLSearchParams({
+    page: String(medicinesUi.page),
+    take: String(medicinesUi.take),
+  });
+  if (medicinesUi.q) params.set("q", medicinesUi.q);
+  if (medicinesUi.filter === "active") params.set("active", "true");
+  if (medicinesUi.filter === "locked") params.set("active", "false");
+
+  let page;
+  try {
+    page = asPage(await api(`/medicines?${params}`), medicinesUi.take);
+  } catch (err) {
+    el.innerHTML = `<div class="bar"><h2>Medicine catalog</h2></div><p class="error">${escHtml(err.message)}</p>`;
+    return;
+  }
+  medicinesUi.page = page.page;
+
   el.innerHTML = `
     <div class="bar">
-      <h2>Drug KB ${isSuper ? "· Super Admin ranking" : ""}</h2>
-      <form id="med-search" class="form-inline">
-        <label><span>Search</span><input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Brand / generic" /></label>
+      <h2>Medicine catalog</h2>
+      <p class="muted small">${
+        isSuper
+          ? "Search, page, then set boost / order. Lock hides a product from doctor search."
+          : "Browse the catalog. Only Super Admin can change ranking or locks."
+      }</p>
+    </div>
+    <div class="card list-panel">
+      <form id="med-search" class="list-toolbar">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${escHtml(medicinesUi.q)}" placeholder="Brand, generic, or company…" />
+        </label>
         <label><span>Show</span>
           <select name="filter">
-            <option value="all" ${filter === "all" ? "selected" : ""}>All</option>
-            <option value="active" ${filter === "active" ? "selected" : ""}>Searchable</option>
-            <option value="locked" ${filter === "locked" ? "selected" : ""}>Locked from search</option>
+            <option value="all" ${medicinesUi.filter === "all" ? "selected" : ""}>All</option>
+            <option value="active" ${medicinesUi.filter === "active" ? "selected" : ""}>Visible in search</option>
+            <option value="locked" ${medicinesUi.filter === "locked" ? "selected" : ""}>Hidden from search</option>
           </select>
         </label>
-        <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
+        <label><span>Page size</span>
+          <select name="take">
+            ${[25, 50, 100]
+              .map(
+                (n) =>
+                  `<option value="${n}" ${medicinesUi.take === n ? "selected" : ""}>${n}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <div class="panel-actions toolbar-actions">
+          <button type="submit">Apply</button>
+          <button type="button" class="secondary" id="med-filter-reset">Reset</button>
+        </div>
       </form>
-    </div>
-    <p class="muted">Search shows boosted medicines first, then by rank, then by brand name.
-      <strong>Lock</strong> hides a medicine from every doctor search.
-      ${isSuper ? "Only Super Admin can change ranking or locks." : "Admins can view this list only."}</p>
-    ${
-      isSuper
-        ? `<div class="bar" style="margin:8px 0">
-            <button type="button" id="dgda-sync" class="secondary">Sync DGDA pack → Postgres</button>
-            <span id="dgda-sync-msg" class="muted small"></span>
-          </div>
-          <p class="muted small">Upserts from <code>dgda-drugs.js</code> (or <code>DGDA_DRUGS_PATH</code>). Preserves your boost/rank/lock values.</p>`
-        : ""
-    }
-    <p class="muted">Showing ${data.items.length} of ${data.total}</p>
-    <table>
-      <thead>
-        <tr>
-          <th>Brand</th><th>Generic</th><th>Strength</th><th>Company</th>
-          <th>Boost</th><th>Rank</th><th>Search</th>${isSuper ? "<th></th>" : ""}
-        </tr>
-      </thead>
-      <tbody>
-        ${data.items
-          .map(
-            (m) => `<tr data-id="${m.id}" class="${m.isActive ? "" : "is-locked-row"}">
-            <td>${m.brand}</td>
-            <td>${m.generic}</td>
-            <td>${m.strength || ""}</td>
-            <td>${m.company || ""}</td>
-            <td>${
-              isSuper
-                ? `<input class="boost" type="number" value="${m.boostScore}" />`
-                : m.boostScore
-            }</td>
-            <td>${
-              isSuper
-                ? `<input class="rank" type="number" value="${m.searchRank}" />`
-                : m.searchRank
-            }</td>
-            <td>${m.isActive ? '<span class="badge ok">Visible</span>' : '<span class="badge bad">Locked</span>'}</td>
+      ${
+        isSuper
+          ? `<div class="panel-actions" style="margin:0">
+              <button type="button" id="dgda-sync" class="secondary">Import national drug list</button>
+              <span id="dgda-sync-msg" class="muted small">Updates the catalog without wiping your boost / order / lock choices.</span>
+            </div>`
+          : ""
+      }
+      ${pagerHtml({ ...page, idPrefix: "med-top" })}
+      <div class="table-wrap">
+        <table class="data-table dense">
+          <thead>
+            <tr>
+              <th>Brand</th>
+              <th>Generic</th>
+              <th>Strength</th>
+              <th>Company</th>
+              <th class="num">Boost</th>
+              <th class="num">Order</th>
+              <th>Search</th>
+              ${isSuper ? "<th>Actions</th>" : ""}
+            </tr>
+          </thead>
+          <tbody>
             ${
-              isSuper
-                ? `<td class="row-actions">
-                    <button type="button" class="save-rank secondary">Save rank</button>
-                    <button type="button" class="toggle-lock" data-active="${m.isActive}">${
-                      m.isActive ? "Lock" : "Unlock"
-                    }</button>
-                  </td>`
-                : ""
+              page.items.length
+                ? page.items
+                    .map(
+                      (m) => `<tr data-id="${escHtml(m.id)}" class="${m.isActive ? "" : "is-locked-row"}">
+              <td><strong>${escHtml(m.brand)}</strong></td>
+              <td class="small">${escHtml(m.generic)}</td>
+              <td class="small nowrap">${escHtml(m.strength || "—")}</td>
+              <td class="small">${escHtml(m.company || "—")}</td>
+              <td class="num">${
+                isSuper
+                  ? `<input class="boost compact-num" type="number" min="0" value="${Number(m.boostScore) || 0}" />`
+                  : Number(m.boostScore) || 0
+              }</td>
+              <td class="num">${
+                isSuper
+                  ? `<input class="rank compact-num" type="number" min="1" value="${Number(m.searchRank) || 1000}" />`
+                  : Number(m.searchRank) || "—"
+              }</td>
+              <td>${m.isActive ? '<span class="badge ok">Visible</span>' : '<span class="badge bad">Hidden</span>'}</td>
+              ${
+                isSuper
+                  ? `<td class="row-actions dense-actions">
+                      <button type="button" class="save-rank secondary">Save</button>
+                      <button type="button" class="toggle-lock secondary" data-active="${m.isActive}">${
+                        m.isActive ? "Hide" : "Show"
+                      }</button>
+                    </td>`
+                  : ""
+              }
+            </tr>`
+                    )
+                    .join("")
+                : `<tr><td colspan="${isSuper ? 8 : 7}" class="muted">No medicines match this search.</td></tr>`
             }
-          </tr>`
-          )
-          .join("")}
-      </tbody>
-    </table>`;
+          </tbody>
+        </table>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "med-bottom" })}
+    </div>`;
 
   document.getElementById("med-search").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await renderMedicines(String(fd.get("q") || ""), String(fd.get("filter") || "all"));
+    medicinesUi.q = String(fd.get("q") || "").trim();
+    medicinesUi.filter = String(fd.get("filter") || "all");
+    medicinesUi.take = Number(fd.get("take") || 25) || 25;
+    medicinesUi.page = 1;
+    await renderMedicines();
+  });
+
+  document.getElementById("med-filter-reset").addEventListener("click", async () => {
+    medicinesUi.q = "";
+    medicinesUi.filter = "all";
+    medicinesUi.page = 1;
+    medicinesUi.take = 25;
+    await renderMedicines();
+  });
+
+  el.querySelectorAll("[data-page-go]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = Number(btn.dataset.pageGo);
+      if (!Number.isFinite(next) || next < 1) return;
+      medicinesUi.page = next;
+      await renderMedicines();
+    });
   });
 
   if (isSuper) {
@@ -2258,13 +2331,13 @@ async function renderMedicines(q = "", filter = "all") {
     if (syncBtn) {
       syncBtn.addEventListener("click", async () => {
         syncBtn.disabled = true;
-        syncMsg.textContent = "Syncing… (large packs take a while)";
+        syncMsg.textContent = "Importing… large lists can take a minute.";
         try {
           const res = await api("/medicines/dgda-sync", { method: "POST" });
-          syncMsg.textContent = `Done — created ${res.created}, updated ${res.updated} (file has ${res.totalInFile}).`;
-          await renderMedicines(q, filter);
+          syncMsg.textContent = `Done — ${res.created} new, ${res.updated} updated (${res.totalInFile} in file).`;
+          await renderMedicines();
         } catch (err) {
-          syncMsg.textContent = err.message || "Sync failed";
+          syncMsg.textContent = err.message || "Import failed";
         } finally {
           syncBtn.disabled = false;
         }
@@ -2276,12 +2349,21 @@ async function renderMedicines(q = "", filter = "all") {
         const id = tr.dataset.id;
         const boostScore = Number(tr.querySelector(".boost").value);
         const searchRank = Number(tr.querySelector(".rank").value);
-        await api(`/medicines/${id}/ranking`, {
-          method: "PATCH",
-          body: JSON.stringify({ boostScore, searchRank }),
-        });
-        btn.textContent = "Saved";
-        setTimeout(() => (btn.textContent = "Save rank"), 800);
+        btn.disabled = true;
+        try {
+          await api(`/medicines/${id}/ranking`, {
+            method: "PATCH",
+            body: JSON.stringify({ boostScore, searchRank }),
+          });
+          btn.textContent = "Saved";
+          setTimeout(() => {
+            btn.textContent = "Save";
+            btn.disabled = false;
+          }, 700);
+        } catch (err) {
+          alert(err.message);
+          btn.disabled = false;
+        }
       });
     });
     el.querySelectorAll(".toggle-lock").forEach((btn) => {
@@ -2292,7 +2374,7 @@ async function renderMedicines(q = "", filter = "all") {
         if (
           locking &&
           !window.confirm(
-            "Lock this medicine from doctor search? Doctors will not find it no matter what they type."
+            "Hide this medicine from doctor search? Doctors will not find it no matter what they type."
           )
         ) {
           return;
@@ -2301,28 +2383,50 @@ async function renderMedicines(q = "", filter = "all") {
           method: "PATCH",
           body: JSON.stringify({ isActive: !locking }),
         });
-        await renderMedicines(q, filter);
+        await renderMedicines();
       });
     });
   }
 }
 
-async function renderOtpLogs(q = "") {
+async function renderOtpLogs(q) {
+  if (typeof q === "string") otpUi.q = q;
   const el = document.getElementById("view-otp");
-  const rows = await api(`/auth/otp/logs?take=80&q=${encodeURIComponent(q)}`);
+  const params = new URLSearchParams({
+    page: String(otpUi.page),
+    take: String(otpUi.take),
+  });
+  if (otpUi.q) params.set("q", otpUi.q);
+  const page = asPage(await api(`/auth/otp/logs?${params}`), otpUi.take);
+  otpUi.page = page.page;
+  const rows = page.items;
   el.innerHTML = `
     <div class="bar">
       <h2>Login code help desk</h2>
-      <form id="otp-search" class="form-inline">
-        <label><span>Search</span><input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Phone / email / name / code" /></label>
-        <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
-      </form>
+      <p class="muted small">Find their row and read the full <strong>Code</strong> column — tell them that number so they can sign in. Prefer an <strong>active</strong> code; used or expired ones will not work.</p>
     </div>
-    <p class="muted">
-      When someone says they never received a login code, find their row and read the <strong>Code</strong> column.
-      Codes are sent by text message, and also by email when an address is on file. In practice mode they are logged here instead of going to a real phone.
-    </p>
-    <table>
+    <div class="card list-panel">
+      <form id="otp-search" class="list-toolbar">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${escHtml(otpUi.q)}" placeholder="Phone / email / name / code" />
+        </label>
+        <label><span>Page size</span>
+          <select name="take">
+            ${[25, 50, 100]
+              .map(
+                (n) =>
+                  `<option value="${n}" ${otpUi.take === n ? "selected" : ""}>${n}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <div class="panel-actions toolbar-actions">
+          <button type="submit">Apply</button>
+        </div>
+      </form>
+      ${pagerHtml({ ...page, idPrefix: "otp-top" })}
+      <div class="table-wrap">
+      <table class="data-table dense">
       <thead>
         <tr>
           <th>When</th>
@@ -2369,15 +2473,29 @@ async function renderOtpLogs(q = "") {
                   </tr>`;
                 })
                 .join("")
-            : `<tr><td colspan="5" class="muted">No OTP sends yet — use doctor login “Send OTP”.</td></tr>`
+            : `<tr><td colspan="5" class="muted">No login codes logged yet.</td></tr>`
         }
       </tbody>
-    </table>`;
+    </table>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "otp-bottom" })}
+    </div>`;
 
   document.getElementById("otp-search").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await renderOtpLogs(String(fd.get("q") || ""));
+    otpUi.q = String(fd.get("q") || "").trim();
+    otpUi.take = Number(fd.get("take") || 25) || 25;
+    otpUi.page = 1;
+    await renderOtpLogs();
+  });
+  el.querySelectorAll("[data-page-go]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = Number(btn.dataset.pageGo);
+      if (!Number.isFinite(next) || next < 1) return;
+      otpUi.page = next;
+      await renderOtpLogs();
+    });
   });
 }
 
@@ -2562,31 +2680,59 @@ async function renderLibrary() {
   });
 }
 
-async function renderSyncConflicts(filter = "open") {
+async function renderSyncConflicts(filter) {
+  if (typeof filter === "string") {
+    syncUi.filter = filter;
+    syncUi.page = 1;
+  }
   const el = document.getElementById("view-sync");
-  const data = await api(`/sync/conflicts?take=80&status=${encodeURIComponent(filter)}`);
-  const rows = data.conflicts || [];
+  const params = new URLSearchParams({
+    take: String(syncUi.take),
+    page: String(syncUi.page),
+    status: syncUi.filter,
+  });
+  const data = await api(`/sync/conflicts?${params}`);
+  const page = {
+    items: data.conflicts || [],
+    total: Number(data.total) || (data.conflicts || []).length,
+    page: Number(data.page) || syncUi.page,
+    take: Number(data.take) || syncUi.take,
+    pageCount:
+      Number(data.pageCount) ||
+      Math.max(1, Math.ceil((Number(data.total) || 0) / (Number(data.take) || syncUi.take))),
+  };
+  syncUi.page = page.page;
+  const rows = page.items;
   el.innerHTML = `
     <div class="bar">
-      <h2>Sync conflict board</h2>
-      <select id="sync-conflict-filter">
-        <option value="open" ${filter === "open" ? "selected" : ""}>Open</option>
-        <option value="acknowledged" ${filter === "acknowledged" ? "selected" : ""}>Acknowledged</option>
-        <option value="closed" ${filter === "closed" ? "selected" : ""}>Closed</option>
-        <option value="all" ${filter === "all" ? "selected" : ""}>All</option>
-      </select>
-      <button type="button" class="secondary" id="sync-conflicts-refresh">Refresh</button>
+      <h2>Offline sync issues</h2>
+      <p class="muted small">Review cases where two devices changed the same record. Acknowledge or close after checking.</p>
     </div>
-    <p class="muted">LWW / server-wins cases from sync push. Acknowledge or close with a note after reviewing multi-device data. Idempotent Rx acks are not listed.</p>
-    <table>
+    <div class="card list-panel">
+      <div class="list-toolbar">
+        <label><span>Status</span>
+          <select id="sync-conflict-filter">
+            <option value="open" ${syncUi.filter === "open" ? "selected" : ""}>Open</option>
+            <option value="acknowledged" ${syncUi.filter === "acknowledged" ? "selected" : ""}>Acknowledged</option>
+            <option value="closed" ${syncUi.filter === "closed" ? "selected" : ""}>Closed</option>
+            <option value="all" ${syncUi.filter === "all" ? "selected" : ""}>All</option>
+          </select>
+        </label>
+        <div class="panel-actions toolbar-actions">
+          <button type="button" class="secondary" id="sync-conflicts-refresh">Refresh</button>
+        </div>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "sync-top" })}
+      <div class="table-wrap">
+      <table class="data-table dense">
       <thead>
         <tr>
           <th>When</th>
           <th>Status</th>
           <th>Kind</th>
-          <th>Entity</th>
+          <th>Record</th>
           <th>Reason</th>
-          <th>Admin</th>
+          <th>Note</th>
           <th>Actions</th>
         </tr>
       </thead>
@@ -2595,14 +2741,16 @@ async function renderSyncConflicts(filter = "open") {
           rows.length
             ? rows
                 .map(
-                  (r) => `<tr data-id="${r.id}">
-            <td>${new Date(r.createdAt).toLocaleString()}</td>
-            <td><strong>${r.status || "open"}</strong></td>
-            <td><code>${r.resolution || "—"}</code></td>
-            <td>${r.entityType || "—"} <code class="small">${(r.entityId || "").slice(0, 8)}</code></td>
-            <td class="small">${r.reason || ""}</td>
-            <td class="small">${r.adminNote || "—"}<div class="muted">${r.resolvedBy?.fullName || ""}</div></td>
-            <td>
+                  (r) => `<tr data-id="${escHtml(r.id)}">
+            <td class="nowrap">${new Date(r.createdAt).toLocaleString()}</td>
+            <td><strong>${escHtml(r.status || "open")}</strong></td>
+            <td class="small">${escHtml(r.resolution || "—")}</td>
+            <td class="small">${escHtml(r.entityType || "—")}</td>
+            <td class="small">${escHtml(r.reason || "")}</td>
+            <td class="small">${escHtml(r.adminNote || "—")}<div class="muted">${escHtml(
+                    r.resolvedBy?.fullName || ""
+                  )}</div></td>
+            <td class="row-actions dense-actions">
               <button type="button" class="secondary" data-resolve="acknowledged">Ack</button>
               <button type="button" data-resolve="closed">Close</button>
               ${r.status !== "open" ? `<button type="button" class="ghost" data-resolve="open">Reopen</button>` : ""}
@@ -2613,12 +2761,25 @@ async function renderSyncConflicts(filter = "open") {
             : `<tr><td colspan="7" class="muted">No cases for this filter.</td></tr>`
         }
       </tbody>
-    </table>`;
+    </table>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "sync-bottom" })}
+    </div>`;
   document.getElementById("sync-conflicts-refresh")?.addEventListener("click", () => {
-    void renderSyncConflicts(document.getElementById("sync-conflict-filter")?.value || "open");
+    void renderSyncConflicts();
   });
   document.getElementById("sync-conflict-filter")?.addEventListener("change", (e) => {
-    void renderSyncConflicts(e.target.value);
+    syncUi.filter = e.target.value;
+    syncUi.page = 1;
+    void renderSyncConflicts();
+  });
+  el.querySelectorAll("[data-page-go]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = Number(btn.dataset.pageGo);
+      if (!Number.isFinite(next) || next < 1) return;
+      syncUi.page = next;
+      await renderSyncConflicts();
+    });
   });
   el.querySelectorAll("[data-resolve]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -2635,7 +2796,7 @@ async function renderSyncConflicts(filter = "open") {
           method: "PATCH",
           body: JSON.stringify({ status, note: note || undefined }),
         });
-        await renderSyncConflicts(document.getElementById("sync-conflict-filter")?.value || "open");
+        await renderSyncConflicts();
       } catch (err) {
         alert(err.message || String(err));
       }
@@ -2645,24 +2806,52 @@ async function renderSyncConflicts(filter = "open") {
 
 async function renderAudit() {
   const el = document.getElementById("view-audit");
-  const rows = await api("/audit?take=100");
+  const params = new URLSearchParams({
+    page: String(auditUi.page),
+    take: String(auditUi.take),
+  });
+  const page = asPage(await api(`/audit?${params}`), auditUi.take);
+  auditUi.page = page.page;
   el.innerHTML = `
-    <div class="bar"><h2>Audit log</h2></div>
-    <table>
-      <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead>
+    <div class="bar">
+      <h2>Activity log</h2>
+      <p class="muted small">Who changed what, newest first.</p>
+    </div>
+    <div class="card list-panel">
+      ${pagerHtml({ ...page, idPrefix: "audit-top" })}
+      <div class="table-wrap">
+      <table class="data-table dense">
+      <thead><tr><th>When</th><th>Person</th><th>Action</th><th>Record</th></tr></thead>
       <tbody>
-        ${rows
-          .map(
-            (r) => `<tr>
-            <td>${new Date(r.createdAt).toLocaleString()}</td>
-            <td>${r.actor?.fullName || "—"} <span class="muted small">${r.actor?.role || ""}</span></td>
-            <td>${r.action}</td>
-            <td>${r.entityType} ${r.entityId || ""}</td>
+        ${
+          page.items.length
+            ? page.items
+                .map(
+                  (r) => `<tr>
+            <td class="nowrap">${new Date(r.createdAt).toLocaleString()}</td>
+            <td>${escHtml(r.actor?.fullName || "—")} <span class="muted small">${escHtml(
+                    r.actor?.role || ""
+                  )}</span></td>
+            <td class="small">${escHtml(r.action)}</td>
+            <td class="small">${escHtml(r.entityType)} ${escHtml(r.entityId || "")}</td>
           </tr>`
-          )
-          .join("")}
+                )
+                .join("")
+            : `<tr><td colspan="4" class="muted">No activity yet.</td></tr>`
+        }
       </tbody>
-    </table>`;
+    </table>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "audit-bottom" })}
+    </div>`;
+  el.querySelectorAll("[data-page-go]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = Number(btn.dataset.pageGo);
+      if (!Number.isFinite(next) || next < 1) return;
+      auditUi.page = next;
+      await renderAudit();
+    });
+  });
 }
 
 bootSession();

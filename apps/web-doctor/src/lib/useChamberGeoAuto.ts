@@ -3,7 +3,6 @@ import type { Chamber } from "../api/types";
 import {
   clearGeoChamberManualPause,
   isGeoChamberAutoEnabled,
-  isGeoChamberManuallyPaused,
   labelForGeoStatus,
   pickChamberForLocation,
   type GeoChamberStatus,
@@ -26,6 +25,7 @@ export function useChamberGeoAuto({
 }: Args) {
   const [status, setStatus] = useState<GeoChamberStatus>("watching");
   const [matchedName, setMatchedName] = useState("");
+  const [matchedChamberId, setMatchedChamberId] = useState<string | null>(null);
   const [prefTick, setPrefTick] = useState(0);
   const lastApplied = useRef<string | null>(null);
   const activeIdRef = useRef(activeChamberId);
@@ -45,9 +45,13 @@ export function useChamberGeoAuto({
   }, []);
 
   useEffect(() => {
+    clearGeoChamberManualPause();
+
     if (!enabled || !isGeoChamberAutoEnabled()) {
       setStatus("off");
       setMatchedName("");
+      setMatchedChamberId(null);
+      lastApplied.current = null;
       return;
     }
 
@@ -57,11 +61,13 @@ export function useChamberGeoAuto({
     if (!hasPins) {
       setStatus("out_of_range");
       setMatchedName("");
+      setMatchedChamberId(null);
       return;
     }
 
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       setStatus("unsupported");
+      setMatchedChamberId(null);
       return;
     }
 
@@ -72,19 +78,18 @@ export function useChamberGeoAuto({
       if (cancelled) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         setStatus("offline");
-        return;
-      }
-      if (isGeoChamberManuallyPaused()) {
-        setStatus("paused");
+        setMatchedChamberId(null);
         return;
       }
       const hit = pickChamberForLocation(chambersRef.current, lat, lon);
       if (!hit) {
         setStatus("out_of_range");
         setMatchedName("");
+        setMatchedChamberId(null);
         return;
       }
       setMatchedName(hit.chamber.name);
+      setMatchedChamberId(hit.chamber.id);
       setStatus("matched");
       if (hit.chamber.id === activeIdRef.current) {
         lastApplied.current = hit.chamber.id;
@@ -92,7 +97,6 @@ export function useChamberGeoAuto({
       }
       if (lastApplied.current === hit.chamber.id) return;
       lastApplied.current = hit.chamber.id;
-      clearGeoChamberManualPause();
       setChamberRef.current(hit.chamber.id);
       onAutoSwitchRef.current?.(hit.chamber, hit.distanceM);
     };
@@ -101,6 +105,7 @@ export function useChamberGeoAuto({
       if (cancelled) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         setStatus("offline");
+        setMatchedChamberId(null);
         return;
       }
       setStatus("watching");
@@ -110,6 +115,7 @@ export function useChamberGeoAuto({
         },
         (err) => {
           if (cancelled) return;
+          setMatchedChamberId(null);
           if (err.code === err.PERMISSION_DENIED) setStatus("denied");
           else setStatus("watching");
         },
@@ -130,6 +136,7 @@ export function useChamberGeoAuto({
     };
     const onOffline = () => {
       setStatus("offline");
+      setMatchedChamberId(null);
       if (watchId != null) {
         navigator.geolocation.clearWatch(watchId);
         watchId = null;
@@ -148,9 +155,18 @@ export function useChamberGeoAuto({
     };
   }, [enabled, prefTick, chambers.length]);
 
+  /** When auto is on and GPS has locked you to a chamber, block manual chamber changes. */
+  const chamberSelectLocked =
+    enabled &&
+    isGeoChamberAutoEnabled() &&
+    status === "matched" &&
+    Boolean(matchedChamberId);
+
   return {
     status,
     matchedName,
+    matchedChamberId,
+    chamberSelectLocked,
     label: labelForGeoStatus(status, matchedName),
   };
 }

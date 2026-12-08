@@ -140,16 +140,16 @@ export class MedicinesController {
     @Query("q") q?: string,
     @Query("take") take?: string,
     @Query("skip") skip?: string,
+    @Query("page") page?: string,
     @Query("active") active?: string
   ) {
     const activeFilter =
       active === "true" ? true : active === "false" ? false : undefined;
-    return this.medicines.listForAdmin(
-      q,
-      Number(take) || 100,
-      Number(skip) || 0,
-      activeFilter
-    );
+    const takeN = Math.min(100, Math.max(1, Number(take) || 25));
+    const pageN = Math.max(1, Number(page) || 0);
+    const skipN =
+      pageN > 0 ? (pageN - 1) * takeN : Math.max(0, Number(skip) || 0);
+    return this.medicines.listForAdmin(q, takeN, skipN, activeFilter);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

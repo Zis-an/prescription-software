@@ -345,11 +345,52 @@ export async function searchMedicines(query: string, limit = 12): Promise<Medici
   }));
 }
 
-export async function searchPatients(q: string): Promise<Patient[]> {
+export type PatientSearchPage = {
+  items: Patient[];
+  total: number;
+  page: number;
+  take: number;
+  pageCount: number;
+};
+
+export async function searchPatients(
+  q: string,
+  opts: { page?: number; take?: number } = {}
+): Promise<PatientSearchPage> {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
-  const rows = await request<Array<Record<string, unknown>>>(`/patients?${params}`);
-  return rows.map((p) => mapPatient(p)!).filter(Boolean);
+  params.set("page", String(opts.page || 1));
+  params.set("take", String(opts.take || 25));
+  const raw = await request<Record<string, unknown> | Array<Record<string, unknown>>>(
+    `/patients?${params}`
+  );
+  const rows = Array.isArray(raw)
+    ? raw
+    : Array.isArray((raw as { items?: unknown }).items)
+      ? ((raw as { items: Array<Record<string, unknown>> }).items)
+      : [];
+  const items = rows.map((p) => mapPatient(p)!).filter(Boolean) as Patient[];
+  if (Array.isArray(raw)) {
+    return {
+      items,
+      total: items.length,
+      page: 1,
+      take: items.length || opts.take || 25,
+      pageCount: 1,
+    };
+  }
+  const take = Number((raw as { take?: number }).take) || opts.take || 25;
+  const total = Number((raw as { total?: number }).total) || items.length;
+  const page = Number((raw as { page?: number }).page) || opts.page || 1;
+  return {
+    items,
+    total,
+    page,
+    take,
+    pageCount:
+      Number((raw as { pageCount?: number }).pageCount) ||
+      Math.max(1, Math.ceil(total / take)),
+  };
 }
 
 export async function getPatient(id: string): Promise<Patient | null> {

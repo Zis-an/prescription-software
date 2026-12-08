@@ -141,7 +141,7 @@ When the device has internet and location permission:
 2. Doctor web + desktop watch the device position while signed in.
 3. Among chambers assigned to that doctor, the nearest pin whose geofence contains the device becomes the **active chamber** automatically.
 4. If offline, location is denied, or the doctor is outside every geofence, the last selected chamber stays fixed.
-5. Manual chamber change pauses auto-switch for ~20 minutes; the header **Auto chamber** chip toggles the feature and shows status (`Auto · …`, `Offline · chamber fixed`, etc.).
+5. Header **Auto chamber** chip toggles location-based chamber: **on** locks the chamber dropdown while you are inside a mapped chamber; **off** keeps whatever chamber the doctor picks until they change it.
 
 ---
 

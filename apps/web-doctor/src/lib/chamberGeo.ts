@@ -1,7 +1,8 @@
 import type { Chamber } from "../api/types";
 
 const PREF_KEY = "cos.doctor.geoChamberAuto";
-const MANUAL_UNTIL_KEY = "cos.doctor.geoChamberManualUntil";
+/** Legacy key from the old 20‑minute manual pause — cleared so it cannot resurrect. */
+const LEGACY_MANUAL_UNTIL_KEY = "cos.doctor.geoChamberManualUntil";
 
 export type GeoChamberStatus =
   | "off"
@@ -10,8 +11,7 @@ export type GeoChamberStatus =
   | "unsupported"
   | "watching"
   | "matched"
-  | "out_of_range"
-  | "paused";
+  | "out_of_range";
 
 export function isGeoChamberAutoEnabled(): boolean {
   try {
@@ -26,33 +26,19 @@ export function isGeoChamberAutoEnabled(): boolean {
 export function setGeoChamberAutoEnabled(on: boolean) {
   try {
     localStorage.setItem(PREF_KEY, on ? "1" : "0");
+    // Drop any leftover pause timer from older builds.
+    localStorage.removeItem(LEGACY_MANUAL_UNTIL_KEY);
   } catch {
     /* ignore */
   }
 }
 
-export function pauseGeoChamberAuto(ms = 20 * 60 * 1000) {
-  try {
-    localStorage.setItem(MANUAL_UNTIL_KEY, String(Date.now() + ms));
-  } catch {
-    /* ignore */
-  }
-}
-
+/** Clear legacy pause storage (no longer used). */
 export function clearGeoChamberManualPause() {
   try {
-    localStorage.removeItem(MANUAL_UNTIL_KEY);
+    localStorage.removeItem(LEGACY_MANUAL_UNTIL_KEY);
   } catch {
     /* ignore */
-  }
-}
-
-export function isGeoChamberManuallyPaused(): boolean {
-  try {
-    const until = Number(localStorage.getItem(MANUAL_UNTIL_KEY) || 0);
-    return Number.isFinite(until) && until > Date.now();
-  } catch {
-    return false;
   }
 }
 
@@ -109,21 +95,19 @@ export function pickChamberForLocation(
 export function labelForGeoStatus(status: GeoChamberStatus, chamberName?: string): string {
   switch (status) {
     case "off":
-      return "Geo chamber off";
+      return "Auto chamber off";
     case "offline":
-      return "Offline · chamber fixed";
+      return "Offline · chamber stays as set";
     case "denied":
       return "Location blocked";
     case "unsupported":
-      return "No location API";
-    case "paused":
-      return "Geo paused (manual)";
+      return "No location on this device";
     case "matched":
-      return chamberName ? `Auto · ${chamberName}` : "Auto chamber";
+      return chamberName ? `At · ${chamberName}` : "At chamber";
     case "out_of_range":
-      return "Out of chamber range";
+      return "Outside chamber area";
     case "watching":
     default:
-      return "Locating chamber…";
+      return "Finding your chamber…";
   }
 }

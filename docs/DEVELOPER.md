@@ -145,7 +145,7 @@ Live SMS credit + `AUTH_OTP_MODE=live`, external BMDC partner URL, hosted deskto
 
 **Demo seed:** `npx prisma db seed` (default `MEDICINE_SEED_LIMIT=0` = full DGDA ~50k drugs). Also seeds 8 specialty doctors, 5 assistants, 3 pharmacists, 2 admins + SUPER_ADMIN, 5 chambers with staff links, multi-allergy patients with weight/height/blood group/address/`chronicMeds`, today’s queue (statuses `waiting`/`current`/`done`), signed Rx samples, doctor favorites, library, and org banner. `GET /patients/:id` merges stored `chronicMeds` with brands from recent signed Rx.
 
-**Authz / sync / ops hardening:** Queue requires `chamberId` + membership; serial allocation retries on unique collision; `PATCH /patients/:id` covers demographics + clinical chart (`weightKg`/`heightCm`/`bloodGroup`/`address`/`chronicMeds`/allergies/conditions — assistants cannot change clinical chart arrays); `PATCH /queue/:id` to `done` promotes the next waiting serial to `current` (one `current` per chamber/day); clinicians’ chambers membership-scoped; Rx sign doctor-only; sync allergy-safe upserts (incl. clinical fields) + assistant pull scope; `called`→`current`; maintenanceMode blocks mutating API (Super Admin + auth/health/share exempt); OTP demo cannot bypass without prior `requestOtp`, forced `live` in production, admin OTP logs redact codes; anonymous `GET /medicines/search` rate-limited; JWT refuses `dev-secret` in production. Doctor client: 401 clears session, outbox hydrate gated/merged, `syncPush` lock honored.
+**Authz / sync / ops hardening:** Queue requires `chamberId` + membership; serial allocation retries on unique collision; `PATCH /patients/:id` covers demographics + clinical chart (`weightKg`/`heightCm`/`bloodGroup`/`address`/`chronicMeds`/allergies/conditions — assistants cannot change clinical chart arrays); `PATCH /queue/:id` to `done` promotes the next waiting serial to `current` (one `current` per chamber/day); clinicians’ chambers membership-scoped; Rx sign doctor-only; sync allergy-safe upserts (incl. clinical fields) + assistant pull scope; `called`→`current`; maintenanceMode blocks mutating API (Super Admin + auth/health/share exempt); OTP demo cannot bypass without prior `requestOtp`, forced `live` in production; admin Login code help desk shows **full** OTP codes (SUPER_ADMIN/ADMIN only) for non-delivery support; anonymous `GET /medicines/search` rate-limited; JWT refuses `dev-secret` in production. Doctor client: 401 clears session, outbox hydrate gated/merged, `syncPush` lock honored.
 
 ---
 
@@ -359,7 +359,7 @@ Shared assets: `app.js`, `demo-db.js`, `drug-kb.js`, `rx-templates.js`, `metrics
 4. Demo allergy CDSS is **inline** (override with `Y` / dismiss `Esc`) — no browser `confirm()`.
 5. Advice EN+BN phrase chips and follow-up day chips cut free typing on the action rail.
 6. Keyboard path (Phase C): `Ctrl+K` / `Ctrl+Q` overlays (both always), `N`/`J` next and `P`/`K` prev queue, `1`–`6` templates, `?` cheat sheet — no Patients/Queue page reload for day-to-day flow.
-7. Header **chamber switcher** updates `session.activeChamberId` (demo + API), filters queue by chamber, applies `paperDefault`, then loads that chamber’s current patient. When **online** and location is allowed, doctor web/desktop also **auto-select** the nearest assigned chamber whose Admin map pin + `geoRadiusM` geofence contains the device (`useChamberGeoAuto`); offline keeps the last chamber; manual select pauses auto ~20 min; desktop Electron grants `geolocation`.
+7. Header **chamber switcher** updates `session.activeChamberId` (demo + API), filters queue by chamber, applies `paperDefault`, then loads that chamber’s current patient. When **auto chamber is on** (online + location allowed), doctor web/desktop selects the nearest assigned chamber whose Admin map pin + `geoRadiusM` contains the device (`useChamberGeoAuto`) and **locks** the chamber dropdown while matched on-site. When auto is **off**, the doctor’s manual chamber choice stays until they change it (no timed resume). Offline keeps the last chamber; desktop Electron grants `geolocation`.
 8. **Sign & print** uses pad locale `en` / `bn` / `both`, then opens **Share** (API: patient link + QR; local: verify-code honesty). Next patient advances only on intentional Share dismiss (Esc / backdrop / Close) — opening Patient/Queue/Help while Share is up advances; re-opening the same overlay does not.
 9. Phase D **metrics** (`metrics.js`) record open→sign duration, keystrokes, and reuse events locally (`clinicalos.metrics.v1`); view via `?` help.
 10. Sync chip uses `sync-engine.js` + `POST /sync/push` when online; API-mode sign writes directly to Postgres.
@@ -387,6 +387,7 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 - Live ops: `apps/web-admin` (and other `apps/web-*` panels) against the Nest API.
 - **Super controls** (SUPER_ADMIN only): org brand colors, feature locks, medicine search blocklist; Users lock; Drug KB medicine lock/ranking.
 - **Users / Chambers scale:** `GET /users?q&role&status&page&take` returns `{ items, total, page, take, pageCount }`. `GET /chambers` stays a full array when unpaged (compat); pass `page`/`take`/`q` for `{ items, total, … }`. Admin Users uses search + filters + pagination and a chamber **typeahead multi-select** (chips) instead of dumping every chamber as checkboxes. Chambers admin list is likewise paged/searchable.
+- **Medicine catalog + directories:** Admin Drug KB is a dense paged table (`GET /medicines?page&take`). Audit, OTP help desk, and sync issues are paged. Doctor Patients and `GET /patients` return `{ items, total, page, take }`; workbench drug search has **Show more matches**.
 - **Admin plain language:** Chambers / dashboard messaging status never shows `dry-run`, `.env`, or provider `console` labels — practice vs live wording for clinic staff.
 - **Pharma bind catalog dropdowns:** Brand / generic / company are searchable catalog picks (`GET /medicines/facets`) — free-typed values that are not chosen from the list do not save.
 - **Panel cache busting:** Admin Vite sets `VITE_APP_BUILD`, hashed production assets, `Cache-Control: no-store` in dev/preview, and one hard reload when the build stamp changes. Production hosts must serve `index.html` with `no-cache` and hashed `/assets/*` as immutable.
@@ -439,6 +440,7 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 | Doctor Library (guidelines / anatomy / case studies / journals) | Done — admin CRUD + doctor photo magazine reader + CASE_STUDY + 3D Anatomy studio (PDF optional) |
 | Admin staff ↔ chamber assignment | Done — `chamberIds` on user create/update + admin Users UI |
 | Admin Users/Chambers bulk directory | Done — paginated/searchable `GET /users` + `GET /chambers?page&take&q`; searchable chamber multi-select (chips) |
+| Admin medicine catalog density + paging | Done — dense Drug KB table + page/take; audit/OTP/sync paged; doctor patients paged; Rx search “Show more” |
 | Admin ops summary | Done — `GET /ops/summary` + dashboard signals (conflicts, OTP/notify mode, unassigned staff) |
 | Field headset dictation (assistant + doctor) | Done — Web Speech Mic on fields; desktop Electron media permission; sex “Others”; Alt+M |
 | Super Admin micro-controls (colors, locks, blocklist) | Done — `org.controls.v1` + admin Super controls; doctor/assistant `/org/public`; ops locks, banner, max Rx lines, medicine/user locks; pharma spotlight doctor targeting (`sponsorTargetMode` / `sponsorDoctorIds`) |
@@ -541,6 +543,10 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-08 | Dense paging, full OTP codes, auto-chamber lock, clear clinic banner |
+| 2026-12-08 | Auto chamber: no 20-min pause; lock select when on-site match |
+| 2026-12-08 | Admin Login code help desk shows full OTP for support |
+| 2026-12-08 | Dense paginated Drug KB + audit/OTP/sync; doctor patients paging |
 | 2026-12-08 | Admin plain-language Chambers/ops; Pharma catalog dropdowns; panel cache busting |
 | 2026-12-08 | Admin Users/Chambers: paginated search APIs + chamber typeahead multi-select |
 | 2026-12-08 | Port Pharma bind catalog comboboxes + facets/pharmaBind from client-demo to main |
@@ -655,7 +661,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-08T09:52:57Z`
+- Snapshot time (UTC): `2026-12-08T10:46:16Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

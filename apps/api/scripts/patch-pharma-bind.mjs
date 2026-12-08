@@ -27,8 +27,8 @@ async function main() {
     pharmaBindCompany: "Square",
     pharmaBindTargetMode: "selected",
     pharmaBindDoctorIds: ayesha ? [ayesha.id] : cur.pharmaBindDoctorIds || [],
-    bannerMessage:
-      "Demo: Ayesha search-bound to Amodis/Amlodipine; Imran unbound.",
+    // Do not put bind notes in bannerMessage — doctor panels show it clinic-wide.
+    bannerMessage: "",
   };
   await prisma.orgSetting.upsert({
     where: { key: KEY },

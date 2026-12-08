@@ -273,7 +273,9 @@ export class MedicinesService {
     };
   }
 
-  async listForAdmin(q?: string, take = 100, skip = 0, active?: boolean) {
+  async listForAdmin(q?: string, take = 25, skip = 0, active?: boolean) {
+    const safeTake = Math.min(100, Math.max(1, Number(take) || 25));
+    const safeSkip = Math.max(0, Number(skip) || 0);
     const where: Record<string, unknown> = {};
     if (typeof active === "boolean") where.isActive = active;
     if (q) {
@@ -289,12 +291,19 @@ export class MedicinesService {
       this.prisma.medicine.findMany({
         where,
         orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
-        take,
-        skip,
+        take: safeTake,
+        skip: safeSkip,
       }),
     ]);
 
-    return { total, items };
+    const page = Math.floor(safeSkip / safeTake) + 1;
+    return {
+      total,
+      items,
+      page,
+      take: safeTake,
+      pageCount: Math.max(1, Math.ceil(total / safeTake)),
+    };
   }
 
   async updateRanking(actor: User, id: string, dto: UpdateRankingDto) {

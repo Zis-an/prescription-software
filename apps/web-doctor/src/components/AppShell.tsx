@@ -4,7 +4,6 @@ import { useAuth } from "../lib/auth";
 import {
   clearGeoChamberManualPause,
   isGeoChamberAutoEnabled,
-  pauseGeoChamberAuto,
   setGeoChamberAutoEnabled,
 } from "../lib/chamberGeo";
 import { isDesktop } from "../lib/desktop";
@@ -151,10 +150,30 @@ export function AppShell() {
               className="header-select"
               aria-label="Active chamber"
               value={session.activeChamberId || ""}
+              disabled={geo.chamberSelectLocked}
+              title={
+                geo.chamberSelectLocked
+                  ? "Location has you at this chamber. Turn off auto chamber to pick a different one."
+                  : "Active chamber"
+              }
               onChange={(e) => {
-                pauseGeoChamberAuto();
-                setChamber(e.target.value);
-                toast("Chamber fixed for ~20 min (manual)", "ok");
+                const id = e.target.value;
+                if (geo.chamberSelectLocked) {
+                  toast(
+                    "Auto chamber is on and you are at this location’s chamber. Turn auto off to choose another.",
+                    "err"
+                  );
+                  return;
+                }
+                setChamber(id);
+                const name =
+                  session.chambers.find((c) => c.id === id)?.name || "Chamber";
+                toast(
+                  geoOn
+                    ? `${name} selected (auto will update when your location matches another chamber)`
+                    : `Chamber · ${name}`,
+                  "ok"
+                );
               }}
             >
               {session.chambers.map((c) => (
@@ -169,16 +188,21 @@ export function AppShell() {
             type="button"
             title={
               geoOn
-                ? "Online device location picks the nearest assigned chamber. Click to turn off."
-                : "Turn on automatic chamber from device location (requires internet)."
+                ? "Location picks your chamber when you are inside its area. Click to turn off so you can choose freely."
+                : "Turn on automatic chamber from device location (needs internet)."
             }
             onClick={() => {
               const next = !geoOn;
               setGeoChamberAutoEnabled(next);
               setGeoOn(next);
-              if (next) clearGeoChamberManualPause();
+              clearGeoChamberManualPause();
               window.dispatchEvent(new Event("cos:geo-chamber-pref"));
-              toast(next ? "Auto chamber on (when online)" : "Auto chamber off", "ok");
+              toast(
+                next
+                  ? "Auto chamber on — location sets your chamber when you are on site"
+                  : "Auto chamber off — your chamber choice stays until you change it",
+                "ok"
+              );
             }}
           >
             {geo.label}

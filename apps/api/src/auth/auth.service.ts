@@ -30,7 +30,7 @@ export class AuthService {
     return this.otp.requestOtp(phone, { purpose: "login", emailHint });
   }
 
-  listOtpLogs(opts: { take?: number; phone?: string; q?: string }) {
+  listOtpLogs(opts: { take?: number; page?: number; phone?: string; q?: string }) {
     return this.otp.listLogs(opts);
   }
 

@@ -88,6 +88,7 @@ export function WorkbenchPage() {
   const [lines, setLines] = useState<RxLineDraft[]>([]);
   const [drugQ, setDrugQ] = useState("");
   const [drugBusy, setDrugBusy] = useState(false);
+  const [drugLimit, setDrugLimit] = useState(12);
   const [hits, setHits] = useState<MedicineHit[]>([]);
   const [signing, setSigning] = useState(false);
   const [lastShare, setLastShare] = useState<{ url: string; code?: string; id?: string } | null>(
@@ -133,6 +134,10 @@ export function WorkbenchPage() {
   }, [chamber?.paperDefault]);
 
   useEffect(() => {
+    setDrugLimit(12);
+  }, [drugQ]);
+
+  useEffect(() => {
     if (!drugQ.trim()) {
       setHits([]);
       setDrugBusy(false);
@@ -147,7 +152,7 @@ export function WorkbenchPage() {
     setDrugBusy(true);
     const t = window.setTimeout(() => {
       api
-        .searchMedicines(drugQ.trim())
+        .searchMedicines(drugQ.trim(), drugLimit)
         .then((rows) => {
           if (cancelled) return;
           setHits(rows);
@@ -171,7 +176,7 @@ export function WorkbenchPage() {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [drugQ, toast]);
+  }, [drugQ, drugLimit, toast]);
 
   async function selectRow(row: QueueRow, idxDelta = 0) {
     const list = queue.length ? queue : [row];
@@ -755,37 +760,49 @@ export function WorkbenchPage() {
               </p>
             )}
             {hits.length > 0 && (
-              <ul className="search-results">
-                {hits.map((h) => {
-                  const fav = prefs.favorites.includes(h.medicineId);
-                  return (
-                    <li key={h.medicineId} className="search-hit">
-                      <button type="button" className="search-hit-main" onClick={() => addHit(h)}>
-                        <strong>{h.brand}</strong>
-                        <span className="search-hit-meta">
-                          {h.generic} {h.strength}
-                          {h.form ? ` · ${h.form}` : ""}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`search-hit-fav ${fav ? "is-fav" : ""}`}
-                        title={fav ? "Remove favorite" : "Save favorite"}
-                        aria-pressed={fav}
-                        aria-label={fav ? "Remove favorite" : "Save favorite"}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          toggleFavorite(h.medicineId);
-                          setPrefsTick((n) => n + 1);
-                        }}
-                      >
-                        {fav ? "★" : "☆"}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <ul className="search-results">
+                  {hits.map((h) => {
+                    const fav = prefs.favorites.includes(h.medicineId);
+                    return (
+                      <li key={h.medicineId} className="search-hit">
+                        <button type="button" className="search-hit-main" onClick={() => addHit(h)}>
+                          <strong>{h.brand}</strong>
+                          <span className="search-hit-meta">
+                            {h.generic} {h.strength}
+                            {h.form ? ` · ${h.form}` : ""}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`search-hit-fav ${fav ? "is-fav" : ""}`}
+                          title={fav ? "Remove favorite" : "Save favorite"}
+                          aria-pressed={fav}
+                          aria-label={fav ? "Remove favorite" : "Save favorite"}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleFavorite(h.medicineId);
+                            setPrefsTick((n) => n + 1);
+                          }}
+                        >
+                          {fav ? "★" : "☆"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {hits.length >= drugLimit && drugLimit < 48 ? (
+                  <button
+                    type="button"
+                    className="secondary search-more"
+                    disabled={drugBusy}
+                    onClick={() => setDrugLimit((n) => Math.min(48, n + 12))}
+                  >
+                    Show more matches
+                  </button>
+                ) : null}
+              </>
             )}
           </div>
 

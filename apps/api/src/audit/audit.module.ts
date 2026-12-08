@@ -12,14 +12,28 @@ class AuditController {
 
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  list(@Query("take") take?: string) {
-    return this.prisma.auditLog.findMany({
-      orderBy: { createdAt: "desc" },
-      take: Math.min(Number(take) || 100, 500),
-      include: {
-        actor: { select: { id: true, fullName: true, role: true } },
-      },
-    });
+  async list(@Query("take") take?: string, @Query("page") page?: string) {
+    const takeN = Math.min(Math.max(Number(take) || 25, 1), 100);
+    const pageN = Math.max(1, Number(page) || 1);
+    const skip = (pageN - 1) * takeN;
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.auditLog.count(),
+      this.prisma.auditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: takeN,
+        skip,
+        include: {
+          actor: { select: { id: true, fullName: true, role: true } },
+        },
+      }),
+    ]);
+    return {
+      items,
+      total,
+      page: pageN,
+      take: takeN,
+      pageCount: Math.max(1, Math.ceil(total / takeN)),
+    };
   }
 }
 

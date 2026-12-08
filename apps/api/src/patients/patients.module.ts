@@ -60,7 +60,12 @@ class PatientsController {
 
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
-  search(@Req() req: { user: User }, @Query("q") q?: string) {
+  async search(
+    @Req() req: { user: User },
+    @Query("q") q?: string,
+    @Query("take") take?: string,
+    @Query("page") page?: string
+  ) {
     const where = q
       ? {
           OR: [
@@ -70,38 +75,55 @@ class PatientsController {
         }
       : {};
     const clinical = req.user.role !== Role.ASSISTANT;
-    return this.prisma.patient.findMany({
-      where,
-      orderBy: { updatedAt: "desc" },
-      take: 50,
-      select: clinical
-        ? {
-            id: true,
-            name: true,
-            nameBn: true,
-            phone: true,
-            ageYears: true,
-            sex: true,
-            weightKg: true,
-            heightCm: true,
-            bloodGroup: true,
-            address: true,
-            chronicMeds: true,
-            allergies: true,
-            conditions: true,
-            updatedAt: true,
-          }
-        : {
-            id: true,
-            name: true,
-            nameBn: true,
-            phone: true,
-            ageYears: true,
-            sex: true,
-            address: true,
-            updatedAt: true,
-          },
-    });
+    const takeN = Math.min(100, Math.max(1, Number(take) || 25));
+    const pageN = Math.max(1, Number(page) || 1);
+    const skip = (pageN - 1) * takeN;
+    const select = clinical
+      ? {
+          id: true,
+          name: true,
+          nameBn: true,
+          phone: true,
+          ageYears: true,
+          sex: true,
+          weightKg: true,
+          heightCm: true,
+          bloodGroup: true,
+          address: true,
+          chronicMeds: true,
+          allergies: true,
+          conditions: true,
+          updatedAt: true,
+        }
+      : {
+          id: true,
+          name: true,
+          nameBn: true,
+          phone: true,
+          ageYears: true,
+          sex: true,
+          address: true,
+          updatedAt: true,
+        };
+
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.patient.count({ where }),
+      this.prisma.patient.findMany({
+        where,
+        orderBy: { updatedAt: "desc" },
+        take: takeN,
+        skip,
+        select,
+      }),
+    ]);
+
+    return {
+      items,
+      total,
+      page: pageN,
+      take: takeN,
+      pageCount: Math.max(1, Math.ceil(total / takeN)),
+    };
   }
 
   @Get(":id")

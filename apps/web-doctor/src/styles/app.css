@@ -1074,6 +1074,30 @@ kbd {
   font-weight: 600;
 }
 
+.table.dense th,
+.table.dense td {
+  padding: 6px 8px;
+}
+
+.pager-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.pager-btns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search-more {
+  margin-top: 8px;
+}
+
 .banner {
   background: var(--warn-bg);
   border: 1px solid #efd59a;

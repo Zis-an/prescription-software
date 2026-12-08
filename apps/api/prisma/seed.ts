@@ -1167,8 +1167,8 @@ async function main() {
         printEnabled: true,
         syncPushEnabled: true,
         maintenanceMode: false,
-        bannerMessage:
-          "Dec 31 demo: Ayesha↔Square bind; Imran unbound; Library 3D anatomy on.",
+        // Keep empty — doctor panels show this to every clinician; never put bind/ops notes here.
+        bannerMessage: "",
         maxRxLines: 20,
         sponsorEnabled: true,
         sponsorEyebrow: "Partner product",
@@ -1200,8 +1200,7 @@ async function main() {
         printEnabled: true,
         syncPushEnabled: true,
         maintenanceMode: false,
-        bannerMessage:
-          "Dec 31 demo: Ayesha↔Square bind; Imran unbound; Library 3D anatomy on.",
+        bannerMessage: "",
         maxRxLines: 20,
         sponsorEnabled: true,
         sponsorEyebrow: "Partner product",
