@@ -1,9 +1,20 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { CreateUserDto, UpdateUserDto } from "./dto/create-user.dto";
+import { ListUsersDto } from "./dto/list-users.dto";
 import { UsersService } from "./users.service";
 
 @Controller("users")
@@ -13,8 +24,8 @@ export class UsersController {
 
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  list(@Req() req: { user: User }) {
-    return this.users.list(req.user);
+  list(@Req() req: { user: User }, @Query() query: ListUsersDto) {
+    return this.users.list(req.user, query);
   }
 
   @Post()
