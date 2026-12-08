@@ -53,3 +53,6 @@ coverage/
 
 # Uploaded spotlight creatives (original bytes under API cwd)
 apps/api/uploads/
+
+# Local screenshot scratch (regenerate tools / tiles — not product docs)
+docs/client-progress/_shot_parts/
