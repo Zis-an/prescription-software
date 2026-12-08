@@ -327,7 +327,34 @@
       }
     })();
 
-    const FREQS = ["OD", "BID", "TID", "QID", "q6h PRN", "q8h", "HS", "STAT"];
+    const FREQS = [
+      "Once daily",
+      "Twice daily",
+      "Three times daily",
+      "Four times daily",
+      "Every 6 hours as needed",
+      "Every 8 hours",
+      "At bedtime",
+      "Immediately (one dose)",
+    ];
+    const FREQ_LABELS = {
+      "Once daily": "Once daily — দিনে ১ বার",
+      "Twice daily": "Twice daily — দিনে ২ বার",
+      "Three times daily": "Three times daily — দিনে ৩ বার",
+      "Four times daily": "Four times daily — দিনে ৪ বার",
+      "Every 6 hours as needed": "Every 6 hours as needed — প্রয়োজনে প্রতি ৬ ঘণ্টায়",
+      "Every 8 hours": "Every 8 hours — প্রতি ৮ ঘণ্টায়",
+      "At bedtime": "At bedtime — ঘুমানোর সময়",
+      "Immediately (one dose)": "Immediately (one dose) — এখনই (এক ডোজ)",
+      OD: "Once daily — দিনে ১ বার",
+      BID: "Twice daily — দিনে ২ বার",
+      BD: "Twice daily — দিনে ২ বার",
+      TID: "Three times daily — দিনে ৩ বার",
+      QID: "Four times daily — দিনে ৪ বার",
+      "q6h PRN": "Every 6 hours as needed — প্রয়োজনে প্রতি ৬ ঘণ্টায়",
+      HS: "At bedtime — ঘুমানোর সময়",
+      STAT: "Immediately (one dose) — এখনই (এক ডোজ)",
+    };
     const DAY_CHIPS = [3, 5, 7, 10, 14, 30];
     const INSTR_CHIPS = [
       { en: "After food", bn: "খাবারের পরে" },
@@ -438,20 +465,25 @@
     }
 
     function normalizeFreq(raw) {
-      const t = String(raw || "").toUpperCase().trim();
-      if (t === "BD" || t === "BID") return "BID";
-      if (t === "TDS" || t === "TID") return "TID";
-      if (t === "QDS" || t === "QID") return "QID";
-      if (t === "QHS" || t === "HS") return "HS";
+      const t = String(raw || "").trim();
+      if (!t) return "Once daily";
       if (FREQS.includes(t)) return t;
-      if (t.includes("PRN")) return "q6h PRN";
-      return "OD";
+      const key = t.toUpperCase();
+      if (key === "BD" || key === "BID") return "Twice daily";
+      if (key === "TDS" || key === "TID") return "Three times daily";
+      if (key === "QDS" || key === "QID") return "Four times daily";
+      if (key === "QHS" || key === "HS") return "At bedtime";
+      if (key === "STAT") return "Immediately (one dose)";
+      if (key === "OD") return "Once daily";
+      if (/PRN|SOS|q6h/i.test(t)) return "Every 6 hours as needed";
+      if (/q8h/i.test(t)) return "Every 8 hours";
+      return t;
     }
 
     function parseChronicLine(line) {
       const text = String(line || "").trim();
       const freqMatch = text.match(/\b(OD|BID|BD|TID|TDS|QID|QDS|HS|QHS|STAT|PRN)\b/i);
-      const frequency = freqMatch ? normalizeFreq(freqMatch[1]) : "OD";
+      const frequency = freqMatch ? normalizeFreq(freqMatch[1]) : "Once daily";
       const query = text
         .replace(/\b(OD|BID|BD|TID|TDS|QID|QDS|HS|QHS|STAT|PRN)\b/gi, "")
         .replace(/\b\d+(\.\d+)?\s*(mg|mcg|g|ml|%)\b/gi, " ")
@@ -938,15 +970,18 @@
             <td><input data-i="${i}" data-f="dose" value="${m.dose}" /></td>
             <td>
               <select data-i="${i}" data-f="frequency">
-                ${FREQS.map((f) => `<option ${f === m.frequency ? "selected" : ""}>${f}</option>`).join("")}
+                ${FREQS.map((f) => {
+                  const cur = normalizeFreq(m.frequency);
+                  return `<option value="${f}" ${f === cur ? "selected" : ""}>${FREQ_LABELS[f] || f}</option>`;
+                }).join("")}
               </select>
               <div class="line-chips">
-                ${["OD", "BID", "TID", "HS"]
+                ${["Once daily", "Twice daily", "Three times daily", "At bedtime"]
                   .map(
                     (f) =>
                       `<button type="button" class="chip chip-sm ${
-                        m.frequency === f ? "is-active" : ""
-                      }" data-i="${i}" data-set-freq="${f}">${f}</button>`
+                        normalizeFreq(m.frequency) === f ? "is-active" : ""
+                      }" data-i="${i}" data-set-freq="${f}" title="${FREQ_LABELS[f] || f}">${f}</button>`
                   )
                   .join("")}
               </div>
@@ -1121,7 +1156,7 @@
         form: tagged.form,
         tags: tagged.tags || [],
         dose: last?.dose || defaultDoseForForm(tagged.form),
-        frequency: last?.frequency || "OD",
+        frequency: normalizeFreq(last?.frequency || "Once daily"),
         durationDays: last?.durationDays || 5,
         instruction: last?.instruction || "As directed",
         instructionBn: last?.instructionBn || "নির্দেশ অনুযায়ী",

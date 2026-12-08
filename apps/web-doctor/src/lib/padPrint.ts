@@ -1,5 +1,11 @@
 /** PadRender print bridge — same contract as clinical-os-doctor/pad-print.js */
 
+import {
+  formatDurationDays,
+  formatFrequency,
+  freqLocaleFromPad,
+} from "./frequency";
+
 type PadCtx = {
   patient: Record<string, unknown> | null;
   meds: Array<Record<string, unknown>>;
@@ -162,22 +168,27 @@ export function buildPayload(ctx: PadCtx) {
       fee: queueRow?.feeBdt ?? chamber?.fee ?? chamber?.feeBdt,
       vitals: queueRow?.vitals || {},
     },
-    medications: (meds || []).map((m, i) => ({
-      lineNo: i + 1,
-      genericName: String(m.generic || ""),
-      brandName: String(m.brand || ""),
-      strength: String(m.strength || ""),
-      form: String(m.form || ""),
-      route: "Oral",
-      dose: String(m.dose || ""),
-      frequency: String(m.frequency || ""),
-      duration: m.durationDays ? `${m.durationDays} days` : String(m.duration || ""),
-      quantity: "",
-      instruction: String(m.instruction || ""),
-      instructionBn: String(m.instructionBn || ""),
-      prnMax: "",
-      substitutionAllowed: true,
-    })),
+    medications: (meds || []).map((m, i) => {
+      const loc = freqLocaleFromPad(ctx.locale);
+      return {
+        lineNo: i + 1,
+        genericName: String(m.generic || ""),
+        brandName: String(m.brand || ""),
+        strength: String(m.strength || ""),
+        form: String(m.form || ""),
+        route: "Oral",
+        dose: String(m.dose || ""),
+        frequency: formatFrequency(m.frequency, loc),
+        duration: m.durationDays
+          ? formatDurationDays(m.durationDays, loc)
+          : String(m.duration || ""),
+        quantity: "",
+        instruction: String(m.instruction || ""),
+        instructionBn: String(m.instructionBn || ""),
+        prnMax: "",
+        substitutionAllowed: true,
+      };
+    }),
   };
 }
 

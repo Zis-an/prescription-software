@@ -1196,6 +1196,43 @@ kbd {
   padding: 0 8px;
 }
 
+/* Plain-language frequency / days: EN + BN stacked for patients & doctors. */
+.chip-freq,
+.seg-group > .chip-sm.chip-freq,
+.seg-group > .chip-sm:has(.freq-bn) {
+  height: auto;
+  min-height: var(--control-h-sm);
+  padding: 4px 8px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+  white-space: normal;
+  text-align: left;
+}
+.freq-en {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.freq-bn {
+  font-size: 0.66rem;
+  font-weight: 500;
+  opacity: 0.88;
+}
+.chip-freq.active .freq-bn,
+.seg-group > .chip-sm.active .freq-bn {
+  opacity: 0.95;
+}
+.rx-freq-select {
+  min-width: 11rem;
+  max-width: 16rem;
+}
+.freq-seg {
+  flex-wrap: wrap;
+}
+
 .chip:hover,
 .chip.active,
 .chip-sm.active,

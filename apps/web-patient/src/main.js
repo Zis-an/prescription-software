@@ -1,4 +1,5 @@
 import { downloadPrescriptionPdf } from "./pdf.js";
+import { formatDuration, formatFrequency } from "./frequency.js";
 
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
@@ -62,7 +63,11 @@ function renderRx(rx) {
         (l) => `<div class="med">
         <strong>${escapeHtml(l.brand)}</strong> ${escapeHtml(l.strength || "")}<br/>
         <span class="muted">${escapeHtml(l.generic || "")}</span><br/>
-        ${escapeHtml([l.dose, l.frequency, l.duration].filter(Boolean).join(" · "))}
+        ${escapeHtml(
+          [l.dose, formatFrequency(l.frequency, "both"), formatDuration(l.duration, "both")]
+            .filter(Boolean)
+            .join(" · ")
+        )}
         ${l.instructions ? `<div>${escapeHtml(l.instructions)}</div>` : ""}
       </div>`
       )
