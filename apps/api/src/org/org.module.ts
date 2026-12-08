@@ -596,7 +596,9 @@ class OrgController {
           ? String(dto.bannerMessage).trim().slice(0, 240)
           : current.bannerMessage,
       maxRxLines: dto.maxRxLines ?? current.maxRxLines,
-      sponsorEnabled: dto.sponsorEnabled ?? current.sponsorEnabled,
+      // Explicit false must win — `??` is fine for booleans, but keep the intent obvious.
+      sponsorEnabled:
+        typeof dto.sponsorEnabled === "boolean" ? dto.sponsorEnabled : current.sponsorEnabled,
       sponsorEyebrow:
         dto.sponsorEyebrow != null
           ? String(dto.sponsorEyebrow).trim().slice(0, 80)

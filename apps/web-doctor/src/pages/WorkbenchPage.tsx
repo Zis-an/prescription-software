@@ -28,7 +28,7 @@ import {
   addDaysIso,
   templateById,
 } from "../lib/rxTemplates";
-import { getOrgPublicCached, loadOrgPublic } from "../lib/orgControls";
+import { getOrgPublicCached, loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
 import {
   enqueue,
@@ -125,6 +125,7 @@ export function WorkbenchPage() {
 
   useEffect(() => {
     void loadOrgPublic().then(() => setOrgTick((n) => n + 1));
+    return subscribeOrgPublic(() => setOrgTick((n) => n + 1));
   }, []);
 
   useEffect(() => {

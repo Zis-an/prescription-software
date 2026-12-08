@@ -57,8 +57,8 @@ export function AppShell() {
     };
     pull();
     void hydratePrefsFromServer();
-    // Super Admin can flip banners / feature locks while the desktop stays open.
-    const timer = window.setInterval(pull, 15000);
+    // Super Admin can flip spotlight / banners / locks while the desktop stays open.
+    const timer = window.setInterval(pull, 5000);
     const onFocus = () => pull();
     window.addEventListener("focus", onFocus);
     return () => {

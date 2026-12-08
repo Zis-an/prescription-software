@@ -29,6 +29,11 @@ const ALLOWED = new Set([
   "image/svg+xml",
 ]);
 
+/**
+ * Spotlight creatives live on disk only (never as a DB blob).
+ * Default: apps/api/uploads/sponsor — override with SPONSOR_UPLOAD_DIR.
+ * Doctor desktop + web load the same file via GET /org/sponsor-image.
+ */
 function uploadRoot(): string {
   const fromEnv = String(process.env.SPONSOR_UPLOAD_DIR || "").trim();
   if (fromEnv) return fromEnv;

@@ -153,14 +153,30 @@ function sponsorImageSrc(path) {
   return p;
 }
 
+const SPONSOR_IMAGE_ACCEPT =
+  "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
+const SPONSOR_IMAGE_EXTS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".svg",
+]);
+
 function spotlightImageFieldHtml(controlsCopy, imageUrl) {
   const src = sponsorImageSrc(imageUrl);
+  const browseLabel =
+    controlsCopy.imageBrowseFolder || "Browse folder (thumbnails)";
   return `<div class="field spotlight-image-field">
     <span class="field-label">${escHtml(controlsCopy.imageUpload || "Spotlight image")}</span>
-    <input type="file" name="sponsorImageFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" />
+    <div class="spotlight-file-actions">
+      <input type="file" name="sponsorImageFile" accept="${SPONSOR_IMAGE_ACCEPT}" />
+      <button type="button" class="ghost" data-spotlight-browse-folder>${escHtml(browseLabel)}</button>
+    </div>
     <p class="muted small">${escHtml(
       controlsCopy.imageUploadHint ||
-        "Upload the image file (PNG/JPEG/WebP/GIF/SVG). Quality is kept as-is — no URL needed."
+        "Pick a file, or Browse folder to see thumbnails (e.g. Downloads). Original quality — no URL."
     )}</p>
     <div class="spotlight-preview" data-spotlight-preview>
       ${
@@ -170,6 +186,164 @@ function spotlightImageFieldHtml(controlsCopy, imageUrl) {
       }
     </div>
   </div>`;
+}
+
+function assignFileToInput(input, file) {
+  if (!input || !file) return false;
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setSpotlightPreview(root, file) {
+  const preview = root?.querySelector?.("[data-spotlight-preview]");
+  if (!preview || !file) return;
+  const url = URL.createObjectURL(file);
+  preview.innerHTML = `<img src="${url}" alt="${escHtml(file.name)}" />
+    <span class="spotlight-preview-name muted small">${escHtml(file.name)}</span>`;
+}
+
+async function collectImageFilesFromDirectory(dirHandle) {
+  const out = [];
+  for await (const entry of dirHandle.values()) {
+    if (entry.kind !== "file") continue;
+    const name = String(entry.name || "");
+    const lower = name.toLowerCase();
+    const dot = lower.lastIndexOf(".");
+    const ext = dot >= 0 ? lower.slice(dot) : "";
+    if (!SPONSOR_IMAGE_EXTS.has(ext)) continue;
+    try {
+      const file = await entry.getFile();
+      if (file?.type && !String(file.type).startsWith("image/") && ext !== ".svg") {
+        continue;
+      }
+      out.push(file);
+    } catch {
+      /* skip unreadable */
+    }
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return out;
+}
+
+/** Folder thumbnail grid — Windows file dialogs often hide Downloads thumbs. */
+async function openSpotlightFolderPicker(fileInput, copy) {
+  if (!window.showDirectoryPicker) {
+    throw new Error(
+      copy.imageBrowseUnsupported ||
+        "This browser cannot open a folder picker. Use the file chooser, or open Admin in Chrome/Edge."
+    );
+  }
+  const dirHandle = await window.showDirectoryPicker({ mode: "read" });
+  const files = await collectImageFilesFromDirectory(dirHandle);
+  if (!files.length) {
+    throw new Error(copy.imageBrowseEmpty || "No image files found in that folder.");
+  }
+
+  return new Promise((resolve) => {
+    document.getElementById("spotlight-folder-modal")?.remove();
+
+    const modal = document.createElement("div");
+    modal.id = "spotlight-folder-modal";
+    modal.className = "spotlight-folder-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.innerHTML = `
+      <div class="spotlight-folder-sheet">
+        <header class="spotlight-folder-head">
+          <div>
+            <h3>${escHtml(copy.imageBrowseTitle || "Pick spotlight image")}</h3>
+            <p class="muted small">${escHtml(
+              (copy.imageBrowseCount || "{n} images — click a thumbnail to select").replace(
+                "{n}",
+                String(files.length)
+              )
+            )}</p>
+          </div>
+          <button type="button" class="ghost" data-folder-close>${escHtml(
+            copy.imageBrowseClose || "Close"
+          )}</button>
+        </header>
+        <div class="spotlight-folder-grid" data-folder-grid></div>
+      </div>`;
+
+    const grid = modal.querySelector("[data-folder-grid]");
+    const objectUrls = [];
+    for (const file of files) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "spotlight-thumb-card";
+      const url = URL.createObjectURL(file);
+      objectUrls.push(url);
+      btn.innerHTML = `<img src="${url}" alt="" loading="lazy" /><span title="${escHtml(
+        file.name
+      )}">${escHtml(file.name)}</span>`;
+      btn.addEventListener("click", () => {
+        assignFileToInput(fileInput, file);
+        cleanup();
+        resolve(file);
+      });
+      grid.appendChild(btn);
+    }
+
+    function cleanup() {
+      objectUrls.forEach((u) => URL.revokeObjectURL(u));
+      modal.remove();
+      document.removeEventListener("keydown", onKey);
+    }
+    function onKey(e) {
+      if (e.key === "Escape") {
+        cleanup();
+        resolve(null);
+      }
+    }
+    modal.querySelector("[data-folder-close]")?.addEventListener("click", () => {
+      cleanup();
+      resolve(null);
+    });
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) {
+        cleanup();
+        resolve(null);
+      }
+    });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(modal);
+  });
+}
+
+function wireSpotlightImageField(root, copy) {
+  if (!root) return;
+  const fileInput = root.querySelector('input[name="sponsorImageFile"]');
+  const browseBtn = root.querySelector("[data-spotlight-browse-folder]");
+  if (!fileInput) return;
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (file) setSpotlightPreview(root, file);
+  });
+
+  browseBtn?.addEventListener("click", async () => {
+    const form = root.closest("form") || root;
+    const msg =
+      form.querySelector("#pharma-spotlight-msg") ||
+      form.querySelector("#controls-msg");
+    try {
+      if (msg) msg.textContent = "";
+      await openSpotlightFolderPicker(fileInput, copy || {});
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+      const text = err.message || "Could not open folder";
+      if (msg) msg.textContent = text;
+      else window.alert(text);
+    }
+  });
 }
 
 function showApp(show) {
@@ -1313,15 +1487,8 @@ async function renderPharmaBind() {
       e.target.value === "selected" ? "" : "none";
   });
   wireDoctorToggles(spotForm);
+  wireSpotlightImageField(spotForm, t);
   const fileInput = spotForm.querySelector('input[name="sponsorImageFile"]');
-  fileInput?.addEventListener("change", () => {
-    const preview = spotForm.querySelector("[data-spotlight-preview]");
-    const file = fileInput.files?.[0];
-    if (!preview) return;
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    preview.innerHTML = `<img src="${url}" alt="Selected spotlight" />`;
-  });
 
   spotForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1637,15 +1804,10 @@ async function renderControls() {
     }
   });
 
-  const ctrlFile = document.querySelector('#org-controls input[name="sponsorImageFile"]');
-  ctrlFile?.addEventListener("change", () => {
-    const preview = document.querySelector("#org-controls [data-spotlight-preview]");
-    const file = ctrlFile.files?.[0];
-    if (!preview || !file) return;
-    preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="Selected spotlight" />`;
-  });
-  // Upload image before other control fields when a file is chosen.
   const orgForm = document.getElementById("org-controls");
+  wireSpotlightImageField(orgForm, t.pharma);
+  const ctrlFile = orgForm?.querySelector('input[name="sponsorImageFile"]');
+  // Upload image before other control fields when a file is chosen.
   orgForm?.addEventListener(
     "submit",
     async (e) => {

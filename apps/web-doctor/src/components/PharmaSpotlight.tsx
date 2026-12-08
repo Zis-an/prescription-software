@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiBase } from "../api/client";
-import { getOrgPublicCached } from "../lib/orgControls";
+import { getOrgPublicCached, loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { openExternal } from "../lib/desktop";
 
 type Props = {
@@ -11,7 +11,7 @@ type Props = {
 function resolveSrc(url: string) {
   if (!url) return "";
   if (/^https?:\/\//i.test(url) || url.startsWith("data:")) return url;
-  // Uploaded original creative — API serves exact bytes (no recompression).
+  // Uploaded original creative — API serves exact bytes from disk (no recompression).
   if (url.startsWith("/org/")) {
     return `${apiBase().replace(/\/$/, "")}${url}`;
   }
@@ -24,8 +24,32 @@ function resolveSrc(url: string) {
 }
 
 export function PharmaSpotlight({ variant = "workbench" }: Props) {
-  const sponsor = getOrgPublicCached().sponsor;
+  const [tick, setTick] = useState(0);
   const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    // Stay in sync when Super Admin toggles spotlight while desktop stays open.
+    const unsub = subscribeOrgPublic(() => {
+      setBroken(false);
+      setTick((n) => n + 1);
+    });
+    void loadOrgPublic();
+    const timer = window.setInterval(() => {
+      void loadOrgPublic();
+    }, 5000);
+    const onFocus = () => {
+      void loadOrgPublic();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  void tick;
+  const sponsor = getOrgPublicCached().sponsor;
 
   if (!sponsor.enabled) return null;
   // Image is the product — require it for workbench marketing placement.

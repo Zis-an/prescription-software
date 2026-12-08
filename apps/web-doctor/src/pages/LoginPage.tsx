@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import * as api from "../api/client";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
-import { loadOrgPublic } from "../lib/orgControls";
+import { loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
 
 export function LoginPage() {
@@ -29,6 +29,7 @@ export function LoginPage() {
 
   useEffect(() => {
     void loadOrgPublic().then(() => setOrgReady((n) => n + 1));
+    return subscribeOrgPublic(() => setOrgReady((n) => n + 1));
   }, []);
 
   if (!loading && session) {
