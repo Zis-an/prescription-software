@@ -1083,6 +1083,33 @@ button.btn-primary:hover {
   color: var(--muted);
   line-height: 1.45;
 }
+.spotlight-image-field {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.spotlight-image-field input[type="file"] {
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: #f7faf8;
+}
+.spotlight-preview {
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.spotlight-preview img {
+  max-width: 220px;
+  max-height: 120px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
 .combo {
   position: relative;
 }

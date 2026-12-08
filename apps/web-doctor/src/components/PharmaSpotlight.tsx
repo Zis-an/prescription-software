@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiBase } from "../api/client";
 import { getOrgPublicCached } from "../lib/orgControls";
 import { openExternal } from "../lib/desktop";
 
@@ -10,10 +11,13 @@ type Props = {
 function resolveSrc(url: string) {
   if (!url) return "";
   if (/^https?:\/\//i.test(url) || url.startsWith("data:")) return url;
+  // Uploaded original creative — API serves exact bytes (no recompression).
+  if (url.startsWith("/org/")) {
+    return `${apiBase().replace(/\/$/, "")}${url}`;
+  }
   if (url.startsWith("/")) {
     const base = import.meta.env.BASE_URL || "/";
     const path = `${base.replace(/\/$/, "")}${url}`;
-    // Bust cache when Super Admin swaps the same filename for a new creative.
     return `${path}${path.includes("?") ? "&" : "?"}v=20261205b`;
   }
   return url;

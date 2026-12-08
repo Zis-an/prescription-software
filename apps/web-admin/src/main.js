@@ -129,6 +129,49 @@ async function api(path, options = {}) {
   return res.json();
 }
 
+/** Multipart upload — do not set Content-Type (browser sets boundary). */
+async function apiUpload(path, formData) {
+  const headers = {};
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  const res = await fetch(`${API}${path}`, { method: "POST", headers, body: formData });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: res.statusText }));
+    const msg =
+      (typeof err.message === "string" && err.message) ||
+      (Array.isArray(err.message) && err.message.join(", ")) ||
+      JSON.stringify(err);
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function sponsorImageSrc(path) {
+  const p = String(path || "").trim();
+  if (!p) return "";
+  if (/^https?:\/\//i.test(p) || p.startsWith("data:")) return p;
+  if (p.startsWith("/")) return `${API.replace(/\/$/, "")}${p}`;
+  return p;
+}
+
+function spotlightImageFieldHtml(controlsCopy, imageUrl) {
+  const src = sponsorImageSrc(imageUrl);
+  return `<div class="field spotlight-image-field">
+    <span class="field-label">${escHtml(controlsCopy.imageUpload || "Spotlight image")}</span>
+    <input type="file" name="sponsorImageFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" />
+    <p class="muted small">${escHtml(
+      controlsCopy.imageUploadHint ||
+        "Upload the image file (PNG/JPEG/WebP/GIF/SVG). Quality is kept as-is — no URL needed."
+    )}</p>
+    <div class="spotlight-preview" data-spotlight-preview>
+      ${
+        src
+          ? `<img src="${escHtml(src)}" alt="Current spotlight" />`
+          : `<span class="muted small">No image uploaded yet</span>`
+      }
+    </div>
+  </div>`;
+}
+
 function showApp(show) {
   document.getElementById("login-view").hidden = show;
   document.getElementById("app-view").hidden = !show;
@@ -1163,9 +1206,6 @@ async function renderPharmaBind() {
           <label class="field"><span>Caption</span>
             <input name="sponsorCaption" maxlength="200" value="${escHtml(c.sponsorCaption || "")}" />
           </label>
-          <label class="field"><span>Image URL</span>
-            <input name="sponsorImageUrl" maxlength="500" value="${escHtml(c.sponsorImageUrl || "")}" placeholder="/sponsor-demo.svg" />
-          </label>
           <label class="field"><span>${escHtml(t.target)}</span>
             <select name="sponsorTargetMode" id="spotlight-target-mode">
               <option value="all" ${spotMode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
@@ -1173,6 +1213,7 @@ async function renderPharmaBind() {
             </select>
           </label>
         </div>
+        ${spotlightImageFieldHtml(t, c.sponsorImageUrl || "")}
         <div id="spotlight-doctors" class="bind-doctors" style="${spotMode === "selected" ? "" : "display:none"};margin-top:12px">
           <span class="field-label">Doctors who see the ad</span>
           ${doctorPickHtml(doctors, spotIds, "sponsorDoctorIds", t.noDoctors)}
@@ -1272,18 +1313,36 @@ async function renderPharmaBind() {
       e.target.value === "selected" ? "" : "none";
   });
   wireDoctorToggles(spotForm);
+  const fileInput = spotForm.querySelector('input[name="sponsorImageFile"]');
+  fileInput?.addEventListener("change", () => {
+    const preview = spotForm.querySelector("[data-spotlight-preview]");
+    const file = fileInput.files?.[0];
+    if (!preview) return;
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    preview.innerHTML = `<img src="${url}" alt="Selected spotlight" />`;
+  });
+
   spotForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(spotForm);
     const msg = document.getElementById("pharma-spotlight-msg");
+    const file = fileInput?.files?.[0];
     try {
+      if (file) {
+        const up = new FormData();
+        up.append("file", file, file.name);
+        await apiUpload("/org/controls/sponsor-image", up);
+      } else if (fd.get("sponsorEnabled") === "on" && !c.sponsorImageUrl) {
+        msg.textContent = t.imageRequired || "Upload a spotlight image before enabling.";
+        return;
+      }
       await api("/org/controls", {
         method: "PUT",
         body: JSON.stringify({
           sponsorEnabled: fd.get("sponsorEnabled") === "on",
           sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
           sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
-          sponsorImageUrl: String(fd.get("sponsorImageUrl") || "").trim(),
           sponsorEyebrow: c.sponsorEyebrow || "Partner product",
           sponsorLinkUrl: c.sponsorLinkUrl || "",
           sponsorTargetMode:
@@ -1428,10 +1487,8 @@ async function renderControls() {
                   <input name="sponsorCaption" maxlength="200" value="${esc(c.sponsorCaption)}" placeholder="Short supporting line" />
                 </label>
               </div>
+              ${spotlightImageFieldHtml(t.pharma, c.sponsorImageUrl || "")}
               <div class="ctrl-fields-2">
-                <label class="field"><span>${t.pharma.imageUrl}</span>
-                  <input name="sponsorImageUrl" maxlength="500" value="${esc(c.sponsorImageUrl)}" placeholder="/sponsor-demo.svg or https://…" />
-                </label>
                 <label class="field"><span>${t.pharma.linkUrl}</span>
                   <input name="sponsorLinkUrl" maxlength="500" value="${esc(c.sponsorLinkUrl)}" placeholder="Optional https://…" />
                 </label>
@@ -1566,7 +1623,6 @@ async function renderControls() {
           sponsorEyebrow: String(fd.get("sponsorEyebrow") || "").trim(),
           sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
           sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
-          sponsorImageUrl: String(fd.get("sponsorImageUrl") || "").trim(),
           sponsorLinkUrl: String(fd.get("sponsorLinkUrl") || "").trim(),
           sponsorCompany: String(fd.get("sponsorCompany") || "").trim(),
           sponsorTargetMode: String(fd.get("sponsorTargetMode") || "all") === "selected" ? "selected" : "all",
@@ -1580,6 +1636,37 @@ async function renderControls() {
       msg.textContent = err.message || "Save failed";
     }
   });
+
+  const ctrlFile = document.querySelector('#org-controls input[name="sponsorImageFile"]');
+  ctrlFile?.addEventListener("change", () => {
+    const preview = document.querySelector("#org-controls [data-spotlight-preview]");
+    const file = ctrlFile.files?.[0];
+    if (!preview || !file) return;
+    preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="Selected spotlight" />`;
+  });
+  // Upload image before other control fields when a file is chosen.
+  const orgForm = document.getElementById("org-controls");
+  orgForm?.addEventListener(
+    "submit",
+    async (e) => {
+      const file = ctrlFile?.files?.[0];
+      if (!file) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const msg = document.getElementById("controls-msg");
+      try {
+        const up = new FormData();
+        up.append("file", file, file.name);
+        await apiUpload("/org/controls/sponsor-image", up);
+        // Re-dispatch after upload so the normal save handler runs without the file.
+        ctrlFile.value = "";
+        orgForm.requestSubmit();
+      } catch (err) {
+        if (msg) msg.textContent = err.message || "Image upload failed";
+      }
+    },
+    true
+  );
 }
 
 async function renderDashboard() {

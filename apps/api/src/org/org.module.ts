@@ -1,12 +1,20 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  Header,
   Module,
+  NotFoundException,
+  Post,
   Put,
   Req,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { Type } from "class-transformer";
 import {
   IsArray,
@@ -22,6 +30,8 @@ import {
   MaxLength,
   Min,
 } from "class-validator";
+import { memoryStorage } from "multer";
+import type { Response } from "express";
 import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { OptionalJwtAuthGuard } from "../auth/optional-jwt.guard";
@@ -36,6 +46,11 @@ import {
 } from "../billing/plan-features";
 import { getActiveClinicSubscription } from "../billing/billing.module";
 import { PrismaService } from "../prisma/prisma.service";
+import {
+  isAllowedSponsorMime,
+  readSponsorImageBytes,
+  saveSponsorImageOriginal,
+} from "./sponsor-image.store";
 
 const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -347,6 +362,8 @@ function safeMediaUrl(v: unknown, max = 500): string {
   if (typeof v !== "string") return "";
   const s = v.trim().slice(0, max);
   if (!s) return "";
+  // Spotlight creatives are uploaded originals served from /org/sponsor-image.
+  if (s.startsWith("/org/sponsor-image")) return s;
   if (s.startsWith("/") || /^https?:\/\//i.test(s) || s.startsWith("data:image/")) return s;
   return "";
 }
@@ -592,8 +609,10 @@ class OrgController {
         dto.sponsorCaption != null
           ? String(dto.sponsorCaption).trim().slice(0, 200)
           : current.sponsorCaption,
+      // Image path is set only by POST /org/controls/sponsor-image (original upload).
+      // Ignore empty/URL form fields so a Save without re-upload never wipes the file.
       sponsorImageUrl:
-        dto.sponsorImageUrl != null
+        dto.sponsorImageUrl != null && String(dto.sponsorImageUrl).trim()
           ? safeMediaUrl(dto.sponsorImageUrl)
           : current.sponsorImageUrl,
       sponsorLinkUrl:
@@ -673,6 +692,92 @@ class OrgController {
     });
 
     return next;
+  }
+
+  /**
+   * Upload spotlight creative as original bytes (no recompression).
+   * Super Admin only — sets sponsorImageUrl to /org/sponsor-image?v=…
+   */
+  @Post("controls/sponsor-image")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  @UseInterceptors(
+    FileInterceptor("file", {
+      storage: memoryStorage(),
+      limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+    })
+  )
+  async uploadSponsorImage(
+    @Req() req: { user: User },
+    @UploadedFile() file?: { buffer: Buffer; mimetype: string; originalname: string; size: number }
+  ) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException("Choose an image file to upload");
+    }
+    if (!isAllowedSponsorMime(file.mimetype)) {
+      throw new BadRequestException(
+        "Unsupported image type. Use PNG, JPEG, WebP, GIF, or SVG."
+      );
+    }
+    let saved: { publicPath: string; meta: ReturnType<typeof saveSponsorImageOriginal>["meta"] };
+    try {
+      saved = saveSponsorImageOriginal(file);
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : "Upload failed"
+      );
+    }
+
+    const current = asControls(
+      (await this.prisma.orgSetting.findUnique({ where: { key: KEY } }))?.value
+    );
+    const next: OrgControls = {
+      ...current,
+      sponsorImageUrl: saved.publicPath,
+    };
+    await this.prisma.orgSetting.upsert({
+      where: { key: KEY },
+      create: { key: KEY, value: next },
+      update: { value: next },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "org.sponsor_image.upload",
+        entityType: "OrgSetting",
+        entityId: KEY,
+        meta: {
+          mime: saved.meta.mime,
+          size: saved.meta.size,
+          originalName: saved.meta.originalName,
+          sha256: saved.meta.sha256,
+        },
+      },
+    });
+
+    return {
+      sponsorImageUrl: saved.publicPath,
+      mime: saved.meta.mime,
+      size: saved.meta.size,
+      originalName: saved.meta.originalName,
+    };
+  }
+
+  /** Public original bytes for doctor <img src> — no quality transform. */
+  @Get("sponsor-image")
+  @Header("Cache-Control", "public, max-age=31536000, immutable")
+  streamSponsorImage(@Res() res: Response) {
+    const packed = readSponsorImageBytes();
+    if (!packed) {
+      throw new NotFoundException("No spotlight image uploaded");
+    }
+    res.setHeader("Content-Type", packed.meta.mime || "application/octet-stream");
+    res.setHeader("Content-Length", String(packed.buffer.length));
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${packed.meta.originalName.replace(/"/g, "")}"`
+    );
+    res.send(packed.buffer);
   }
 }
 

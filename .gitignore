@@ -50,3 +50,6 @@ venv/
 *.local
 .cache/
 coverage/
+
+# Uploaded spotlight creatives (original bytes under API cwd)
+apps/api/uploads/
