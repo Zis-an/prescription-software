@@ -33,7 +33,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Azithromycin 500",
         dose: "1 tablet",
-        frequency: "OD",
+        frequency: "Once daily",
         durationDays: 3,
         instruction: "1 hour before meal",
         instructionBn: "খাবারের ১ ঘণ্টা আগে",
@@ -41,7 +41,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Paracetamol 500",
         dose: "1 tablet",
-        frequency: "q6h PRN",
+        frequency: "Every 6 hours as needed",
         durationDays: 3,
         instruction: "After food",
         instructionBn: "খাবারের পরে",
@@ -61,7 +61,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Metformin 500",
         dose: "1 tablet",
-        frequency: "BID",
+        frequency: "Twice daily",
         durationDays: 30,
         instruction: "With meals",
         instructionBn: "খাবারের সাথে",
@@ -81,7 +81,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Amlodipine 5",
         dose: "1 tablet",
-        frequency: "OD",
+        frequency: "Once daily",
         durationDays: 30,
         instruction: "Morning",
         instructionBn: "সকালে",
@@ -101,7 +101,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Pantoprazole 40",
         dose: "1 tablet",
-        frequency: "OD",
+        frequency: "Once daily",
         durationDays: 14,
         instruction: "Before breakfast",
         instructionBn: "সকালের খাবারের আগে",
@@ -121,7 +121,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Fexofenadine 120",
         dose: "1 tablet",
-        frequency: "OD",
+        frequency: "Once daily",
         durationDays: 7,
         instruction: "Evening",
         instructionBn: "সন্ধ্যায়",
@@ -141,7 +141,7 @@ export const RX_TEMPLATES: RxTemplate[] = [
       {
         query: "Salbutamol inhaler",
         dose: "2 puffs",
-        frequency: "q6h PRN",
+        frequency: "Every 6 hours as needed",
         durationDays: 7,
         instruction: "As needed for wheeze",
         instructionBn: "শ্বাসকষ্টে প্রয়োজনে",
@@ -179,7 +179,8 @@ export const FOLLOWUP_CHIPS = [
   { days: null, label: "Clear" },
 ];
 
-export const FREQS = ["OD", "BID", "TID", "QID", "q6h PRN", "q8h", "HS", "STAT"];
+/** @deprecated Import FREQ_OPTIONS / FREQS from `./frequency` instead. */
+export { FREQS, FREQ_OPTIONS } from "./frequency";
 export const DAY_CHIPS = [3, 5, 7, 10, 14, 30];
 export const INSTR_CHIPS = [
   { en: "After food", bn: "খাবারের পরে" },

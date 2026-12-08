@@ -19,9 +19,14 @@ import {
   toggleFavorite,
 } from "../lib/prefs";
 import {
+  FREQ_OPTIONS,
+  formatDurationDays,
+  formatFrequency,
+  normalizeFrequency,
+} from "../lib/frequency";
+import {
   ADVICE_PAIRS,
   DAY_CHIPS,
-  FREQS,
   FOLLOWUP_CHIPS,
   INSTR_CHIPS,
   RX_TEMPLATES,
@@ -47,11 +52,12 @@ function newLine(hit?: MedicineHit): RxLineDraft {
     generic: hit?.generic || "",
     strength: hit?.strength || "",
     dose: "1",
-    frequency: "OD",
+    frequency: "Once daily",
     durationDays: 5,
     instruction: "After food",
   };
   if (hit?.medicineId) line = applyLastUsed(hit.medicineId, line);
+  line = { ...line, frequency: normalizeFrequency(line.frequency) };
   return line;
 }
 
@@ -282,7 +288,7 @@ export function WorkbenchPage() {
           added.push({
             ...newLine(hit),
             dose: m.dose,
-            frequency: m.frequency,
+            frequency: normalizeFrequency(m.frequency),
             durationDays: m.durationDays,
             instruction: m.instruction,
           });
@@ -370,8 +376,8 @@ export function WorkbenchPage() {
       generic: l.generic,
       strength: l.strength,
       dose: l.dose,
-      frequency: l.frequency,
-      duration: `${l.durationDays} days`,
+      frequency: formatFrequency(l.frequency, "both"),
+      duration: formatDurationDays(l.durationDays, "both"),
       instructions: l.instruction,
     }));
 
@@ -474,7 +480,7 @@ export function WorkbenchPage() {
           generic: l.generic,
           strength: l.strength,
           dose: l.dose,
-          frequency: l.frequency,
+          frequency: formatFrequency(l.frequency, "both"),
           durationDays: l.durationDays,
           instruction: l.instruction,
         })),
@@ -798,28 +804,36 @@ export function WorkbenchPage() {
                     {line.generic} {line.strength}
                   </div>
                   <div className="chip-row" style={{ marginTop: 6 }}>
-                    <div className="seg-group" role="group" aria-label="Frequency shortcuts">
-                      {FREQS.slice(0, 4).map((f) => (
-                        <button
-                          key={f}
-                          type="button"
-                          className={`chip chip-sm ${line.frequency === f ? "active" : ""}`}
-                          onClick={() =>
-                            setLines((prev) =>
-                              prev.map((l) => (l.key === line.key ? { ...l, frequency: f } : l))
-                            )
-                          }
-                        >
-                          {f}
-                        </button>
-                      ))}
+                    <div className="seg-group freq-seg" role="group" aria-label="How often">
+                      {FREQ_OPTIONS.slice(0, 4).map((f) => {
+                        const active = normalizeFrequency(line.frequency) === f.value;
+                        return (
+                          <button
+                            key={f.value}
+                            type="button"
+                            className={`chip chip-sm chip-freq ${active ? "active" : ""}`}
+                            title={`${f.labelEn} / ${f.labelBn}`}
+                            onClick={() =>
+                              setLines((prev) =>
+                                prev.map((l) =>
+                                  l.key === line.key ? { ...l, frequency: f.value } : l
+                                )
+                              )
+                            }
+                          >
+                            <span className="freq-en">{f.labelEn}</span>
+                            <span className="freq-bn">{f.labelBn}</span>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <div className="seg-group" role="group" aria-label="Duration shortcuts">
+                    <div className="seg-group" role="group" aria-label="How many days">
                       {DAY_CHIPS.map((d) => (
                         <button
                           key={d}
                           type="button"
                           className={`chip chip-sm ${line.durationDays === d ? "active" : ""}`}
+                          title={formatDurationDays(d, "both")}
                           onClick={() =>
                             setLines((prev) =>
                               prev.map((l) =>
@@ -828,7 +842,8 @@ export function WorkbenchPage() {
                             )
                           }
                         >
-                          {d}d
+                          <span className="freq-en">{formatDurationDays(d, "en")}</span>
+                          <span className="freq-bn">{formatDurationDays(d, "bn")}</span>
                         </button>
                       ))}
                     </div>
@@ -857,28 +872,37 @@ export function WorkbenchPage() {
                   />
                 </div>
                 <select
-                  className="rx-ctrl"
-                  aria-label="Frequency"
-                  value={line.frequency}
+                  className="rx-ctrl rx-freq-select"
+                  aria-label="How often"
+                  value={normalizeFrequency(line.frequency)}
                   onChange={(e) =>
                     setLines((prev) =>
                       prev.map((l) =>
-                        l.key === line.key ? { ...l, frequency: e.target.value } : l
+                        l.key === line.key
+                          ? { ...l, frequency: normalizeFrequency(e.target.value) }
+                          : l
                       )
                     )
                   }
                 >
-                  {FREQS.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
+                  {FREQ_OPTIONS.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.labelEn} — {f.labelBn}
                     </option>
                   ))}
+                  {!FREQ_OPTIONS.some((f) => f.value === normalizeFrequency(line.frequency)) &&
+                  line.frequency ? (
+                    <option value={normalizeFrequency(line.frequency)}>
+                      {normalizeFrequency(line.frequency)}
+                    </option>
+                  ) : null}
                 </select>
                 <input
                   className="rx-ctrl"
                   type="number"
                   min={1}
                   aria-label="Days"
+                  title={formatDurationDays(line.durationDays, "both")}
                   value={line.durationDays}
                   onChange={(e) =>
                     setLines((prev) =>

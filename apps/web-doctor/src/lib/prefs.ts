@@ -1,5 +1,6 @@
 import type { RxLineDraft } from "../api/types";
 import { getSession, getToken, request } from "../api/client";
+import { normalizeFrequency } from "./frequency";
 
 const PREFS_KEY = "clinicalos.doctor.prefs.v1";
 
@@ -139,7 +140,7 @@ export function applyLastUsed(medicineId: string, line: RxLineDraft): RxLineDraf
   return {
     ...line,
     dose: last.dose || line.dose,
-    frequency: last.frequency || line.frequency,
+    frequency: normalizeFrequency(last.frequency || line.frequency),
     durationDays: last.durationDays || line.durationDays,
     instruction: last.instruction || line.instruction,
   };

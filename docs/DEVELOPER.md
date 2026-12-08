@@ -4,7 +4,7 @@
 **Product:** Unified Clinical Practice Platform for Bangladesh  
 **Tagline:** One Doctor. One Patient Record. Every Chamber.  
 **Status:** Phase 1 skeleton in progress — doctor JWT shares Postgres with admin/assistant  
-**Last reviewed:** 2026-12-06  
+**Last reviewed:** 2026-12-08  
 
 > **Keep this document current.** After any meaningful change (new module, DB wiring, IPC, schema, dependency, or runtime path), update the narrative sections below **and** run `python scripts/sync-developer-doc.py`. Cursor agents are instructed to do this automatically via `.cursor/rules/update-developer-doc.mdc`.
 
@@ -130,9 +130,8 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **3D Anatomy studio** (doctor Library): first-party R3F/drei kits (heart, coronary, lungs, abdomen, brain) with explode, layer toggles, isolate, cross-section clip, x-ray/wireframe, lighting presets, fullscreen, snapshot, and clinical part blurbs — not Sketchfab iframes from the older sibling PHP apps under `D:\zisan`.
 - **UI control system** (doctor + admin): shared clinical tokens (`--control-h` 34px, `--radius` 6/`4`) — segmented nav/tabs/support/workbench shortcuts, equal-height Chat/Contacts, restrained chrome (no mismatched pills).
 - **Typography (EN + BN):** project-wide **Noto Sans** (English/Latin) + **Noto Sans Bengali**, with **Noto Sans Mono** for codes — Google/Unicode Noto family loaded via Google Fonts on all `apps/web-*` panels, doctor HTML prototype, and Rx pad CSS (Nikosh/Kalpurush remain print fallbacks).
-- **Rx line controls:** dose Mic sits **inline** with the dose input (not stacked); dose / frequency / days / Remove share one `--control-h` rhythm so the medicine row stays level.
-- **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight** (optional): doctor-only screen branding — large partner product image sticky under today’s queue on the workbench (+ login); never printed on the pad. Targeting: `sponsorTargetMode` `all` | `selected` + `sponsorDoctorIds` — paid placements bind to chosen doctors only; `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.
-- **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, publish installer URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
+- **Rx line controls:** dose Mic sits **inline** with the dose input (not stacked); dose / frequency / days / Remove share one control rhythm so the medicine row stays level. **Frequency uses plain words** for patients (EN + BN), e.g. `Once daily · দিনে ১ বার` — not OD/BID/TID. Old abbreviations still normalize when loading saved lines; print pad + patient share/PDF use the same labels (`apps/web-doctor/src/lib/frequency.ts`).
+- **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight + search bind** (optional, independent): Admin **Pharma bind** uses catalog **facet comboboxes** (`GET /medicines/facets?field=brand|generic|company`) — brand/generic/company must be picked from DGDA catalog, not free-typed. Bind fields `pharmaBind*` pin that brand for matching generic searches (same-generic rivals reorder) for selected doctors. **Spotlight** (`sponsor*` image/title/caption) is a separate screen ad on doctor workbench/login; never printed. Legacy `sponsorCompany` migrates into `pharmaBindCompany`. `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.- **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, publish installer URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
 - **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
 - **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use Chromium Web Speech — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Sex select includes **Others**. Primary path is the **desktop app** (Electron grants `media`/mic in-session; Windows Privacy → Microphone must allow Clinical OS). Browser Chromium also works with a one-time mic prompt.
 - Seed ships sample guidelines / 3D anatomy / case studies / journals / how-tos + support phone numbers.
@@ -537,11 +536,29 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-08 | Plain EN/BN medicine frequency (client-demo) |
 | 2026-12-06 | client-demo: small v0.1 draft progress for tomorrow visit |
 | 2026-12-06 | client-demo branch: live starter panels for client visits |
 | 2026-12-06 | Client-safe starter stubs; client demos stay incomplete by default |
 | 2026-12-06 | Doctor desktop client kickoff starter: medicines + Rx only |
-| 2026-12-05 | Fix rx-line Mic/dose alignment to shared control height |
+| 2026-12-08 | Plain EN/BN medicine frequency for patients (replace OD/BID chips) |
+| 2026-12-08 | Spotlight image on disk only; enable toggle syncs to desktop via /org/public |
+| 2026-12-08 | Spotlight: disk-only image folder, live enable sync on doctor desktop/web, folder thumbnail picker |
+| 2026-12-08 | Spotlight: original-quality image upload (no URL field) |
+| 2026-12-08 | Dense paging, full OTP codes, auto-chamber lock, clear clinic banner |
+| 2026-12-08 | Auto chamber: no 20-min pause; lock select when on-site match |
+| 2026-12-08 | Admin Login code help desk shows full OTP for support |
+| 2026-12-08 | Dense paginated Drug KB + audit/OTP/sync; doctor patients paging |
+| 2026-12-08 | Admin plain-language Chambers/ops; Pharma catalog dropdowns; panel cache busting |
+| 2026-12-08 | Admin Users/Chambers: paginated search APIs + chamber typeahead multi-select |
+| 2026-12-08 | Port Pharma bind catalog comboboxes + facets/pharmaBind from client-demo to main |
+| 2026-12-08 | Normalize checkbox size/color (exclude from full-width input styles) |
+| 2026-12-08 | Admin form spacing: stack gaps for pharma/super-controls field rows |
+| 2026-12-08 | Location auto chamber select when online (lat/lng geofence) |
+| 2026-12-08 | Part B Admin pharma bind + sponsorCompany search re-rank (pulled to 8 Dec) |
+| 2026-12-08 | Doctor Library photo magazine reader (hero/figures/key points; PDF optional) |
+| 2026-12-06 | Refresh ENTRY_POINTS and workflows for web-doctor, store, entitlements |
+| 2026-12-06 | Patient clinical fields + PATCH, queue promote-on-done, share overlay advance race fix || 2026-12-05 | Fix rx-line Mic/dose alignment to shared control height |
 | 2026-12-05 | Project-wide Noto Sans + Noto Sans Bengali typography |
 | 2026-12-05 | Organize admin billing + store registration screens |
 | 2026-12-05 | Bugfix: clinic plan enforcement, platform ADMIN login, store proxy |
@@ -645,7 +662,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-06T06:10:57Z`
+- Snapshot time (UTC): `2026-12-08T12:19:44Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

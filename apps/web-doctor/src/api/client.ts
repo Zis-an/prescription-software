@@ -219,7 +219,7 @@ function mapPrescription(rx: Record<string, unknown>): Prescription {
       generic: String(l.generic || ""),
       strength: String(l.strength || ""),
       dose: String(l.dose || ""),
-      frequency: String(l.frequency || "OD"),
+      frequency: String(l.frequency || "Once daily"),
       durationDays: parseInt(String(l.duration || "").replace(/\D/g, ""), 10) || 5,
       instruction: String(l.instructions || ""),
     })),

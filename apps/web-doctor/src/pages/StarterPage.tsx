@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/client";
 import type { MedicineHit, RxLineDraft } from "../api/types";
+import { FREQ_OPTIONS, normalizeFrequency } from "../lib/frequency";
 
 function newLine(hit: MedicineHit): RxLineDraft {
   return {
@@ -10,7 +11,7 @@ function newLine(hit: MedicineHit): RxLineDraft {
     generic: hit.generic || "",
     strength: hit.strength || "",
     dose: "1",
-    frequency: "OD",
+    frequency: "Once daily",
     durationDays: 5,
     instruction: "After food",
   };
@@ -165,16 +166,17 @@ export function StarterPage() {
                   </td>
                   <td>
                     <select
-                      value={line.frequency}
-                      onChange={(e) => updateLine(line.key, { frequency: e.target.value })}
-                      aria-label="Frequency"
+                      value={normalizeFrequency(line.frequency)}
+                      onChange={(e) =>
+                        updateLine(line.key, { frequency: normalizeFrequency(e.target.value) })
+                      }
+                      aria-label="How often"
                     >
-                      <option value="OD">OD</option>
-                      <option value="BD">BD</option>
-                      <option value="TDS">TDS</option>
-                      <option value="QDS">QDS</option>
-                      <option value="HS">HS</option>
-                      <option value="PRN">PRN</option>
+                      {FREQ_OPTIONS.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.labelEn} — {f.labelBn}
+                        </option>
+                      ))}
                     </select>
                   </td>
                   <td>

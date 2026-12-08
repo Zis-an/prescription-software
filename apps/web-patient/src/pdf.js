@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import { formatDuration, formatFrequency } from "./frequency.js";
 
 /**
  * Build a simple A5-ish clinical Rx PDF from a share-endpoint payload.
@@ -48,7 +49,13 @@ export function downloadPrescriptionPdf(rx) {
   (rx.lines || []).forEach((l, i) => {
     line(`${i + 1}. ${l.brand || "Medicine"} ${l.strength || ""}`, { size: 10, bold: true });
     if (l.generic) line(`   ${l.generic}`, { size: 8 });
-    const sig = [l.dose, l.frequency, l.duration].filter(Boolean).join(" · ");
+    const sig = [
+      l.dose,
+      formatFrequency(l.frequency, "both"),
+      formatDuration(l.duration, "both"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     if (sig) line(`   ${sig}`, { size: 9 });
     if (l.instructions) line(`   ${l.instructions}`, { size: 8, gap: 2 });
     else y += 1;
