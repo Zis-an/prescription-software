@@ -131,7 +131,7 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **UI control system** (doctor + admin): shared clinical tokens (`--control-h` 34px, `--radius` 6/`4`) — segmented nav/tabs/support/workbench shortcuts, equal-height Chat/Contacts, restrained chrome (no mismatched pills).
 - **Typography (EN + BN):** project-wide **Noto Sans** (English/Latin) + **Noto Sans Bengali**, with **Noto Sans Mono** for codes — Google/Unicode Noto family loaded via Google Fonts on all `apps/web-*` panels, doctor HTML prototype, and Rx pad CSS (Nikosh/Kalpurush remain print fallbacks).
 - **Rx line controls:** dose Mic sits **inline** with the dose input (not stacked); dose / frequency / days / Remove share one `--control-h` rhythm so the medicine row stays level.
-- **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight + search bind** (optional): doctor-only screen branding — large partner product image sticky under today’s queue on the workbench (+ login); never printed on the pad. `sponsorCompany` matches `medicines.company` so bound doctors float that company’s brands to the top of `GET /medicines/search`. Targeting: `sponsorTargetMode` `all` | `selected` + `sponsorDoctorIds`. Client package Admin uses **Pharma bind** view (`client.html`); Super Controls / Plans stay deferred for Dec 31 visits. `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.
+- **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight + search bind** (optional, independent): Admin **Pharma bind** uses catalog **facet comboboxes** (`GET /medicines/facets?field=brand|generic|company`) — brand/generic/company must be picked from DGDA catalog, not free-typed. Bind fields `pharmaBind*` pin that brand for matching generic searches (same-generic rivals reorder) for selected doctors. **Spotlight** (`sponsor*` image/title/caption) is a separate screen ad on doctor workbench/login; never printed. Legacy `sponsorCompany` migrates into `pharmaBindCompany`. `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.
 - **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, publish installer URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
 - **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
 - **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use Chromium Web Speech — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Sex select includes **Others**. Primary path is the **desktop app** (Electron grants `media`/mic in-session; Windows Privacy → Microphone must allow Clinical OS). Browser Chromium also works with a one-time mic prompt.
@@ -359,7 +359,7 @@ Shared assets: `app.js`, `demo-db.js`, `drug-kb.js`, `rx-templates.js`, `metrics
 4. Demo allergy CDSS is **inline** (override with `Y` / dismiss `Esc`) — no browser `confirm()`.
 5. Advice EN+BN phrase chips and follow-up day chips cut free typing on the action rail.
 6. Keyboard path (Phase C): `Ctrl+K` / `Ctrl+Q` overlays (both always), `N`/`J` next and `P`/`K` prev queue, `1`–`6` templates, `?` cheat sheet — no Patients/Queue page reload for day-to-day flow.
-7. Header **chamber switcher** updates `session.activeChamberId` (demo + API), filters queue by chamber, applies `paperDefault`, then loads that chamber’s current patient.
+7. Header **chamber switcher** updates `session.activeChamberId` (demo + API), filters queue by chamber, applies `paperDefault`, then loads that chamber’s current patient. When **online** and location is allowed, doctor web/desktop also **auto-select** the nearest assigned chamber whose Admin map pin + `geoRadiusM` geofence contains the device (`useChamberGeoAuto`); offline keeps the last chamber; manual select pauses auto ~20 min; desktop Electron grants `geolocation`.
 8. **Sign & print** uses pad locale `en` / `bn` / `both`, then opens **Share** (API: patient link + QR; local: verify-code honesty). Next patient advances only on intentional Share dismiss (Esc / backdrop / Close) — opening Patient/Queue/Help while Share is up advances; re-opening the same overlay does not.
 9. Phase D **metrics** (`metrics.js`) record open→sign duration, keystrokes, and reuse events locally (`clinicalos.metrics.v1`); view via `?` help.
 10. Sync chip uses `sync-engine.js` + `POST /sync/push` when online; API-mode sign writes directly to Postgres.
@@ -386,6 +386,10 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 
 - Live ops: `apps/web-admin` (and other `apps/web-*` panels) against the Nest API.
 - **Super controls** (SUPER_ADMIN only): org brand colors, feature locks, medicine search blocklist; Users lock; Drug KB medicine lock/ranking.
+- **Users / Chambers scale:** `GET /users?q&role&status&page&take` returns `{ items, total, page, take, pageCount }`. `GET /chambers` stays a full array when unpaged (compat); pass `page`/`take`/`q` for `{ items, total, … }`. Admin Users uses search + filters + pagination and a chamber **typeahead multi-select** (chips) instead of dumping every chamber as checkboxes. Chambers admin list is likewise paged/searchable.
+- **Admin plain language:** Chambers / dashboard messaging status never shows `dry-run`, `.env`, or provider `console` labels — practice vs live wording for clinic staff.
+- **Pharma bind catalog dropdowns:** Brand / generic / company are searchable catalog picks (`GET /medicines/facets`) — free-typed values that are not chosen from the list do not save.
+- **Panel cache busting:** Admin Vite sets `VITE_APP_BUILD`, hashed production assets, `Cache-Control: no-store` in dev/preview, and one hard reload when the build stamp changes. Production hosts must serve `index.html` with `no-cache` and hashed `/assets/*` as immutable.
 - Unused vendor UI kits were removed from `app-templates/` to keep clones lean.
 
 ---
@@ -420,6 +424,7 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 | Workbench keyboard path + shortcut help + patient/queue overlays | Done (Phase C) |
 | Bilingual pad (`meta.locale: both`) | Done |
 | Header chamber switcher | Done |
+| Location auto chamber (online geofence) | Done — chamber lat/lng/`geoRadiusM` + doctor `useChamberGeoAuto` + admin pins + Electron geolocation permission |
 | Share modal (patient link + QR + WhatsApp/SMS) | Done — overlay + `POST /prescriptions/:id/share` gateway |
 | Phase D local metrics (open→sign, keystrokes, reuse) | Done |
 | Real OTP + BMDC auth | Done (foundation) — SMS+email OTP, admin OTP support log, BMDC format/external |
@@ -433,6 +438,7 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 | Helper system diagnose (plain English) | Done — `POST /helper/diagnose`, migration/API error translation |
 | Doctor Library (guidelines / anatomy / case studies / journals) | Done — admin CRUD + doctor photo magazine reader + CASE_STUDY + 3D Anatomy studio (PDF optional) |
 | Admin staff ↔ chamber assignment | Done — `chamberIds` on user create/update + admin Users UI |
+| Admin Users/Chambers bulk directory | Done — paginated/searchable `GET /users` + `GET /chambers?page&take&q`; searchable chamber multi-select (chips) |
 | Admin ops summary | Done — `GET /ops/summary` + dashboard signals (conflicts, OTP/notify mode, unassigned staff) |
 | Field headset dictation (assistant + doctor) | Done — Web Speech Mic on fields; desktop Electron media permission; sex “Others”; Alt+M |
 | Super Admin micro-controls (colors, locks, blocklist) | Done — `org.controls.v1` + admin Super controls; doctor/assistant `/org/public`; ops locks, banner, max Rx lines, medicine/user locks; pharma spotlight doctor targeting (`sponsorTargetMode` / `sponsorDoctorIds`) |
@@ -535,6 +541,12 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-08 | Admin plain-language Chambers/ops; Pharma catalog dropdowns; panel cache busting |
+| 2026-12-08 | Admin Users/Chambers: paginated search APIs + chamber typeahead multi-select |
+| 2026-12-08 | Port Pharma bind catalog comboboxes + facets/pharmaBind from client-demo to main |
+| 2026-12-08 | Normalize checkbox size/color (exclude from full-width input styles) |
+| 2026-12-08 | Admin form spacing: stack gaps for pharma/super-controls field rows |
+| 2026-12-08 | Location auto chamber select when online (lat/lng geofence) |
 | 2026-12-08 | Part B Admin pharma bind + sponsorCompany search re-rank (pulled to 8 Dec) |
 | 2026-12-08 | Doctor Library photo magazine reader (hero/figures/key points; PDF optional) |
 | 2026-12-06 | Refresh ENTRY_POINTS and workflows for web-doctor, store, entitlements |
@@ -643,7 +655,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-08T06:46:16Z`
+- Snapshot time (UTC): `2026-12-08T09:52:57Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

@@ -86,6 +86,9 @@ async function upsertChamber(data: {
   feeBdt: number;
   padAccent: string;
   paperDefault: string;
+  latitude?: number;
+  longitude?: number;
+  geoRadiusM?: number;
 }) {
   const existing = await prisma.chamber.findFirst({ where: { name: data.name } });
   if (existing) {
@@ -368,6 +371,9 @@ async function main() {
     feeBdt: 800,
     padAccent: "#0b5f4b",
     paperDefault: "a5",
+    latitude: 23.7461,
+    longitude: 90.3742,
+    geoRadiusM: 2000,
   });
   const chamberUttara = await upsertChamber({
     name: "Uttara Evening Clinic",
@@ -377,6 +383,9 @@ async function main() {
     feeBdt: 600,
     padAccent: "#0b4f6c",
     paperDefault: "a4",
+    latitude: 23.8759,
+    longitude: 90.3795,
+    geoRadiusM: 2500,
   });
   const chamberMirpur = await upsertChamber({
     name: "Mirpur Family Care",
@@ -386,6 +395,9 @@ async function main() {
     feeBdt: 500,
     padAccent: "#5b2c6f",
     paperDefault: "a5",
+    latitude: 23.8069,
+    longitude: 90.3686,
+    geoRadiusM: 2000,
   });
   const chamberGulshan = await upsertChamber({
     name: "Gulshan Specialty Desk",
@@ -395,6 +407,9 @@ async function main() {
     feeBdt: 1200,
     padAccent: "#1a5276",
     paperDefault: "a4",
+    latitude: 23.7925,
+    longitude: 90.4078,
+    geoRadiusM: 2000,
   });
   const chamberMotijheel = await upsertChamber({
     name: "Motijheel Corporate Clinic",
@@ -404,6 +419,9 @@ async function main() {
     feeBdt: 700,
     padAccent: "#117a65",
     paperDefault: "a5",
+    latitude: 23.733,
+    longitude: 90.4172,
+    geoRadiusM: 2000,
   });
   const chambers = [
     primaryChamber,

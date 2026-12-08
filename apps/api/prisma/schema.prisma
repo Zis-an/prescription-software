@@ -166,6 +166,12 @@ model Chamber {
   padAccent    String?  @default("#0b5f4b") @map("pad_accent")
   /// Default print paper: a4 | a5
   paperDefault String   @default("a5") @map("paper_default")
+  /// WGS84 latitude for doctor auto chamber select (online + device location)
+  latitude     Float?
+  /// WGS84 longitude for doctor auto chamber select
+  longitude    Float?
+  /// Geofence radius in metres (default 2000) — doctor must be within this to auto-switch
+  geoRadiusM   Int?     @default(2000) @map("geo_radius_m")
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")

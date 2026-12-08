@@ -115,7 +115,7 @@
         font-size: 0.82rem;
         color: var(--muted);
       }
-      input,
+      input:not([type="checkbox"]):not([type="radio"]),
       select {
         width: 100%;
         height: var(--control-h);
@@ -125,7 +125,16 @@
         font: inherit;
         background: #fff;
       }
-      input:focus,
+      input[type="checkbox"],
+      input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        padding: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      input:not([type="checkbox"]):not([type="radio"]):focus,
       select:focus {
         outline: none;
         border-color: var(--accent);

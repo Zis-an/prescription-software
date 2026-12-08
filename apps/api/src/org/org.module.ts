@@ -159,11 +159,40 @@ class OrgControlsDto {
   @IsUUID("4", { each: true })
   sponsorDoctorIds?: string[];
 
-  /** DGDA company string — bound doctors float matching medicines.company in search. */
+  /** @deprecated Prefer pharmaBindCompany — kept for one-release migration. */
   @IsOptional()
   @IsString()
   @MaxLength(120)
   sponsorCompany?: string;
+
+  /** Product search-bind (separate from spotlight marketing). */
+  @IsOptional()
+  @IsBoolean()
+  pharmaBindEnabled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  pharmaBindBrand?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  pharmaBindGeneric?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  pharmaBindCompany?: string;
+
+  @IsOptional()
+  @IsIn(["all", "selected"])
+  pharmaBindTargetMode?: "all" | "selected";
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID("4", { each: true })
+  pharmaBindDoctorIds?: string[];
 
   /** Substrings blocked in doctor medicine search (case-insensitive). */
   @IsOptional()
@@ -198,8 +227,15 @@ export type OrgControls = {
   sponsorLinkUrl: string;
   sponsorTargetMode: "all" | "selected";
   sponsorDoctorIds: string[];
-  /** Match against Medicine.company (case-insensitive contains). */
+  /** @deprecated Migrates into pharmaBind* when empty. */
   sponsorCompany: string;
+  /** Search bind: pin this brand/generic for selected doctors (not spotlight). */
+  pharmaBindEnabled: boolean;
+  pharmaBindBrand: string;
+  pharmaBindGeneric: string;
+  pharmaBindCompany: string;
+  pharmaBindTargetMode: "all" | "selected";
+  pharmaBindDoctorIds: string[];
   searchBlocklist: string[];
 };
 
@@ -231,6 +267,12 @@ const DEFAULTS: OrgControls = {
   sponsorTargetMode: "all",
   sponsorDoctorIds: [],
   sponsorCompany: "",
+  pharmaBindEnabled: false,
+  pharmaBindBrand: "",
+  pharmaBindGeneric: "",
+  pharmaBindCompany: "",
+  pharmaBindTargetMode: "all",
+  pharmaBindDoctorIds: [],
   searchBlocklist: [],
 };
 
@@ -248,26 +290,47 @@ function asDoctorIds(raw: unknown): string[] {
 function sponsorVisibleTo(controls: OrgControls, doctorId?: string | null): boolean {
   if (!controls.sponsorEnabled || !controls.sponsorImageUrl) return false;
   if (controls.sponsorTargetMode === "all") return true;
-  if (!doctorId) return false;
+  // No doctor session (starter / unsigned): still show the chamber creative.
+  if (!doctorId) return true;
   return controls.sponsorDoctorIds.includes(doctorId);
 }
 
-/** Company string used to boost medicine search for a bound doctor (empty = no bind). */
+export type PharmaBind = {
+  brand: string;
+  generic: string;
+  company: string;
+};
+
+/** Product search-bind for a doctor (empty = unbound). Independent of spotlight. */
+export function pharmaBindForDoctor(
+  controls: OrgControls,
+  doctorId?: string | null
+): PharmaBind | null {
+  if (!controls.pharmaBindEnabled || !doctorId) return null;
+  if (controls.pharmaBindTargetMode === "selected") {
+    if (!controls.pharmaBindDoctorIds.includes(doctorId)) return null;
+  }
+  const brand = (controls.pharmaBindBrand || "").trim();
+  const generic = (controls.pharmaBindGeneric || "").trim();
+  if (!brand && !generic) return null;
+  return {
+    brand,
+    generic,
+    company: (controls.pharmaBindCompany || "").trim(),
+  };
+}
+
+/** @deprecated Use pharmaBindForDoctor — legacy company-only boost. */
 export function sponsorCompanyForDoctor(
   controls: OrgControls,
   doctorId?: string | null
 ): string {
-  const company = (controls.sponsorCompany || "").trim();
-  if (!company || !doctorId) return "";
-  if (controls.sponsorTargetMode === "selected") {
-    if (!controls.sponsorDoctorIds.includes(doctorId)) return "";
-  }
-  return company;
+  return pharmaBindForDoctor(controls, doctorId)?.company || "";
 }
 
+/** Marketing spotlight payload only — never includes search-bind fields. */
 function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
   const visible = sponsorVisibleTo(controls, doctorId);
-  const boundCompany = sponsorCompanyForDoctor(controls, doctorId);
   return {
     enabled: visible,
     eyebrow: controls.sponsorEyebrow,
@@ -277,8 +340,6 @@ function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
     linkUrl: visible ? controls.sponsorLinkUrl : "",
     targetMode: controls.sponsorTargetMode,
     doctorCount: controls.sponsorDoctorIds.length,
-    company: boundCompany,
-    companyConfigured: Boolean((controls.sponsorCompany || "").trim()),
   };
 }
 
@@ -363,6 +424,43 @@ function asControls(raw: unknown): OrgControls {
       typeof v.sponsorCompany === "string"
         ? v.sponsorCompany.trim().slice(0, 120)
         : DEFAULTS.sponsorCompany,
+    pharmaBindEnabled:
+      v.pharmaBindEnabled === true ||
+      (v.pharmaBindEnabled == null &&
+        (Boolean(String(v.pharmaBindBrand || "").trim()) ||
+          Boolean(String(v.pharmaBindGeneric || "").trim()) ||
+          Boolean(String(v.sponsorCompany || "").trim()))),
+    pharmaBindBrand:
+      typeof v.pharmaBindBrand === "string"
+        ? v.pharmaBindBrand.trim().slice(0, 120)
+        : typeof v.sponsorTitle === "string" && v.pharmaBindBrand == null
+          ? String(v.sponsorTitle)
+              .replace(/\s+\d+(\.\d+)?\s*mg\b/i, "")
+              .trim()
+              .slice(0, 120)
+          : DEFAULTS.pharmaBindBrand,
+    pharmaBindGeneric:
+      typeof v.pharmaBindGeneric === "string"
+        ? v.pharmaBindGeneric.trim().slice(0, 160)
+        : DEFAULTS.pharmaBindGeneric,
+    pharmaBindCompany:
+      typeof v.pharmaBindCompany === "string"
+        ? v.pharmaBindCompany.trim().slice(0, 120)
+        : typeof v.sponsorCompany === "string" && v.pharmaBindCompany == null
+          ? v.sponsorCompany.trim().slice(0, 120)
+          : DEFAULTS.pharmaBindCompany,
+    pharmaBindTargetMode:
+      v.pharmaBindTargetMode === "selected" || v.pharmaBindTargetMode === "all"
+        ? v.pharmaBindTargetMode
+        : v.sponsorTargetMode === "selected"
+          ? "selected"
+          : DEFAULTS.pharmaBindTargetMode,
+    pharmaBindDoctorIds: (() => {
+      const own = asDoctorIds(v.pharmaBindDoctorIds);
+      if (own.length) return own;
+      // One-time migration from the old mixed spotlight+bind doctor list.
+      return asDoctorIds(v.sponsorDoctorIds);
+    })(),
     searchBlocklist: list.map((t) => t.trim()).filter(Boolean).slice(0, 40),
   };
 }
@@ -514,6 +612,28 @@ class OrgController {
         dto.sponsorCompany != null
           ? String(dto.sponsorCompany).trim().slice(0, 120)
           : current.sponsorCompany,
+      pharmaBindEnabled: dto.pharmaBindEnabled ?? current.pharmaBindEnabled,
+      pharmaBindBrand:
+        dto.pharmaBindBrand != null
+          ? String(dto.pharmaBindBrand).trim().slice(0, 120)
+          : current.pharmaBindBrand,
+      pharmaBindGeneric:
+        dto.pharmaBindGeneric != null
+          ? String(dto.pharmaBindGeneric).trim().slice(0, 160)
+          : current.pharmaBindGeneric,
+      pharmaBindCompany:
+        dto.pharmaBindCompany != null
+          ? String(dto.pharmaBindCompany).trim().slice(0, 120)
+          : current.pharmaBindCompany,
+      pharmaBindTargetMode:
+        dto.pharmaBindTargetMode === "selected" ||
+        dto.pharmaBindTargetMode === "all"
+          ? dto.pharmaBindTargetMode
+          : current.pharmaBindTargetMode,
+      pharmaBindDoctorIds:
+        dto.pharmaBindDoctorIds != null
+          ? asDoctorIds(dto.pharmaBindDoctorIds)
+          : current.pharmaBindDoctorIds,
       searchBlocklist:
         dto.searchBlocklist?.terms != null
           ? dto.searchBlocklist.terms
@@ -523,12 +643,17 @@ class OrgController {
           : current.searchBlocklist,
     };
 
-    if (next.sponsorDoctorIds.length) {
+    const doctorIdSets = [
+      { key: "sponsorDoctorIds" as const, ids: next.sponsorDoctorIds },
+      { key: "pharmaBindDoctorIds" as const, ids: next.pharmaBindDoctorIds },
+    ];
+    for (const set of doctorIdSets) {
+      if (!set.ids.length) continue;
       const doctors = await this.prisma.user.findMany({
-        where: { id: { in: next.sponsorDoctorIds }, role: Role.DOCTOR },
+        where: { id: { in: set.ids }, role: Role.DOCTOR },
         select: { id: true },
       });
-      next.sponsorDoctorIds = doctors.map((d) => d.id);
+      next[set.key] = doctors.map((d) => d.id);
     }
 
     await this.prisma.orgSetting.upsert({

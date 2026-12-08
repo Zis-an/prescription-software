@@ -1,5 +1,6 @@
-/**
- * One-shot: enable Ayesha ↔ Square pharma bind for local demo (no full seed).
+﻿/**
+ * One-shot: Ayesha ↔ product search bind (spotlight left alone).
+ * Default demo product: Amodis / Amlodipine / Square.
  * Run from apps/api: node scripts/patch-pharma-bind.mjs
  */
 import { PrismaClient } from "@prisma/client";
@@ -20,16 +21,14 @@ async function main() {
     ...cur,
     libraryEnabled: true,
     anatomy3dEnabled: true,
-    sponsorEnabled: true,
-    sponsorEyebrow: "Partner product",
-    sponsorTitle: "Seclo 20 mg",
-    sponsorCaption: "Square Pharmaceuticals — paid chamber placement",
-    sponsorImageUrl: "/sponsor-demo.svg",
-    sponsorLinkUrl: "",
-    sponsorTargetMode: "selected",
-    sponsorDoctorIds: ayesha ? [ayesha.id] : cur.sponsorDoctorIds || [],
-    sponsorCompany: "Square",
-    bannerMessage: "Dec 31 demo: Ayesha↔Square bind; Imran unbound.",
+    pharmaBindEnabled: true,
+    pharmaBindBrand: "Amodis",
+    pharmaBindGeneric: "Amlodipine",
+    pharmaBindCompany: "Square",
+    pharmaBindTargetMode: "selected",
+    pharmaBindDoctorIds: ayesha ? [ayesha.id] : cur.pharmaBindDoctorIds || [],
+    bannerMessage:
+      "Demo: Ayesha search-bound to Amodis/Amlodipine; Imran unbound.",
   };
   await prisma.orgSetting.upsert({
     where: { key: KEY },
@@ -37,9 +36,10 @@ async function main() {
     update: { value: next },
   });
   console.log("pharma bind ok", {
-    doctorIds: next.sponsorDoctorIds,
-    company: next.sponsorCompany,
-    title: next.sponsorTitle,
+    doctorIds: next.pharmaBindDoctorIds,
+    brand: next.pharmaBindBrand,
+    generic: next.pharmaBindGeneric,
+    company: next.pharmaBindCompany,
   });
 }
 

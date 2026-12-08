@@ -23,17 +23,18 @@ function getWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
-/** Headset / Mic dictation uses Chromium Web Speech — grant media in-app. */
+/** Headset mic + device location (auto chamber) — grant in-app for Chromium APIs. */
 function installMediaPermissions(): void {
-  const allowMedia = (permission: string) =>
+  const allow = (permission: string) =>
     permission === "media" ||
     permission === "microphone" ||
     permission === "audioCapture" ||
-    permission === "mediaKeySystem";
+    permission === "mediaKeySystem" ||
+    permission === "geolocation";
 
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowMedia(permission));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allow(permission));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(allowMedia(permission));
+    callback(allow(permission));
   });
 
   if (process.platform === "darwin") {

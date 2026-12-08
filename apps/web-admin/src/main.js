@@ -11,11 +11,62 @@ const CLIENT_PACKAGE =
   String(import.meta.env.VITE_CLIENT_PACKAGE || "").toLowerCase() === "true" ||
   (typeof location !== "undefined" && /client\.html$/i.test(location.pathname));
 
+/** Build stamp — when this changes after a deploy, force one hard reload so browsers drop stale JS/CSS. */
+const APP_BUILD = String(import.meta.env.VITE_APP_BUILD || "dev");
+const BUILD_KEY = "cos.admin.build";
+(function bustStaleAdminBuild() {
+  try {
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => void r.unregister());
+      });
+    }
+    const prev = localStorage.getItem(BUILD_KEY);
+    if (prev && prev !== APP_BUILD) {
+      localStorage.setItem(BUILD_KEY, APP_BUILD);
+      const url = new URL(location.href);
+      url.searchParams.set("_v", APP_BUILD);
+      location.replace(url.toString());
+      return;
+    }
+    localStorage.setItem(BUILD_KEY, APP_BUILD);
+  } catch {
+    /* ignore */
+  }
+})();
+
 const state = {
   token: localStorage.getItem("cos.admin.token") || "",
   user: null,
   lang: getAdminLang(),
 };
+
+/** Patient messaging status in plain language (never show dry-run / .env / console). */
+function plainMessagingStatus(notify) {
+  if (!notify) return "";
+  if (notify.mode === "live") {
+    return "Patient text messages and WhatsApp are turned on and sending for real.";
+  }
+  return "Patient text messages and WhatsApp are in practice mode — nothing is sent to real phones yet. They will go live when messaging is switched on for the clinic.";
+}
+
+/** Dashboard ops line in plain language. */
+function plainOpsSignals(ops) {
+  if (!ops) return "Clinic status is loading…";
+  const otp =
+    ops.auth?.otpMode === "live"
+      ? "Login codes are sent for real"
+      : "Login codes are in practice mode (demo codes work for testing)";
+  const bmdc =
+    ops.auth?.bmdcVerifyMode === "external"
+      ? "Doctor license checks use the live register"
+      : "Doctor license checks use format rules only";
+  const msg =
+    ops.notify?.mode === "live"
+      ? "Patient messages are live"
+      : "Patient messages are in practice mode";
+  return `${otp}. ${bmdc}. ${msg}.`;
+}
 
 function syncLangSwitch() {
   document.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -324,8 +375,11 @@ async function renderPlans() {
             <label><span>Interval (months)</span><input class="plan-interval" type="number" min="1" value="${p.intervalMonths || 1}" /></label>
             <label><span>Max doctors</span><input class="plan-max-d" type="number" min="1" value="${p.maxDoctors ?? ""}" placeholder="Unlimited" /></label>
             <label><span>Max assistants</span><input class="plan-max-a" type="number" min="1" value="${p.maxAssistants ?? ""}" placeholder="Unlimited" /></label>
-            <label class="check-inline"><span>Listed in store</span>
-              <span class="check-row"><input class="plan-active" type="checkbox" ${p.isActive ? "checked" : ""}/> Active</span>
+            <label class="field field-check">
+              <span>Listed in store</span>
+              <span class="field-check-control">
+                <input class="plan-active" type="checkbox" ${p.isActive ? "checked" : ""} />
+              </span>
             </label>
           </div>
           <div class="feat-block">
@@ -547,8 +601,14 @@ async function renderReleases() {
           <label class="span-2"><span>Download URL</span><input name="downloadUrl" required placeholder="https://…/ClinicalOS-Setup.exe" /></label>
           <label class="span-2"><span>SHA-256 (optional)</span><input name="sha256" placeholder="hex digest" /></label>
           <label class="span-2"><span>Release notes</span><textarea name="releaseNotes" rows="3"></textarea></label>
+          <label class="field field-check">
+            <span>Store download CTA</span>
+            <span class="field-check-control">
+              <input name="isLatest" type="checkbox" checked />
+              <span class="field-check-caption">Mark as latest</span>
+            </span>
+          </label>
         </div>
-        <label class="feat-check"><input name="isLatest" type="checkbox" checked /> <span>Mark as latest (store download CTA)</span></label>
         <div class="panel-actions">
           <button type="submit">Publish release</button>
           <p id="release-msg" class="muted small" role="status"></p>
@@ -639,85 +699,579 @@ async function renderReleases() {
   });
 }
 
+function escHtml(v) {
+  return String(v || "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
+}
+
+/** Normalize list endpoints that may return an array or { items, total, page, take }. */
+function asPage(data, fallbackTake = 25) {
+  if (Array.isArray(data)) {
+    return {
+      items: data,
+      total: data.length,
+      page: 1,
+      take: data.length || fallbackTake,
+      pageCount: 1,
+    };
+  }
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const take = Number(data?.take) || fallbackTake;
+  const total = Number(data?.total) || items.length;
+  const page = Number(data?.page) || 1;
+  return {
+    items,
+    total,
+    page,
+    take,
+    pageCount: Number(data?.pageCount) || Math.max(1, Math.ceil(total / take)),
+  };
+}
+
+const usersUi = { q: "", role: "", status: "all", page: 1, take: 25 };
+const chambersUi = { q: "", page: 1, take: 25 };
+
+function pagerHtml({ page, pageCount, total, take, idPrefix }) {
+  const from = total === 0 ? 0 : (page - 1) * take + 1;
+  const to = Math.min(total, page * take);
+  return `<div class="pager" data-pager="${escHtml(idPrefix)}">
+    <span class="muted small">${from}–${to} of ${total}</span>
+    <div class="pager-btns">
+      <button type="button" class="secondary" data-page-go="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
+      <span class="small">Page ${page} / ${pageCount}</span>
+      <button type="button" class="secondary" data-page-go="${page + 1}" ${page >= pageCount ? "disabled" : ""}>Next</button>
+    </div>
+  </div>`;
+}
+
+/**
+ * Searchable multi-select for chambers (chips + typeahead).
+ * Avoids rendering thousands of checkboxes.
+ */
+function mountChamberMultiSelect(root, initial = []) {
+  const chipsEl = root.querySelector("[data-chips]");
+  const input = root.querySelector("input[data-chamber-search]");
+  const list = root.querySelector(".combo-list");
+  const selected = new Map(
+    (initial || []).filter((c) => c?.id).map((c) => [c.id, { id: c.id, name: c.name || c.id }])
+  );
+  let timer = 0;
+  let req = 0;
+
+  const renderChips = () => {
+    if (!selected.size) {
+      chipsEl.innerHTML = `<span class="muted small">No chambers selected</span>`;
+      return;
+    }
+    chipsEl.innerHTML = [...selected.values()]
+      .map(
+        (c) =>
+          `<button type="button" class="ms-chip" data-remove="${escHtml(c.id)}" title="Remove">
+            ${escHtml(c.name)} <span aria-hidden="true">×</span>
+          </button>`
+      )
+      .join("");
+  };
+
+  const hide = () => {
+    list.hidden = true;
+    list.innerHTML = "";
+  };
+
+  const renderItems = (items) => {
+    const open = items.filter((c) => !selected.has(c.id));
+    if (!open.length) {
+      list.innerHTML = `<li class="combo-empty">No more matches</li>`;
+      list.hidden = false;
+      return;
+    }
+    list.innerHTML = open
+      .map(
+        (c) =>
+          `<li role="option" tabindex="-1" data-id="${escHtml(c.id)}" data-name="${escHtml(c.name)}">${escHtml(
+            c.name
+          )}${c.address ? `<span class="combo-meta">${escHtml(c.address)}</span>` : ""}</li>`
+      )
+      .join("");
+    list.hidden = false;
+  };
+
+  const fetchItems = async () => {
+    const id = ++req;
+    const params = new URLSearchParams({ take: "20", page: "1" });
+    const q = String(input.value || "").trim();
+    if (q) params.set("q", q);
+    try {
+      const data = asPage(await api(`/chambers?${params}`));
+      if (id !== req) return;
+      renderItems(data.items);
+    } catch {
+      if (id !== req) return;
+      list.innerHTML = `<li class="combo-empty">Chamber search failed</li>`;
+      list.hidden = false;
+    }
+  };
+
+  const schedule = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void fetchItems(), 180);
+  };
+
+  chipsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove]");
+    if (!btn) return;
+    selected.delete(btn.dataset.remove);
+    renderChips();
+  });
+
+  input.addEventListener("focus", () => void fetchItems());
+  input.addEventListener("input", schedule);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
+    if (e.key === "Backspace" && !input.value && selected.size) {
+      const last = [...selected.keys()].pop();
+      selected.delete(last);
+      renderChips();
+    }
+  });
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li[data-id]");
+    if (!li) return;
+    e.preventDefault();
+    selected.set(li.dataset.id, { id: li.dataset.id, name: li.dataset.name });
+    input.value = "";
+    renderChips();
+    hide();
+  });
+  input.addEventListener("blur", () => {
+    window.setTimeout(hide, 140);
+  });
+
+  renderChips();
+  return {
+    getIds: () => [...selected.keys()],
+    setSelected: (rows) => {
+      selected.clear();
+      for (const c of rows || []) {
+        if (c?.id) selected.set(c.id, { id: c.id, name: c.name || c.id });
+      }
+      renderChips();
+    },
+  };
+}
+
+function chamberPickerHtml(id) {
+  return `<div class="ms-pick" data-chamber-pick="${escHtml(id)}">
+    <div class="ms-chips" data-chips></div>
+    <div class="combo">
+      <input type="search" data-chamber-search placeholder="Search chambers to add…" autocomplete="off" />
+      <ul class="combo-list" hidden></ul>
+    </div>
+    <p class="muted small">Type to search — selected chambers appear as chips. Scales to thousands of chambers.</p>
+  </div>`;
+}
+
+function doctorPickHtml(doctors, boundIds, nameAttr, emptyMsg) {
+  if (!doctors.length) return `<p class="muted small">${escHtml(emptyMsg)}</p>`;
+  return `<div class="bind-doctor-grid">
+    ${doctors
+      .map((d) => {
+        const on = boundIds.has(d.id);
+        return `<label class="bind-doctor ${on ? "is-on" : ""}">
+          <input type="checkbox" name="${escHtml(nameAttr)}" value="${escHtml(d.id)}" ${
+            on ? "checked" : ""
+          } ${d.isActive === false ? "disabled" : ""} />
+          <span class="bind-doctor-name">${escHtml(d.fullName || d.email || d.phone || d.id)}</span>
+          <span class="bind-doctor-meta">${d.isActive === false ? "locked" : "doctor"}</span>
+        </label>`;
+      })
+      .join("")}
+  </div>`;
+}
+
+function wireDoctorToggles(root) {
+  root.querySelectorAll(".bind-doctor input").forEach((inp) => {
+    inp.addEventListener("change", () => {
+      inp.closest(".bind-doctor")?.classList.toggle("is-on", inp.checked);
+    });
+  });
+}
+
+/** Catalog dropdown (type to filter, must pick a list row — free text does not count). */
+function mountFacetCombo({
+  wrap,
+  field,
+  getFilters,
+  onPick,
+  initial = "",
+}) {
+  const input = wrap.querySelector("input");
+  const list = wrap.querySelector(".combo-list");
+  const toggle = wrap.querySelector("[data-combo-toggle]");
+  let selected = String(initial || "").trim();
+  let timer = 0;
+  let req = 0;
+  let open = false;
+
+  const setSelected = (value, announce = true) => {
+    selected = String(value || "").trim();
+    input.value = selected;
+    wrap.classList.toggle("is-picked", Boolean(selected));
+    wrap.classList.toggle("is-invalid", false);
+    input.dataset.picked = selected ? "1" : "0";
+    if (announce) onPick?.(selected);
+  };
+
+  const hide = () => {
+    open = false;
+    list.hidden = true;
+    list.innerHTML = "";
+    wrap.classList.remove("is-open");
+  };
+
+  const renderItems = (items) => {
+    if (!items.length) {
+      list.innerHTML = `<li class="combo-empty">No matches in the medicine catalog</li>`;
+      list.hidden = false;
+      wrap.classList.add("is-open");
+      open = true;
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (item) =>
+          `<li role="option" tabindex="-1" data-value="${escHtml(item)}">${escHtml(item)}</li>`
+      )
+      .join("");
+    list.hidden = false;
+    wrap.classList.add("is-open");
+    open = true;
+  };
+
+  const fetchItems = async (browse = false) => {
+    const id = ++req;
+    const filters = getFilters() || {};
+    const params = new URLSearchParams({ field, take: "40" });
+    const typed = String(input.value || "").trim();
+    // When browsing with an already-picked value, show a wider list (don't lock to that one name).
+    const q = browse && typed === selected ? "" : typed;
+    if (q) params.set("q", q);
+    if (filters.brand) params.set("brand", filters.brand);
+    if (filters.generic) params.set("generic", filters.generic);
+    if (filters.company) params.set("company", filters.company);
+    try {
+      const raw = await api(`/medicines/facets?${params}`);
+      if (id !== req) return;
+      const items = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : [];
+      renderItems(items.map(String));
+    } catch {
+      if (id !== req) return;
+      list.innerHTML = `<li class="combo-empty">Could not load catalog list — check connection and try again</li>`;
+      list.hidden = false;
+      wrap.classList.add("is-open");
+      open = true;
+    }
+  };
+
+  const schedule = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void fetchItems(false), 160);
+  };
+
+  const openList = () => {
+    void fetchItems(true);
+  };
+
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("autocomplete", "off");
+  input.setAttribute("spellcheck", "false");
+
+  input.addEventListener("focus", openList);
+  input.addEventListener("click", openList);
+  toggle?.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    input.focus();
+    if (open) hide();
+    else openList();
+  });
+  input.addEventListener("input", () => {
+    if (String(input.value || "").trim() !== selected) {
+      selected = "";
+      input.dataset.picked = "0";
+      wrap.classList.remove("is-picked");
+      wrap.classList.add("is-invalid");
+    }
+    schedule();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!open) openList();
+      list.querySelector("li[data-value]")?.focus?.();
+    }
+  });
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li[data-value]");
+    if (!li) return;
+    e.preventDefault();
+    setSelected(li.dataset.value);
+    hide();
+  });
+  input.addEventListener("blur", () => {
+    window.setTimeout(() => {
+      if (String(input.value || "").trim() !== selected) {
+        input.value = selected;
+        wrap.classList.toggle("is-invalid", !selected);
+      }
+      input.setAttribute("aria-expanded", "false");
+      hide();
+    }, 140);
+  });
+
+  const mo = new MutationObserver(() => {
+    input.setAttribute("aria-expanded", list.hidden ? "false" : "true");
+  });
+  mo.observe(list, { attributes: true, attributeFilter: ["hidden"] });
+
+  setSelected(initial, false);
+  return {
+    get value() {
+      return selected;
+    },
+    setValue(v) {
+      setSelected(v, false);
+    },
+    isPicked() {
+      return Boolean(selected) && input.dataset.picked === "1";
+    },
+  };
+}
+
+function catalogComboHtml(kind, name, value, placeholder) {
+  return `<div class="combo combo-catalog" data-combo="${escHtml(kind)}">
+    <div class="combo-field">
+      <input name="${escHtml(name)}" maxlength="160" value="${escHtml(value)}" placeholder="${escHtml(
+        placeholder
+      )}" />
+      <button type="button" class="combo-toggle" data-combo-toggle aria-label="Open list">▾</button>
+    </div>
+    <ul class="combo-list" role="listbox" hidden></ul>
+  </div>`;
+}
+
 async function renderPharmaBind() {
   const el = document.getElementById("view-pharma");
   if (!el) return;
   if (state.user.role !== "SUPER_ADMIN") {
     el.innerHTML = `<div class="bar"><h2>Pharma bind</h2></div>
-      <p class="error">Only SUPER_ADMIN can bind doctors to a pharma company / spotlight product.</p>`;
+      <p class="error">Only a Super Admin can pin a product for doctor search.</p>`;
     return;
   }
-  const t = controlsCopy(state.lang).pharma;
-  const [c, users] = await Promise.all([api("/org/controls"), api("/users")]);
-  const doctors = (users || []).filter((u) => u.role === "DOCTOR");
-  const boundIds = new Set(c.sponsorDoctorIds || []);
-  const targetMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
-  const esc = (v) => String(v || "").replace(/"/g, "&quot;");
-  const doctorPicks = doctors.length
-    ? `<div class="sponsor-doctor-picks" id="pharma-doctor-picks">
-        ${doctors
-          .map(
-            (d) =>
-              `<label class="ctrl-flag"><input type="checkbox" name="sponsorDoctorIds" value="${esc(d.id)}" ${
-                boundIds.has(d.id) ? "checked" : ""
-              } ${d.isActive === false ? "disabled" : ""} /><span>${esc(d.fullName || d.email || d.phone || d.id)}${
-                d.isActive === false ? " (locked)" : ""
-              }</span></label>`
-          )
-          .join("")}
-      </div>`
-    : `<p class="muted small">${t.noDoctors}</p>`;
+  const t = controlsCopy(state.lang).bind;
+  const [c, usersPage] = await Promise.all([
+    api("/org/controls"),
+    api("/users?role=DOCTOR&status=all&take=100&page=1"),
+  ]);
+  const doctors = asPage(usersPage).items;
+  const boundIds = new Set(c.pharmaBindDoctorIds || []);
+  const spotIds = new Set(c.sponsorDoctorIds || []);
+  const targetMode = c.pharmaBindTargetMode === "selected" ? "selected" : "all";
+  const spotMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
+  const brandVal = c.pharmaBindBrand || "";
+  const genericVal = c.pharmaBindGeneric || "";
+  const companyVal = c.pharmaBindCompany || "";
+  const previewLine = t.previewLine
+    .replace("{q}", genericVal || brandVal || "omeprazole")
+    .replace("{brand}", brandVal || "Seclo");
 
   el.innerHTML = `
-    <div class="bar"><h2>Pharma bind</h2></div>
-    <p class="lede muted">${t.blurb}</p>
-    <p class="muted small">${t.how}</p>
-    <form id="pharma-bind-form" class="card" style="max-width:720px">
-      <label class="ctrl-flag"><input name="sponsorEnabled" type="checkbox" ${c.sponsorEnabled ? "checked" : ""} /><span>${t.enable}</span></label>
-      <div class="ctrl-fields-2" style="margin-top:12px">
-        <label class="field"><span>${t.productTitle}</span>
-          <input name="sponsorTitle" maxlength="120" value="${esc(c.sponsorTitle)}" placeholder="Napa 500 mg" />
+    <section class="bind-hero">
+      <p class="bind-kicker">${escHtml(t.kicker)}</p>
+      <h2>${escHtml(t.title)}</h2>
+      <p class="bind-lede">${escHtml(t.lede)}</p>
+    </section>
+    <form id="pharma-bind-form" class="bind-shell">
+      <div class="bind-panel">
+        <div class="bind-step">${escHtml(t.stepProduct)}</div>
+        <label class="bind-switch">
+          <input name="pharmaBindEnabled" type="checkbox" ${c.pharmaBindEnabled ? "checked" : ""} />
+          <span>${escHtml(t.enable)}</span>
         </label>
-        <label class="field"><span>${t.company}</span>
-          <input name="sponsorCompany" maxlength="120" value="${esc(c.sponsorCompany || "")}" placeholder="${esc(t.companyPh)}" />
-        </label>
+        <p class="muted small bind-hint">${escHtml(t.catalogHint)}</p>
+        <div class="bind-fields">
+          <label class="field"><span>${escHtml(t.brand)}</span>
+            ${catalogComboHtml("brand", "pharmaBindBrand", brandVal, t.brandPh)}
+          </label>
+          <label class="field"><span>${escHtml(t.generic)}</span>
+            ${catalogComboHtml("generic", "pharmaBindGeneric", genericVal, t.genericPh)}
+          </label>
+          <label class="field"><span>${escHtml(t.company)}</span>
+            ${catalogComboHtml("company", "pharmaBindCompany", companyVal, t.companyPh)}
+          </label>
+        </div>
+        <p class="muted small bind-hint">${escHtml(t.companyHint)}</p>
+        <div class="bind-preview" aria-live="polite">
+          <span class="bind-preview-label">${escHtml(t.preview)}</span>
+          <strong id="pharma-bind-preview">${escHtml(previewLine)}</strong>
+        </div>
       </div>
-      <p class="muted small">${t.companyHint}</p>
-      <div class="ctrl-fields-2">
-        <label class="field"><span>${t.imageUrl}</span>
-          <input name="sponsorImageUrl" maxlength="500" value="${esc(c.sponsorImageUrl)}" placeholder="/sponsor-demo.svg" />
+      <div class="bind-panel">
+        <div class="bind-step">${escHtml(t.stepDoctors)}</div>
+        <label class="field"><span>${escHtml(t.target)}</span>
+          <select name="pharmaBindTargetMode" id="pharma-target-mode">
+            <option value="all" ${targetMode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
+            <option value="selected" ${targetMode === "selected" ? "selected" : ""}>${escHtml(t.targetSelected)}</option>
+          </select>
         </label>
-        <label class="field"><span>${t.caption}</span>
-          <input name="sponsorCaption" maxlength="200" value="${esc(c.sponsorCaption)}" />
-        </label>
+        <div id="pharma-bind-doctors" class="bind-doctors" style="${targetMode === "selected" ? "" : "display:none"}">
+          <span class="field-label">${escHtml(t.doctors)}</span>
+          <p class="muted small">${escHtml(t.doctorsHint)}</p>
+          ${doctorPickHtml(doctors, boundIds, "pharmaBindDoctorIds", t.noDoctors)}
+        </div>
       </div>
-      <label class="field"><span>${t.target}</span>
-        <select name="sponsorTargetMode" id="pharma-target-mode">
-          <option value="all" ${targetMode === "all" ? "selected" : ""}>${t.targetAll}</option>
-          <option value="selected" ${targetMode === "selected" ? "selected" : ""}>${t.targetSelected}</option>
-        </select>
-      </label>
-      <div id="pharma-bind-doctors" style="${targetMode === "selected" ? "" : "display:none"};margin-top:10px">
-        <span class="field-label">${t.doctors}</span>
-        <p class="muted small">${t.doctorsHint}</p>
-        ${doctorPicks}
-      </div>
-      <footer style="margin-top:16px;display:flex;gap:12px;align-items:center">
-        <button type="submit">Save pharma bind</button>
+      <footer class="bind-footer">
+        <button type="submit">${escHtml(t.save)}</button>
         <span id="pharma-bind-msg" class="muted small"></span>
       </footer>
+    </form>
+
+    <form id="pharma-spotlight-form" class="bind-shell" style="margin-top:18px">
+      <div class="bind-panel bind-panel-spotlight">
+        <div class="bind-step">${escHtml(t.stepSpotlight)}</div>
+        <p class="bind-spotlight-lede">${escHtml(t.spotlightLede)}</p>
+        <label class="bind-switch">
+          <input name="sponsorEnabled" type="checkbox" ${c.sponsorEnabled ? "checked" : ""} />
+          <span>${escHtml(t.spotlightEnable)}</span>
+        </label>
+        <div class="bind-fields bind-fields-2">
+          <label class="field"><span>Ad title</span>
+            <input name="sponsorTitle" maxlength="120" value="${escHtml(c.sponsorTitle || "")}" placeholder="Seclo 20 mg" />
+          </label>
+          <label class="field"><span>Caption</span>
+            <input name="sponsorCaption" maxlength="200" value="${escHtml(c.sponsorCaption || "")}" />
+          </label>
+          <label class="field"><span>Image URL</span>
+            <input name="sponsorImageUrl" maxlength="500" value="${escHtml(c.sponsorImageUrl || "")}" placeholder="/sponsor-demo.svg" />
+          </label>
+          <label class="field"><span>${escHtml(t.target)}</span>
+            <select name="sponsorTargetMode" id="spotlight-target-mode">
+              <option value="all" ${spotMode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
+              <option value="selected" ${spotMode === "selected" ? "selected" : ""}>${escHtml(t.targetSelected)}</option>
+            </select>
+          </label>
+        </div>
+        <div id="spotlight-doctors" class="bind-doctors" style="${spotMode === "selected" ? "" : "display:none"};margin-top:12px">
+          <span class="field-label">Doctors who see the ad</span>
+          ${doctorPickHtml(doctors, spotIds, "sponsorDoctorIds", t.noDoctors)}
+        </div>
+        <footer class="bind-footer">
+          <button type="submit">${escHtml(t.spotlightSave)}</button>
+          <span id="pharma-spotlight-msg" class="muted small"></span>
+        </footer>
+      </div>
     </form>`;
 
   const form = document.getElementById("pharma-bind-form");
-  const targetSelect = form.querySelector("#pharma-target-mode");
-  const bindBox = document.getElementById("pharma-bind-doctors");
-  targetSelect.addEventListener("change", () => {
-    bindBox.style.display = targetSelect.value === "selected" ? "" : "none";
+  const previewEl = document.getElementById("pharma-bind-preview");
+  /** @type {{ value: string, setValue: Function, isPicked: Function }} */
+  let brandCombo;
+  /** @type {{ value: string, setValue: Function, isPicked: Function }} */
+  let genericCombo;
+  /** @type {{ value: string, setValue: Function, isPicked: Function }} */
+  let companyCombo;
+
+  const syncPreview = () => {
+    const brand = brandCombo?.value || "Seclo";
+    const q = genericCombo?.value || brand;
+    previewEl.textContent = t.previewLine.replace("{q}", q).replace("{brand}", brand);
+  };
+
+  brandCombo = mountFacetCombo({
+    wrap: form.querySelector('[data-combo="brand"]'),
+    field: "brand",
+    getFilters: () => ({}),
+    initial: brandVal,
+    onPick: () => {
+      genericCombo.setValue("");
+      companyCombo.setValue("");
+      syncPreview();
+    },
   });
+  genericCombo = mountFacetCombo({
+    wrap: form.querySelector('[data-combo="generic"]'),
+    field: "generic",
+    getFilters: () => ({ brand: brandCombo.value }),
+    initial: genericVal,
+    onPick: () => {
+      companyCombo.setValue("");
+      syncPreview();
+    },
+  });
+  companyCombo = mountFacetCombo({
+    wrap: form.querySelector('[data-combo="company"]'),
+    field: "company",
+    getFilters: () => ({
+      brand: brandCombo.value,
+      generic: genericCombo.value,
+    }),
+    initial: companyVal,
+    onPick: () => syncPreview(),
+  });
+
+  form.querySelector("#pharma-target-mode").addEventListener("change", (e) => {
+    document.getElementById("pharma-bind-doctors").style.display =
+      e.target.value === "selected" ? "" : "none";
+  });
+  wireDoctorToggles(form);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(form);
     const msg = document.getElementById("pharma-bind-msg");
+    if (!brandCombo.isPicked() || !genericCombo.isPicked() || !companyCombo.isPicked()) {
+      msg.textContent = t.pickRequired;
+      return;
+    }
+    const fd = new FormData(form);
+    try {
+      await api("/org/controls", {
+        method: "PUT",
+        body: JSON.stringify({
+          pharmaBindEnabled: fd.get("pharmaBindEnabled") === "on",
+          pharmaBindBrand: brandCombo.value,
+          pharmaBindGeneric: genericCombo.value,
+          pharmaBindCompany: companyCombo.value,
+          pharmaBindTargetMode:
+            String(fd.get("pharmaBindTargetMode") || "all") === "selected"
+              ? "selected"
+              : "all",
+          pharmaBindDoctorIds: fd.getAll("pharmaBindDoctorIds").map(String),
+        }),
+      });
+      msg.textContent = t.saved;
+      await renderPharmaBind();
+    } catch (err) {
+      msg.textContent = err.message || "Save failed";
+    }
+  });
+
+  const spotForm = document.getElementById("pharma-spotlight-form");
+  spotForm.querySelector("#spotlight-target-mode").addEventListener("change", (e) => {
+    document.getElementById("spotlight-doctors").style.display =
+      e.target.value === "selected" ? "" : "none";
+  });
+  wireDoctorToggles(spotForm);
+  spotForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(spotForm);
+    const msg = document.getElementById("pharma-spotlight-msg");
     try {
       await api("/org/controls", {
         method: "PUT",
@@ -726,21 +1280,23 @@ async function renderPharmaBind() {
           sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
           sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
           sponsorImageUrl: String(fd.get("sponsorImageUrl") || "").trim(),
-          sponsorCompany: String(fd.get("sponsorCompany") || "").trim(),
           sponsorEyebrow: c.sponsorEyebrow || "Partner product",
           sponsorLinkUrl: c.sponsorLinkUrl || "",
           sponsorTargetMode:
-            String(fd.get("sponsorTargetMode") || "all") === "selected" ? "selected" : "all",
+            String(fd.get("sponsorTargetMode") || "all") === "selected"
+              ? "selected"
+              : "all",
           sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
         }),
       });
-      msg.textContent = "Saved — bound doctors get spotlight + company search boost.";
+      msg.textContent = t.spotlightSaved;
       await renderPharmaBind();
     } catch (err) {
       msg.textContent = err.message || "Save failed";
     }
   });
 }
+
 
 async function renderControls() {
   const el = document.getElementById("view-controls");
@@ -756,8 +1312,11 @@ async function renderControls() {
     return;
   }
   const t = controlsCopy(state.lang);
-  const [c, users] = await Promise.all([api("/org/controls"), api("/users")]);
-  const doctors = (users || []).filter((u) => u.role === "DOCTOR");
+  const [c, usersPage] = await Promise.all([
+    api("/org/controls"),
+    api("/users?role=DOCTOR&status=all&take=100&page=1"),
+  ]);
+  const doctors = asPage(usersPage).items;
   const boundIds = new Set(c.sponsorDoctorIds || []);
   const targetMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
   const bannerVal = String(c.bannerMessage || "").replace(/"/g, "&quot;");
@@ -835,7 +1394,7 @@ async function renderControls() {
             ${how(t.clinicStatus.how)}
             <div class="ctrl-body">
               ${flag("maintenanceMode", c.maintenanceMode, t.clinicStatus.maintenance)}
-              <div class="ctrl-fields-2">
+              <div class="ctrl-fields-2 is-narrow-end">
                 <label class="field"><span>${t.clinicStatus.banner}</span>
                   <input name="bannerMessage" maxlength="240" value="${bannerVal}" placeholder="${esc(t.clinicStatus.bannerPh)}" />
                 </label>
@@ -873,13 +1432,13 @@ async function renderControls() {
                   <input name="sponsorLinkUrl" maxlength="500" value="${esc(c.sponsorLinkUrl)}" placeholder="Optional https://…" />
                 </label>
               </div>
-              <div class="ctrl-fields-2" style="margin-top:8px">
+              <div class="ctrl-fields-2">
                 <label class="field"><span>${t.pharma.company}</span>
                   <input name="sponsorCompany" maxlength="120" value="${esc(c.sponsorCompany || "")}" placeholder="${esc(t.pharma.companyPh)}" />
                 </label>
               </div>
-              <p class="muted small" style="margin:4px 0 8px">${t.pharma.companyHint}</p>
-              <div class="ctrl-fields-2" style="margin-top:8px">
+              <p class="muted small">${t.pharma.companyHint}</p>
+              <div class="ctrl-fields-2">
                 <label class="field"><span>${t.pharma.target}</span>
                   <select name="sponsorTargetMode" id="sponsor-target-mode">
                     <option value="all" ${targetMode === "all" ? "selected" : ""}>${t.pharma.targetAll}</option>
@@ -889,7 +1448,7 @@ async function renderControls() {
               </div>
               <div class="sponsor-bind" id="sponsor-bind" style="${targetMode === "selected" ? "" : "display:none"}">
                 <span class="field-label">${t.pharma.doctors}</span>
-                <p class="muted small" style="margin:4px 0 8px">${t.pharma.doctorsHint}</p>
+                <p class="muted small">${t.pharma.doctorsHint}</p>
                 ${doctorPicks}
               </div>
             </div>
@@ -1044,14 +1603,8 @@ async function renderDashboard() {
       <div class="stat"><div class="k">Unassigned staff</div><div class="v">${c.staffWithoutChamber ?? "—"}</div></div>
     </div>
     <div class="card">
-      <strong>Ops signals</strong>
-      <p class="muted small">
-        OTP mode <code>${ops?.auth?.otpMode || "—"}</code>
-        · BMDC <code>${ops?.auth?.bmdcVerifyMode || "—"}</code>
-        · Notify <code>${ops?.notify?.mode || "—"}</code>
-        (SMS <code>${ops?.notify?.smsProvider || "—"}</code>
-        / WA <code>${ops?.notify?.whatsappProvider || "—"}</code>)
-      </p>
+      <strong>Clinic status</strong>
+      <p class="muted small">${escHtml(plainOpsSignals(ops))}</p>
       ${
         (c.staffWithoutChamber || 0) > 0
           ? `<p class="error">Assign chambers to ${c.staffWithoutChamber} active doctor/assistant account(s) under Users.</p>`
@@ -1090,102 +1643,253 @@ async function renderDashboard() {
 
 async function renderUsers() {
   const el = document.getElementById("view-users");
-  const [users, chambers] = await Promise.all([api("/users"), api("/chambers")]);
   const canSuper = state.user.role === "SUPER_ADMIN";
-  const chamberChecks = (name, selected = []) =>
-    chambers.length
-      ? `<div class="chamber-picks" data-name="${name}">
-          ${chambers
-            .map(
-              (c) => `<label class="check"><input type="checkbox" value="${c.id}" ${
-                selected.includes(c.id) ? "checked" : ""
-              }/> ${c.name}</label>`
-            )
-            .join("")}
-        </div>`
-      : `<p class="muted small">Create a chamber first, then assign staff.</p>`;
+  const params = new URLSearchParams({
+    page: String(usersUi.page),
+    take: String(usersUi.take),
+    status: usersUi.status || "all",
+  });
+  if (usersUi.q) params.set("q", usersUi.q);
+  if (usersUi.role) params.set("role", usersUi.role);
+
+  let page;
+  try {
+    page = asPage(await api(`/users?${params}`), usersUi.take);
+  } catch (err) {
+    el.innerHTML = `<div class="bar"><h2>Users</h2></div><p class="error">${escHtml(err.message)}</p>`;
+    return;
+  }
+  usersUi.page = page.page;
+  const users = page.items;
+  const roleOpts = [
+    canSuper ? ["SUPER_ADMIN", "Super admin"] : null,
+    ["ADMIN", "Admin"],
+    ["DOCTOR", "Doctor"],
+    ["ASSISTANT", "Assistant"],
+    ["PATIENT", "Patient"],
+    ["PHARMACIST", "Pharmacist"],
+  ].filter(Boolean);
 
   el.innerHTML = `
-    <div class="bar"><h2>Users</h2></div>
-    <form id="create-user" class="card stack">
-      <div class="row">
-        <label><span>Name</span><input name="fullName" required /></label>
-        <label><span>Email</span><input name="email" type="email" /></label>
-        <label><span>Phone</span><input name="phone" /></label>
-        <label><span>Password</span><input name="password" type="password" minlength="6" /></label>
+    <div class="bar">
+      <h2>Users</h2>
+      <p class="muted small">Search, filter, and page through large directories. Chamber assignment uses search — never dump all chambers.</p>
+    </div>
+
+    <form id="create-user" class="card form-stack">
+      <div class="panel-head">
+        <h3>Create user</h3>
+        <p class="muted small">Required: name + role. Email or phone recommended for login.</p>
+      </div>
+      <div class="form-grid form-grid-4">
+        <label><span>Name</span><input name="fullName" required autocomplete="name" /></label>
+        <label><span>Email</span><input name="email" type="email" autocomplete="off" /></label>
+        <label><span>Phone</span><input name="phone" inputmode="tel" autocomplete="off" /></label>
+        <label><span>Password</span><input name="password" type="password" minlength="6" autocomplete="new-password" /></label>
         <label><span>Role</span>
-          <select name="role">
-            ${canSuper ? '<option value="SUPER_ADMIN">SUPER_ADMIN</option>' : ""}
-            <option value="ADMIN">ADMIN</option>
-            <option value="DOCTOR" selected>DOCTOR</option>
-            <option value="ASSISTANT">ASSISTANT</option>
-            <option value="PATIENT">PATIENT</option>
-            <option value="PHARMACIST">PHARMACIST</option>
+          <select name="role" id="create-user-role">
+            ${roleOpts
+              .map(
+                ([v, label]) =>
+                  `<option value="${v}" ${v === "DOCTOR" ? "selected" : ""}>${label}</option>`
+              )
+              .join("")}
           </select>
         </label>
       </div>
-      <div>
-        <span class="field-label">Chambers (doctors / assistants)</span>
-        ${chamberChecks("create")}
+      <div id="create-chamber-wrap" class="field">
+        <span class="field-label">Chambers</span>
+        ${chamberPickerHtml("create")}
       </div>
-      <div class="field-action"><span>Action</span><button type="submit">Create user</button></div>
+      <div class="panel-actions">
+        <button type="submit" class="btn-primary" id="create-user-submit">Create user</button>
+        <span class="muted small">Doctors and assistants can be linked to chambers now or later.</span>
+      </div>
     </form>
-    <table>
-      <p class="muted">Locking an account blocks login and OTP immediately. Locked users cannot open doctor/assistant panels.</p>
-      <thead><tr><th>Name</th><th>Role</th><th>Chambers</th><th>Email / Phone</th><th>Status</th><th></th></tr></thead>
-      <tbody>
-        ${users
-          .map((u) => {
-            const assigned = (u.chambers || []).map((c) => c.id);
-            const names = (u.chambers || []).map((c) => c.name).join(", ") || "—";
-            const self = u.id === state.user.id;
-            return `<tr data-user="${u.id}" class="${u.isActive ? "" : "is-locked-row"}">
-            <td>${u.fullName}${self ? ' <span class="muted small">(you)</span>' : ""}</td>
-            <td><span class="badge">${u.role}</span></td>
-            <td class="small">${names}</td>
-            <td>${u.email || "—"}<br/><span class="muted small">${u.phone || ""}</span></td>
-            <td>${u.isActive ? '<span class="badge ok">Active</span>' : '<span class="badge bad">Locked</span>'}</td>
-            <td class="row-actions">
-              <button type="button" class="secondary" data-toggle="${u.id}" data-active="${u.isActive}" ${
-                self ? "disabled title=\"You cannot lock your own account\"" : ""
-              }>${u.isActive ? "Lock account" : "Unlock"}</button>
-              ${
-                u.role === "DOCTOR" || u.role === "ASSISTANT"
-                  ? `<button type="button" class="secondary" data-assign="${u.id}" data-selected="${assigned.join(",")}">Assign chambers</button>`
-                  : ""
-              }
-            </td>
-          </tr>`;
-          })
-          .join("")}
-      </tbody>
-    </table>
-    <div id="assign-box" class="card" hidden style="margin-top:12px"></div>`;
+
+    <div class="card list-panel">
+      <div class="panel-head">
+        <h3>Directory</h3>
+        <p class="muted small">Locking blocks login and OTP immediately.</p>
+      </div>
+      <form id="users-filter" class="list-toolbar">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${escHtml(usersUi.q)}" placeholder="Name, email, phone, BMDC…" />
+        </label>
+        <label><span>Role</span>
+          <select name="role">
+            <option value="">All roles</option>
+            ${roleOpts
+              .map(
+                ([v, label]) =>
+                  `<option value="${v}" ${usersUi.role === v ? "selected" : ""}>${label}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <label><span>Status</span>
+          <select name="status">
+            <option value="all" ${usersUi.status === "all" ? "selected" : ""}>All</option>
+            <option value="active" ${usersUi.status === "active" ? "selected" : ""}>Active</option>
+            <option value="locked" ${usersUi.status === "locked" ? "selected" : ""}>Locked</option>
+          </select>
+        </label>
+        <label><span>Page size</span>
+          <select name="take">
+            ${[25, 50, 100]
+              .map(
+                (n) =>
+                  `<option value="${n}" ${usersUi.take === n ? "selected" : ""}>${n}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <div class="panel-actions toolbar-actions">
+          <button type="submit">Apply</button>
+          <button type="button" class="secondary" id="users-filter-reset">Reset</button>
+        </div>
+      </form>
+      ${pagerHtml({ ...page, idPrefix: "users-top" })}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Role</th>
+              <th>Chambers</th>
+              <th>Email / Phone</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              users.length
+                ? users
+                    .map((u) => {
+                      const chamberList = u.chambers || [];
+                      const names =
+                        chamberList.length > 3
+                          ? `${chamberList
+                              .slice(0, 3)
+                              .map((c) => c.name)
+                              .join(", ")} +${chamberList.length - 3}`
+                          : chamberList.map((c) => c.name).join(", ") || "—";
+                      const self = u.id === state.user.id;
+                      const chamberPayload = escHtml(
+                        JSON.stringify(chamberList.map((c) => ({ id: c.id, name: c.name })))
+                      );
+                      return `<tr data-user="${escHtml(u.id)}" class="${u.isActive ? "" : "is-locked-row"}">
+              <td>${escHtml(u.fullName)}${self ? ' <span class="muted small">(you)</span>' : ""}</td>
+              <td><span class="badge">${escHtml(u.role)}</span></td>
+              <td class="small" title="${escHtml(chamberList.map((c) => c.name).join(", "))}">${escHtml(names)}</td>
+              <td>${escHtml(u.email || "—")}<br/><span class="muted small">${escHtml(u.phone || "")}</span></td>
+              <td>${u.isActive ? '<span class="badge ok">Active</span>' : '<span class="badge bad">Locked</span>'}</td>
+              <td class="row-actions">
+                <button type="button" class="secondary" data-toggle="${escHtml(u.id)}" data-active="${u.isActive}" ${
+                  self ? 'disabled title="You cannot lock your own account"' : ""
+                }>${u.isActive ? "Lock" : "Unlock"}</button>
+                ${
+                  u.role === "DOCTOR" || u.role === "ASSISTANT"
+                    ? `<button type="button" class="secondary" data-assign="${escHtml(
+                        u.id
+                      )}" data-name="${escHtml(u.fullName)}" data-chambers="${chamberPayload}">Assign chambers</button>`
+                    : ""
+                }
+              </td>
+            </tr>`;
+                    })
+                    .join("")
+                : `<tr><td colspan="6" class="muted">No users match this filter.</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "users-bottom" })}
+    </div>
+    <div id="assign-box" class="card assign-drawer" hidden></div>`;
+
+  const createPick = mountChamberMultiSelect(
+    el.querySelector('[data-chamber-pick="create"]'),
+    []
+  );
+  const createWrap = document.getElementById("create-chamber-wrap");
+  const roleSel = document.getElementById("create-user-role");
+  const syncCreateChambers = () => {
+    const needs = roleSel.value === "DOCTOR" || roleSel.value === "ASSISTANT";
+    createWrap.hidden = !needs;
+  };
+  roleSel.addEventListener("change", syncCreateChambers);
+  syncCreateChambers();
 
   document.getElementById("create-user").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const chamberIds = [
-      ...el.querySelectorAll('.chamber-picks[data-name="create"] input:checked'),
-    ].map((i) => i.value);
-    await api("/users", {
-      method: "POST",
-      body: JSON.stringify({
-        fullName: fd.get("fullName"),
-        email: fd.get("email") || undefined,
-        phone: fd.get("phone") || undefined,
-        password: fd.get("password") || undefined,
-        role: fd.get("role"),
-        chamberIds,
-      }),
-    });
+    const role = String(fd.get("role") || "");
+    const chamberIds =
+      role === "DOCTOR" || role === "ASSISTANT" ? createPick.getIds() : [];
+    const btn = document.getElementById("create-user-submit");
+    btn.disabled = true;
+    try {
+      await api("/users", {
+        method: "POST",
+        body: JSON.stringify({
+          fullName: fd.get("fullName"),
+          email: fd.get("email") || undefined,
+          phone: fd.get("phone") || undefined,
+          password: fd.get("password") || undefined,
+          role,
+          chamberIds,
+        }),
+      });
+      e.target.reset();
+      createPick.setSelected([]);
+      roleSel.value = "DOCTOR";
+      syncCreateChambers();
+      usersUi.page = 1;
+      await renderUsers();
+    } catch (err) {
+      alert(err.message);
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("users-filter").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    usersUi.q = String(fd.get("q") || "").trim();
+    usersUi.role = String(fd.get("role") || "");
+    usersUi.status = String(fd.get("status") || "all");
+    usersUi.take = Number(fd.get("take") || 25) || 25;
+    usersUi.page = 1;
     await renderUsers();
+  });
+
+  document.getElementById("users-filter-reset").addEventListener("click", async () => {
+    usersUi.q = "";
+    usersUi.role = "";
+    usersUi.status = "all";
+    usersUi.page = 1;
+    usersUi.take = 25;
+    await renderUsers();
+  });
+
+  el.querySelectorAll("[data-page-go]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = Number(btn.dataset.pageGo);
+      if (!Number.isFinite(next) || next < 1) return;
+      usersUi.page = next;
+      await renderUsers();
+    });
   });
 
   el.querySelectorAll("[data-toggle]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const locking = btn.dataset.active === "true";
-      if (locking && !window.confirm("Lock this account? They will be signed out of login until unlocked.")) {
+      if (
+        locking &&
+        !window.confirm("Lock this account? They will be signed out of login until unlocked.")
+      ) {
         return;
       }
       await api(`/users/${btn.dataset.toggle}`, {
@@ -1199,31 +1903,45 @@ async function renderUsers() {
   el.querySelectorAll("[data-assign]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const box = document.getElementById("assign-box");
-      const selected = String(btn.dataset.selected || "")
-        .split(",")
-        .filter(Boolean);
-      const user = users.find((u) => u.id === btn.dataset.assign);
+      let selected = [];
+      try {
+        selected = JSON.parse(btn.dataset.chambers || "[]");
+      } catch {
+        selected = [];
+      }
       box.hidden = false;
       box.innerHTML = `
-        <strong>Assign chambers — ${user?.fullName || ""}</strong>
-        ${chamberChecks("assign", selected)}
-        <div class="row-actions" style="margin-top:10px">
+        <div class="panel-head">
+          <h3>Assign chambers — ${escHtml(btn.dataset.name || "")}</h3>
+          <p class="muted small">Search to add or remove chambers. Save replaces the full assignment.</p>
+        </div>
+        ${chamberPickerHtml("assign")}
+        <div class="panel-actions" style="margin-top:14px">
           <button type="button" id="save-assign">Save assignment</button>
-          <button type="button" class="ghost" id="cancel-assign">Cancel</button>
+          <button type="button" class="secondary" id="cancel-assign">Cancel</button>
         </div>`;
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const assignPick = mountChamberMultiSelect(
+        box.querySelector('[data-chamber-pick="assign"]'),
+        selected
+      );
       document.getElementById("cancel-assign").onclick = () => {
         box.hidden = true;
         box.innerHTML = "";
       };
       document.getElementById("save-assign").onclick = async () => {
-        const chamberIds = [
-          ...box.querySelectorAll('.chamber-picks[data-name="assign"] input:checked'),
-        ].map((i) => i.value);
-        await api(`/users/${btn.dataset.assign}`, {
-          method: "PATCH",
-          body: JSON.stringify({ chamberIds }),
-        });
-        await renderUsers();
+        const saveBtn = document.getElementById("save-assign");
+        saveBtn.disabled = true;
+        try {
+          await api(`/users/${btn.dataset.assign}`, {
+            method: "PATCH",
+            body: JSON.stringify({ chamberIds: assignPick.getIds() }),
+          });
+          await renderUsers();
+        } catch (err) {
+          alert(err.message);
+          saveBtn.disabled = false;
+        }
       };
     });
   });
@@ -1231,56 +1949,121 @@ async function renderUsers() {
 
 async function renderChambers() {
   const el = document.getElementById("view-chambers");
-  const [chambers, notify] = await Promise.all([
-    api("/chambers"),
+  const listParams = new URLSearchParams({
+    page: String(chambersUi.page),
+    take: String(chambersUi.take),
+  });
+  if (chambersUi.q) listParams.set("q", chambersUi.q);
+
+  const [pageRaw, notify] = await Promise.all([
+    api(`/chambers?${listParams}`),
     api("/notify/status").catch(() => null),
   ]);
+  const page = asPage(pageRaw, chambersUi.take);
+  chambersUi.page = page.page;
+  const chambers = page.items;
+
   el.innerHTML = `
-    <div class="bar"><h2>Chambers</h2></div>
+    <div class="bar">
+      <h2>Chambers</h2>
+      <p class="muted small">Paged directory — search by name, address, or phone.</p>
+    </div>
     ${
       notify
-        ? `<p class="muted">Notify gateway: SMS <code>${notify.smsProvider}</code> · WA <code>${notify.whatsappProvider}</code> · mode <strong>${notify.mode}</strong> (set credentials in .env to go live).</p>`
+        ? `<p class="muted">${escHtml(plainMessagingStatus(notify))}</p>`
         : ""
     }
-    <form id="create-chamber" class="card form-inline">
-      <label><span>Name</span><input name="name" required /></label>
-      <label><span>Address</span><input name="address" /></label>
-      <label><span>Fee (BDT)</span><input name="feeBdt" type="number" /></label>
-      <label><span>Pad accent</span><input name="padAccent" type="color" value="#0b5f4b" /></label>
-      <label><span>Paper</span>
-        <select name="paperDefault">
-          <option value="a5">A5</option>
-          <option value="a4">A4</option>
-        </select>
-      </label>
-      <label><span>Logo URL</span><input name="logoUrl" placeholder="https://… or data:" /></label>
-      <div class="field-action"><span>Action</span><button type="submit">Add chamber</button></div>
+    <p class="muted">If a doctor’s phone is online and they allow location, the app can switch to the nearest chamber for them. Fill in the map location and how far away still counts as “this chamber”.</p>
+    <form id="create-chamber" class="card form-stack">
+      <div class="panel-head">
+        <h3>Add chamber</h3>
+        <p class="muted small">Name is required. Map location is optional — add it when you want automatic chamber switching.</p>
+      </div>
+      <div class="form-grid form-grid-4">
+        <label><span>Name</span><input name="name" required /></label>
+        <label><span>Address</span><input name="address" /></label>
+        <label><span>Visit fee (BDT)</span><input name="feeBdt" type="number" /></label>
+        <label><span>Prescription pad color</span><input name="padAccent" type="color" value="#0b5f4b" /></label>
+        <label><span>Paper size</span>
+          <select name="paperDefault">
+            <option value="a5">A5 (smaller)</option>
+            <option value="a4">A4 (full page)</option>
+          </select>
+        </label>
+        <label><span>Logo link (optional)</span><input name="logoUrl" placeholder="Paste a web link to the logo" /></label>
+        <label><span>Map location · north/south</span><input name="latitude" type="number" step="any" placeholder="e.g. 23.7461" /></label>
+        <label><span>Map location · east/west</span><input name="longitude" type="number" step="any" placeholder="e.g. 90.3742" /></label>
+        <label><span>Nearby distance (meters)</span><input name="geoRadiusM" type="number" min="100" max="50000" placeholder="2000" title="How far from the pin still counts as this chamber" /></label>
+      </div>
+      <div class="panel-actions">
+        <button type="submit" class="btn-primary">Add chamber</button>
+      </div>
     </form>
-    <table>
-      <thead><tr><th>Name</th><th>Address</th><th>Fee</th><th>Pad</th><th>Active</th><th></th></tr></thead>
-      <tbody>
-        ${chambers
-          .map(
-            (c) => `<tr data-id="${c.id}">
-            <td>${c.name}</td>
-            <td>${c.address || "—"}</td>
-            <td>${c.feeBdt ?? "—"}</td>
-            <td>
-              <span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${c.padAccent || "#0b5f4b"};vertical-align:middle"></span>
-              ${c.paperDefault || "a5"}${c.logoUrl ? " · logo" : ""}
-            </td>
-            <td>${c.isActive ? "yes" : "no"}</td>
-            <td><button type="button" class="edit-chamber secondary" data-id="${c.id}">Edit branding</button></td>
-          </tr>`
-          )
-          .join("")}
-      </tbody>
-    </table>
+
+    <div class="card list-panel">
+      <form id="chambers-filter" class="list-toolbar">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${escHtml(chambersUi.q)}" placeholder="Name, address, phone…" />
+        </label>
+        <label><span>Page size</span>
+          <select name="take">
+            ${[25, 50, 100]
+              .map(
+                (n) =>
+                  `<option value="${n}" ${chambersUi.take === n ? "selected" : ""}>${n}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <div class="panel-actions toolbar-actions">
+          <button type="submit">Apply</button>
+          <button type="button" class="secondary" id="chambers-filter-reset">Reset</button>
+        </div>
+      </form>
+      ${pagerHtml({ ...page, idPrefix: "chambers-top" })}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Address</th><th>Map location</th><th>Fee</th><th>Pad</th><th>Active</th><th></th></tr></thead>
+          <tbody>
+            ${
+              chambers.length
+                ? chambers
+                    .map(
+                      (c) => `<tr data-id="${escHtml(c.id)}">
+              <td>${escHtml(c.name)}</td>
+              <td>${escHtml(c.address || "—")}</td>
+              <td>${
+                c.latitude != null && c.longitude != null
+                  ? `${Number(c.latitude).toFixed(4)}, ${Number(c.longitude).toFixed(4)} · ${c.geoRadiusM ?? 2000}m`
+                  : "—"
+              }</td>
+              <td>${c.feeBdt ?? "—"}</td>
+              <td>
+                <span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${escHtml(
+                  c.padAccent || "#0b5f4b"
+                )};vertical-align:middle"></span>
+                ${escHtml(c.paperDefault || "a5")}${c.logoUrl ? " · logo" : ""}
+              </td>
+              <td>${c.isActive ? "yes" : "no"}</td>
+              <td><button type="button" class="edit-chamber secondary" data-id="${escHtml(c.id)}">Edit pad &amp; map</button></td>
+            </tr>`
+                    )
+                    .join("")
+                : `<tr><td colspan="7" class="muted">No chambers match this search.</td></tr>`
+            }
+          </tbody>
+        </table>
+      </div>
+      ${pagerHtml({ ...page, idPrefix: "chambers-bottom" })}
+    </div>
     <div id="chamber-edit" class="card" hidden style="margin-top:12px"></div>`;
 
   document.getElementById("create-chamber").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const latRaw = String(fd.get("latitude") || "").trim();
+    const lonRaw = String(fd.get("longitude") || "").trim();
+    const radRaw = String(fd.get("geoRadiusM") || "").trim();
     await api("/chambers", {
       method: "POST",
       body: JSON.stringify({
@@ -1290,9 +2073,38 @@ async function renderChambers() {
         padAccent: fd.get("padAccent") || undefined,
         paperDefault: fd.get("paperDefault") || "a5",
         logoUrl: fd.get("logoUrl") || undefined,
+        latitude: latRaw ? Number(latRaw) : undefined,
+        longitude: lonRaw ? Number(lonRaw) : undefined,
+        geoRadiusM: radRaw ? Number(radRaw) : undefined,
       }),
     });
+    chambersUi.page = 1;
     await renderChambers();
+  });
+
+  document.getElementById("chambers-filter").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    chambersUi.q = String(fd.get("q") || "").trim();
+    chambersUi.take = Number(fd.get("take") || 25) || 25;
+    chambersUi.page = 1;
+    await renderChambers();
+  });
+
+  document.getElementById("chambers-filter-reset").addEventListener("click", async () => {
+    chambersUi.q = "";
+    chambersUi.page = 1;
+    chambersUi.take = 25;
+    await renderChambers();
+  });
+
+  el.querySelectorAll("[data-page-go]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const next = Number(btn.dataset.pageGo);
+      if (!Number.isFinite(next) || next < 1) return;
+      chambersUi.page = next;
+      await renderChambers();
+    });
   });
 
   el.querySelectorAll(".edit-chamber").forEach((btn) => {
@@ -1302,23 +2114,43 @@ async function renderChambers() {
       const box = document.getElementById("chamber-edit");
       box.hidden = false;
       box.innerHTML = `
-        <h3>Pad branding — ${c.name}</h3>
-        <form id="patch-chamber" class="form-inline">
-          <label><span>Accent</span><input name="padAccent" type="color" value="${c.padAccent || "#0b5f4b"}" /></label>
-          <label><span>Paper</span>
+        <div class="panel-head">
+          <h3>Pad &amp; map — ${escHtml(c.name)}</h3>
+          <p class="muted small">Change the printed pad look and the map pin used for automatic chamber switching.</p>
+        </div>
+        <form id="patch-chamber" class="form-grid form-grid-4">
+          <label><span>Pad color</span><input name="padAccent" type="color" value="${escHtml(
+            c.padAccent || "#0b5f4b"
+          )}" /></label>
+          <label><span>Paper size</span>
             <select name="paperDefault">
-              <option value="a5" ${(c.paperDefault || "a5") === "a5" ? "selected" : ""}>A5</option>
-              <option value="a4" ${c.paperDefault === "a4" ? "selected" : ""}>A4</option>
+              <option value="a5" ${(c.paperDefault || "a5") === "a5" ? "selected" : ""}>A5 (smaller)</option>
+              <option value="a4" ${c.paperDefault === "a4" ? "selected" : ""}>A4 (full page)</option>
             </select>
           </label>
-          <label><span>Logo URL</span><input name="logoUrl" value="${(c.logoUrl || "").replace(/"/g, "&quot;")}" style="min-width:240px" /></label>
-          <label><span>Phone</span><input name="phone" value="${(c.phone || "").replace(/"/g, "&quot;")}" /></label>
-          <label><span>Hours</span><input name="hours" value="${(c.hours || "").replace(/"/g, "&quot;")}" /></label>
-          <div class="field-action"><span>Action</span><button type="submit">Save branding</button></div>
+          <label class="span-2"><span>Logo link (optional)</span><input name="logoUrl" value="${escHtml(c.logoUrl || "")}" /></label>
+          <label><span>Phone</span><input name="phone" value="${escHtml(c.phone || "")}" /></label>
+          <label><span>Opening hours</span><input name="hours" value="${escHtml(c.hours || "")}" /></label>
+          <label><span>Map location · north/south</span><input name="latitude" type="number" step="any" value="${c.latitude ?? ""}" /></label>
+          <label><span>Map location · east/west</span><input name="longitude" type="number" step="any" value="${c.longitude ?? ""}" /></label>
+          <label><span>Nearby distance (meters)</span><input name="geoRadiusM" type="number" min="100" max="50000" value="${
+            c.geoRadiusM ?? 2000
+          }" /></label>
+          <div class="panel-actions span-2">
+            <button type="submit" class="btn-primary">Save changes</button>
+            <button type="button" class="secondary" id="cancel-chamber-edit">Cancel</button>
+          </div>
         </form>`;
+      document.getElementById("cancel-chamber-edit").onclick = () => {
+        box.hidden = true;
+        box.innerHTML = "";
+      };
       document.getElementById("patch-chamber").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.target);
+        const latRaw = String(fd.get("latitude") || "").trim();
+        const lonRaw = String(fd.get("longitude") || "").trim();
+        const radRaw = String(fd.get("geoRadiusM") || "").trim();
         await api(`/chambers/${c.id}`, {
           method: "PATCH",
           body: JSON.stringify({
@@ -1327,6 +2159,9 @@ async function renderChambers() {
             logoUrl: String(fd.get("logoUrl") || ""),
             phone: fd.get("phone") || undefined,
             hours: fd.get("hours") || undefined,
+            latitude: latRaw ? Number(latRaw) : null,
+            longitude: lonRaw ? Number(lonRaw) : null,
+            geoRadiusM: radRaw ? Number(radRaw) : null,
           }),
         });
         await renderChambers();
@@ -1356,9 +2191,9 @@ async function renderMedicines(q = "", filter = "all") {
         <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
       </form>
     </div>
-    <p class="muted">Doctor search order: <code>boost_score DESC</code>, then <code>search_rank ASC</code>, then brand.
-      <strong>Lock</strong> hides a medicine from every doctor search (they can type the brand forever — no hit).
-      ${isSuper ? "Only SUPER_ADMIN can save ranking / locks." : "View only for ADMIN."}</p>
+    <p class="muted">Search shows boosted medicines first, then by rank, then by brand name.
+      <strong>Lock</strong> hides a medicine from every doctor search.
+      ${isSuper ? "Only Super Admin can change ranking or locks." : "Admins can view this list only."}</p>
     ${
       isSuper
         ? `<div class="bar" style="margin:8px 0">
@@ -1477,24 +2312,24 @@ async function renderOtpLogs(q = "") {
   const rows = await api(`/auth/otp/logs?take=80&q=${encodeURIComponent(q)}`);
   el.innerHTML = `
     <div class="bar">
-      <h2>OTP support log</h2>
+      <h2>Login code help desk</h2>
       <form id="otp-search" class="form-inline">
         <label><span>Search</span><input name="q" value="${q.replace(/"/g, "&quot;")}" placeholder="Phone / email / name / code" /></label>
         <div class="field-action"><span>Action</span><button type="submit">Search</button></div>
       </form>
     </div>
     <p class="muted">
-      When a doctor or patient says they never got the code, look up the row and read the <strong>OTP</strong> column.
-      Codes go to <strong>SMS</strong> and also <strong>email</strong> when an address is on file (dry-run until providers are configured).
+      When someone says they never received a login code, find their row and read the <strong>Code</strong> column.
+      Codes are sent by text message, and also by email when an address is on file. In practice mode they are logged here instead of going to a real phone.
     </p>
     <table>
       <thead>
         <tr>
           <th>When</th>
           <th>Recipient</th>
-          <th>OTP</th>
-          <th>Channels</th>
-          <th>Status</th>
+          <th>Code</th>
+          <th>Sent by</th>
+          <th>Result</th>
         </tr>
       </thead>
       <tbody>
@@ -1504,12 +2339,12 @@ async function renderOtpLogs(q = "") {
                 .map((r) => {
                   const channels = [
                     r.smsOk || r.smsProvider
-                      ? `SMS ${r.smsDryRun ? "(dry-run)" : "sent"}${r.smsError ? " · fail" : ""}`
+                      ? `Text ${r.smsDryRun ? "(practice)" : "sent"}${r.smsError ? " · failed" : ""}`
                       : null,
                     r.emailSkipped
-                      ? "Email skipped (none on file)"
+                      ? "Email skipped (no address)"
                       : r.email
-                        ? `Email ${r.emailDryRun ? "(dry-run)" : r.emailOk ? "sent" : "fail"}`
+                        ? `Email ${r.emailDryRun ? "(practice)" : r.emailOk ? "sent" : "failed"}`
                         : null,
                   ]
                     .filter(Boolean)
@@ -1595,7 +2430,12 @@ async function renderLibrary() {
             </select>
           </label>
           <label><span>Sort</span><input name="sortOrder" type="number" value="100" /></label>
-          <label class="check"><input name="published" type="checkbox" checked /> Published</label>
+          <label class="field field-check">
+            <span>Published</span>
+            <span class="field-check-control">
+              <input name="published" type="checkbox" checked />
+            </span>
+          </label>
         </div>
         <button type="submit">Publish article</button>
         <p id="lib-form-error" class="error" hidden></p>

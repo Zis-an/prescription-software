@@ -7,7 +7,8 @@ import { Prisma, User } from "@prisma/client";
 import {
   loadEffectiveOrgControls,
   loadOrgControls,
-  sponsorCompanyForDoctor,
+  pharmaBindForDoctor,
+  type PharmaBind,
 } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import {
@@ -22,14 +23,50 @@ function normalizeDiscipline(raw?: string | null): string {
   return d || "general";
 }
 
-function companyMatchScore(company: string | null | undefined, needle: string): number {
-  if (!needle) return 0;
-  const c = String(company || "").trim().toLowerCase();
-  if (!c) return 0;
-  const n = needle.toLowerCase();
-  if (c === n) return 2;
-  if (c.includes(n) || n.includes(c)) return 1;
-  return 0;
+function norm(s: string | null | undefined): string {
+  return String(s || "")
+    .trim()
+    .toLowerCase();
+}
+
+/** Query relates to bound brand and/or generic (prefix/contains either way). */
+function queryRelatesToBind(q: string, bind: PharmaBind): boolean {
+  const needle = norm(q);
+  if (needle.length < 2) return false;
+  const brand = norm(bind.brand);
+  const generic = norm(bind.generic);
+  const hit = (field: string) =>
+    Boolean(field) && (field.includes(needle) || needle.includes(field));
+  return hit(brand) || hit(generic);
+}
+
+/** Hit shares the bound generic (e.g. Cab 5 → Amlodipine while bound to Amlodipine). */
+function genericMatchesBind(
+  generic: string | null | undefined,
+  bind: PharmaBind
+): boolean {
+  const g = norm(generic);
+  const bg = norm(bind.generic);
+  if (!g || !bg) return false;
+  return g === bg || g.includes(bg) || bg.includes(g);
+}
+
+/** Higher = closer to the bound product (exact brand wins hard). */
+function boundProductScore(
+  brand: string | null | undefined,
+  generic: string | null | undefined,
+  bind: PharmaBind
+): number {
+  const b = norm(brand);
+  const g = norm(generic);
+  const bb = norm(bind.brand);
+  const bg = norm(bind.generic);
+  let score = 0;
+  if (bb && b === bb) score += 100;
+  else if (bb && (b.includes(bb) || bb.includes(b))) score += 40;
+  if (bg && genericMatchesBind(g, bind)) score += 10;
+  if (bb && bg && b === bb && g === bg) score += 20;
+  return score;
 }
 
 @Injectable()
@@ -71,40 +108,84 @@ export class MedicinesService {
       ];
     }
 
-    const boundCompany = doctorId
-      ? sponsorCompanyForDoctor(controls, doctorId)
-      : "";
+    const bind = doctorId ? pharmaBindForDoctor(controls, doctorId) : null;
 
     const take = Math.min(limit * 3, 200);
-    const [rows, sponsoredRows] = await Promise.all([
-      this.prisma.medicine.findMany({
-        where,
-        orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
-        take,
-      }),
-      // Ensure bound-company matches enter the pool even if global boost is low.
-      boundCompany && q
-        ? this.prisma.medicine.findMany({
+    const rows = await this.prisma.medicine.findMany({
+      where,
+      orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
+      take,
+    });
+
+    // Pin when the query is the bound brand/generic OR any hit shares the bound generic
+    // (e.g. search "Cab 5" → Amlodipine hit → bound Amodis must lead).
+    let pinActive = Boolean(
+      bind &&
+        q &&
+        (queryRelatesToBind(q, bind) ||
+          rows.some((m) => genericMatchesBind(m.generic, bind)))
+    );
+
+    // If the typed brand isn't in this page of hits yet, still detect same-generic brands.
+    if (bind && q && !pinActive && norm(bind.generic)) {
+      const sibling = await this.prisma.medicine.findFirst({
+        where: {
+          isActive: true,
+          ...(query.system ? { system: query.system } : {}),
+          generic: { contains: bind.generic, mode: "insensitive" },
+          OR: [
+            { brand: { contains: q, mode: "insensitive" } },
+            { generic: { contains: q, mode: "insensitive" } },
+            { company: { contains: q, mode: "insensitive" } },
+            { dar: { contains: q, mode: "insensitive" } },
+            { externalId: { contains: q, mode: "insensitive" } },
+          ],
+        },
+        select: { id: true },
+      });
+      pinActive = Boolean(sibling);
+    }
+
+    const pinnedRows =
+      pinActive && bind
+        ? await this.prisma.medicine.findMany({
             where: {
               isActive: true,
               ...(query.system ? { system: query.system } : {}),
-              company: { contains: boundCompany, mode: "insensitive" },
-              OR: [
-                { brand: { contains: q, mode: "insensitive" } },
-                { generic: { contains: q, mode: "insensitive" } },
-                { company: { contains: q, mode: "insensitive" } },
-                { dar: { contains: q, mode: "insensitive" } },
-                { externalId: { contains: q, mode: "insensitive" } },
+              AND: [
+                ...(bind.brand
+                  ? [
+                      {
+                        brand: {
+                          contains: bind.brand,
+                          mode: "insensitive" as const,
+                        },
+                      },
+                    ]
+                  : []),
+                ...(bind.generic
+                  ? [
+                      {
+                        generic: {
+                          contains: bind.generic,
+                          mode: "insensitive" as const,
+                        },
+                      },
+                    ]
+                  : []),
               ],
             },
-            orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
+            orderBy: [
+              { boostScore: "desc" },
+              { searchRank: "asc" },
+              { brand: "asc" },
+            ],
             take: Math.min(limit, 40),
           })
-        : Promise.resolve([]),
-    ]);
+        : [];
 
     const byId = new Map<string, (typeof rows)[number]>();
-    for (const m of [...sponsoredRows, ...rows]) byId.set(m.id, m);
+    for (const m of [...pinnedRows, ...rows]) byId.set(m.id, m);
     let filtered = [...byId.values()];
 
     if (controls.searchBlocklist.length) {
@@ -116,7 +197,7 @@ export class MedicinesService {
       });
     }
 
-    if (doctorId || boundCompany) {
+    if (doctorId || pinActive) {
       const discipline = normalizeDiscipline(query.discipline);
       const prefs = doctorId
         ? await this.prisma.doctorMedicinePref.findUnique({
@@ -128,10 +209,12 @@ export class MedicinesService {
       const fav = new Set(prefs?.favorites || []);
       const recent = new Set(prefs?.recent || []);
       filtered = [...filtered].sort((a, b) => {
-        const sponsorDelta =
-          companyMatchScore(b.company, boundCompany) -
-          companyMatchScore(a.company, boundCompany);
-        if (sponsorDelta !== 0) return sponsorDelta;
+        if (pinActive && bind) {
+          const pinDelta =
+            boundProductScore(b.brand, b.generic, bind) -
+            boundProductScore(a.brand, a.generic, bind);
+          if (pinDelta !== 0) return pinDelta;
+        }
         const prefScore = (id: string) =>
           (fav.has(id) ? 2 : 0) + (recent.has(id) ? 1 : 0);
         const prefDelta = prefScore(b.id) - prefScore(a.id);
@@ -276,5 +359,84 @@ export class MedicinesService {
       by: ["system"],
       _count: { _all: true },
     });
+  }
+
+  /**
+   * Distinct catalog values for Admin comboboxes (brand / generic / company).
+   * Optional cross-filters keep the three fields consistent with real DGDA rows.
+   */
+  async facets(
+    field: "brand" | "generic" | "company",
+    opts: {
+      q?: string;
+      brand?: string;
+      generic?: string;
+      company?: string;
+      take?: number;
+    } = {}
+  ): Promise<string[]> {
+    const take = Math.min(Math.max(opts.take ?? 30, 1), 60);
+    const q = (opts.q || "").trim();
+    const brand = (opts.brand || "").trim();
+    const generic = (opts.generic || "").trim();
+    const company = (opts.company || "").trim();
+    const selfFilter = q
+      ? { contains: q, mode: "insensitive" as const }
+      : { not: "" };
+
+    const where: Prisma.MedicineWhereInput = { isActive: true };
+    if (field !== "brand" && brand) {
+      where.brand = { equals: brand, mode: "insensitive" };
+    }
+    if (field !== "generic" && generic) {
+      where.generic = { equals: generic, mode: "insensitive" };
+    }
+    if (field !== "company" && company) {
+      where.company = { equals: company, mode: "insensitive" };
+    }
+
+    const scored: Array<{ value: string; count: number }> = [];
+    if (field === "brand") {
+      const rows = await this.prisma.medicine.groupBy({
+        by: ["brand"],
+        where: { ...where, brand: selfFilter },
+        _count: { _all: true },
+        orderBy: { brand: "asc" },
+        take: Math.min(take * 3, 180),
+      });
+      for (const r of rows) {
+        const value = String(r.brand || "").trim();
+        if (value) scored.push({ value, count: r._count._all });
+      }
+    } else if (field === "generic") {
+      const rows = await this.prisma.medicine.groupBy({
+        by: ["generic"],
+        where: { ...where, generic: selfFilter },
+        _count: { _all: true },
+        orderBy: { generic: "asc" },
+        take: Math.min(take * 3, 180),
+      });
+      for (const r of rows) {
+        const value = String(r.generic || "").trim();
+        if (value) scored.push({ value, count: r._count._all });
+      }
+    } else {
+      const rows = await this.prisma.medicine.groupBy({
+        by: ["company"],
+        where: { ...where, company: selfFilter },
+        _count: { _all: true },
+        orderBy: { company: "asc" },
+        take: Math.min(take * 3, 180),
+      });
+      for (const r of rows) {
+        const value = String(r.company || "").trim();
+        if (value) scored.push({ value, count: r._count._all });
+      }
+    }
+
+    return scored
+      .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+      .slice(0, take)
+      .map((r) => r.value);
   }
 }

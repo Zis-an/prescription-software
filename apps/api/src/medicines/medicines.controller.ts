@@ -23,6 +23,7 @@ import {
   BulkRankingDto,
   DgdaSyncQueryDto,
   DoctorPrefsDto,
+  FacetsQueryDto,
   SearchQueryDto,
   UpdateRankingDto,
 } from "./dto/medicine.dto";
@@ -109,6 +110,27 @@ export class MedicinesController {
   @Get("stats")
   stats() {
     return this.medicines.stats();
+  }
+
+  /** Catalog facet values for Pharma bind searchable dropdowns. */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
+  @Get("facets")
+  facets(@Query() query: FacetsQueryDto) {
+    const field = String(query.field || "").toLowerCase();
+    if (field !== "brand" && field !== "generic" && field !== "company") {
+      throw new HttpException(
+        { statusCode: HttpStatus.BAD_REQUEST, message: "field must be brand|generic|company" },
+        HttpStatus.BAD_REQUEST
+      );
+    }
+    return this.medicines.facets(field, {
+      q: query.q,
+      brand: query.brand,
+      generic: query.generic,
+      company: query.company,
+      take: query.take,
+    });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

@@ -1,10 +1,17 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
+import {
+  clearGeoChamberManualPause,
+  isGeoChamberAutoEnabled,
+  pauseGeoChamberAuto,
+  setGeoChamberAutoEnabled,
+} from "../lib/chamberGeo";
 import { isDesktop } from "../lib/desktop";
 import { getOrgPublicCached, loadOrgPublic, type OrgPublic } from "../lib/orgControls";
 import { hydratePrefsFromServer } from "../lib/prefs";
 import { useToast } from "../lib/toast";
+import { useChamberGeoAuto } from "../lib/useChamberGeoAuto";
 import {
   flush,
   getStatus,
@@ -20,6 +27,18 @@ export function AppShell() {
   const { toast } = useToast();
   const [sync, setSync] = useState<SyncStatus>(() => getStatus());
   const [org, setOrg] = useState<OrgPublic>(() => getOrgPublicCached());
+  const [geoOn, setGeoOn] = useState(() => isGeoChamberAutoEnabled());
+
+  const geo = useChamberGeoAuto({
+    chambers: session?.chambers || [],
+    activeChamberId: session?.activeChamberId || null,
+    setChamber,
+    enabled: Boolean(session),
+    onAutoSwitch: (chamber, distanceM) => {
+      const km = distanceM < 1000 ? `${Math.round(distanceM)} m` : `${(distanceM / 1000).toFixed(1)} km`;
+      toast(`Chamber · ${chamber.name} (${km})`, "ok");
+    },
+  });
 
   useEffect(() => {
     const stop = startSync(8000);
@@ -132,7 +151,11 @@ export function AppShell() {
               className="header-select"
               aria-label="Active chamber"
               value={session.activeChamberId || ""}
-              onChange={(e) => setChamber(e.target.value)}
+              onChange={(e) => {
+                pauseGeoChamberAuto();
+                setChamber(e.target.value);
+                toast("Chamber fixed for ~20 min (manual)", "ok");
+              }}
             >
               {session.chambers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -141,6 +164,25 @@ export function AppShell() {
               ))}
             </select>
           )}
+          <button
+            className={`btn btn-header geo-chamber-chip${geoOn ? " is-on" : ""}`}
+            type="button"
+            title={
+              geoOn
+                ? "Online device location picks the nearest assigned chamber. Click to turn off."
+                : "Turn on automatic chamber from device location (requires internet)."
+            }
+            onClick={() => {
+              const next = !geoOn;
+              setGeoChamberAutoEnabled(next);
+              setGeoOn(next);
+              if (next) clearGeoChamberManualPause();
+              window.dispatchEvent(new Event("cos:geo-chamber-pref"));
+              toast(next ? "Auto chamber on (when online)" : "Auto chamber off", "ok");
+            }}
+          >
+            {geo.label}
+          </button>
           <span className="header-doctor">
             {session.doctor.name}
             <em>{session.doctor.bmdc}</em>

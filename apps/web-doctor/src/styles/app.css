@@ -202,7 +202,7 @@ kbd {
   flex-shrink: 0;
 }
 
-.field input,
+.field input:not([type="checkbox"]):not([type="radio"]),
 .field select,
 .field textarea {
   border: 1px solid var(--line-strong);
@@ -210,6 +210,17 @@ kbd {
   min-height: var(--control-h);
   padding: 0 12px;
   background: var(--surface);
+}
+
+.field input[type="checkbox"],
+.field input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
 }
 
 .field textarea {
@@ -536,6 +547,21 @@ kbd {
   line-height: 1.2;
   font-weight: 600;
   padding: 0 4px;
+}
+
+.geo-chamber-chip {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+
+.geo-chamber-chip.is-on {
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line-strong));
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .header-doctor em {

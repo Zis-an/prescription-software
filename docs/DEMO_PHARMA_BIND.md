@@ -1,30 +1,20 @@
-# Pharma bind demo (Dec 31 package)
+﻿# Pharma bind + spotlight demo (8 Dec client package)
 
-**Related:** [`CLIENT_DELIVERY_DEC31.md`](./CLIENT_DELIVERY_DEC31.md), [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md)
+**Related:** [`CLIENT_DELIVERY_DEC31.md`](./CLIENT_DELIVERY_DEC31.md)
 
-Prove: bound doctor gets **spotlight** (left/bottom under queue) + **company search boost**; unbound doctor does not.
+Two separate features on Admin `http://127.0.0.1:5173/client.html` → **Pharma bind**:
 
-## Seed (after `npx prisma db seed`)
+| Feature | What it does |
+|---|---|
+| **Pharma bind** | Catalog brand + generic + company → pin search for selected doctors |
+| **Spotlight** | Screen ad (image/title) on doctor desk — does **not** change search |
 
-| Role | Login | Bind |
-|---|---|---|
-| Doctor A (bound) | phone `+8801711000000` · OTP `123456` · Dr Ayesha | `sponsorCompany=Square`, selected |
-| Doctor B (unbound) | phone `+8801711000010` · OTP `123456` · Dr Imran | none |
-| Super Admin | `superadmin@clinicalos.local` / `SuperAdmin123!` | Pharma bind UI |
-| Assistant | `assistant@clinicalos.local` / `Assistant123!` | queue |
+## Script
 
-Spotlight product seed: **Seclo 20 mg** · image `/sponsor-demo.svg`.
-
-## Script (~5 minutes)
-
-1. Open Admin → **http://127.0.0.1:5173/client.html** → Pharma bind. Confirm company **Square**, Ayesha ticked, Imran not.
-2. Assistant checks in Karim (serial/vitals/fee) on **http://127.0.0.1:5174/client.html**.
-3. Doctor Ayesha on desktop/workbench: confirm spotlight under queue; search `amod` — **Square** Amodis rows fill the top.
-4. Sign out; Doctor Imran: same search — mixed companies (no Square-only stack); **no** spotlight.
-5. Ayesha: add line → Sign & print (no mic / Super Controls / subscriptions in the story).
-
-## Unlock
-
-```powershell
-powershell -File scripts/client-demo-unlock.ps1 -Parts B,D,C
-```
+1. Open Admin client → Pharma bind.
+2. **Product:** search/select brand (e.g. Seclo), generic (Omeprazole), company (Square) from dropdowns only.
+3. **Doctors:** Selected → tick Dr Ayesha → **Save bind**.
+4. Optional **Spotlight:** enable, image `/sponsor-demo.svg`, tick Ayesha → **Save spotlight**.
+5. Doctor web/desktop starter: sign in (seed Ayesha `+8801711000000` / BMDC `A-54321` / OTP `123456`). Header shows **doctor name + BMDC + chamber** (main-branch chrome, no full workbench nav).
+6. Doctor Ayesha (bound Amodis/Amlodipine): search `amlod`, `amodis`, or rival brand `Cab 5` → **Amodis first**. Unrelated search (e.g. `seclo`) → no Amodis force-pin.
+7. Doctor Imran (unbound): same searches → no forced pin; no spotlight if not selected for the ad.

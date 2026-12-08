@@ -140,6 +140,10 @@ function mapChambers(user: Record<string, unknown>): Chamber[] {
   const links = (user.chambers as Array<Record<string, unknown>>) || [];
   return links.map((uc, i) => {
     const c = (uc.chamber as Record<string, unknown>) || uc;
+    const lat = c.latitude == null || c.latitude === "" ? null : Number(c.latitude);
+    const lon = c.longitude == null || c.longitude === "" ? null : Number(c.longitude);
+    const radius =
+      c.geoRadiusM == null || c.geoRadiusM === "" ? null : Number(c.geoRadiusM);
     return {
       id: String(c.id),
       name: String(c.name || ""),
@@ -151,6 +155,9 @@ function mapChambers(user: Record<string, unknown>): Chamber[] {
       logoUrl: String(c.logoUrl || ""),
       padAccent: String(c.padAccent || "#0b5f4b"),
       paperDefault: String(c.paperDefault || "a5"),
+      latitude: lat != null && Number.isFinite(lat) ? lat : null,
+      longitude: lon != null && Number.isFinite(lon) ? lon : null,
+      geoRadiusM: radius != null && Number.isFinite(radius) ? radius : null,
       active: i === 0 || !!c.isActive,
       isActive: c.isActive !== false,
     };

@@ -20,6 +20,11 @@ export interface Chamber {
   logoUrl: string;
   padAccent: string;
   paperDefault: string;
+  /** WGS84 — used for online auto chamber select */
+  latitude: number | null;
+  longitude: number | null;
+  /** Metres; default 2000 when unset on server */
+  geoRadiusM: number | null;
   active: boolean;
   isActive: boolean;
 }

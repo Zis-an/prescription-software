@@ -128,10 +128,20 @@ Doctor account
          └── Same Patient master ID → shared timeline across both
 ```
 
-1. Doctor selects **active chamber** for the session (header chamber pill).
+1. Doctor selects **active chamber** for the session (header chamber pill), **or** the app auto-selects it from device location when online (see below).
 2. Queue, fees, and pad branding use that chamber.
 3. Prescriptions store `chamberId` but patient history remains unified.
 4. Staff accounts are scoped per chamber where configured; clinical chart remains doctor-only.
+
+### Location auto chamber (online)
+
+When the device has internet and location permission:
+
+1. Each chamber may store a map pin (`latitude` / `longitude`) and geofence radius (`geoRadiusM`, default ~2000 m) in Admin → Chambers.
+2. Doctor web + desktop watch the device position while signed in.
+3. Among chambers assigned to that doctor, the nearest pin whose geofence contains the device becomes the **active chamber** automatically.
+4. If offline, location is denied, or the doctor is outside every geofence, the last selected chamber stays fixed.
+5. Manual chamber change pauses auto-switch for ~20 minutes; the header **Auto chamber** chip toggles the feature and shows status (`Auto · …`, `Offline · chamber fixed`, etc.).
 
 ---
 
