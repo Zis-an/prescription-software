@@ -4,8 +4,8 @@ import { getOrgPublicCached, loadOrgPublic, subscribeOrgPublic } from "../lib/or
 import { openExternal } from "../lib/desktop";
 
 type Props = {
-  /** Large sticky brand unit on workbench; smaller on login. */
-  variant?: "workbench" | "login";
+  /** Large sticky brand unit on workbench/starter; smaller on login. */
+  variant?: "workbench" | "login" | "starter";
 };
 
 function resolveSrc(url: string) {
@@ -28,7 +28,6 @@ export function PharmaSpotlight({ variant = "workbench" }: Props) {
   const [broken, setBroken] = useState(false);
 
   useEffect(() => {
-    // Stay in sync when Super Admin toggles spotlight while desktop stays open.
     const unsub = subscribeOrgPublic(() => {
       setBroken(false);
       setTick((n) => n + 1);
@@ -37,7 +36,6 @@ export function PharmaSpotlight({ variant = "workbench" }: Props) {
       void loadOrgPublic();
     };
     pull();
-    // 2s while visible — admin checkbox must hide the ad without restarting Electron.
     const timer = window.setInterval(pull, 2000);
     const onFocus = () => pull();
     const onVis = () => {
@@ -55,20 +53,23 @@ export function PharmaSpotlight({ variant = "workbench" }: Props) {
 
   void tick;
   const sponsor = getOrgPublicCached().sponsor;
+  const needsImage = variant === "workbench" || variant === "starter";
 
   if (!sponsor.enabled) return null;
-  // Image is the product — require it for workbench marketing placement.
   if (!sponsor.imageUrl && !sponsor.title) return null;
-  if (variant === "workbench" && !sponsor.imageUrl) return null;
+  if (needsImage && !sponsor.imageUrl) return null;
 
   const src = !broken ? resolveSrc(sponsor.imageUrl) : "";
-  if (variant === "workbench" && !src) return null;
+  if (needsImage && !src) return null;
 
-  const className = [
-    "pharma-spotlight",
-    variant === "login" ? "pharma-spotlight-login" : "pharma-spotlight-workbench",
-    sponsor.linkUrl ? "is-link" : "",
-  ]
+  const variantClass =
+    variant === "login"
+      ? "pharma-spotlight-login"
+      : variant === "starter"
+        ? "pharma-spotlight-starter"
+        : "pharma-spotlight-workbench";
+
+  const className = ["pharma-spotlight", variantClass, sponsor.linkUrl ? "is-link" : ""]
     .filter(Boolean)
     .join(" ");
 
@@ -90,7 +91,7 @@ export function PharmaSpotlight({ variant = "workbench" }: Props) {
         <span className="pharma-spotlight-eyebrow">{sponsor.eyebrow || "Partner product"}</span>
         {sponsor.title ? <strong>{sponsor.title}</strong> : null}
         {sponsor.caption ? <span className="pharma-spotlight-caption">{sponsor.caption}</span> : null}
-        {variant === "workbench" ? (
+        {needsImage ? (
           <span className="pharma-spotlight-note">Screen branding only · not printed on the pad</span>
         ) : null}
       </div>
