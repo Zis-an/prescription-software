@@ -29,6 +29,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from "class-validator";
 import { memoryStorage } from "multer";
 import type { Response } from "express";
@@ -54,6 +55,37 @@ import {
 } from "./sponsor-image.store";
 
 const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+class PharmaBindRuleDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  brand?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  generic?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  company?: string;
+
+  @IsOptional()
+  @IsIn(["all", "selected"])
+  targetMode?: "all" | "selected";
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID("4", { each: true })
+  doctorIds?: string[];
+}
 
 class OrgControlsDto {
   @IsOptional()
@@ -186,29 +218,41 @@ class OrgControlsDto {
   @IsBoolean()
   pharmaBindEnabled?: boolean;
 
+  /** @deprecated Prefer pharmaBindRules — kept for migration / one-slot clients. */
   @IsOptional()
   @IsString()
   @MaxLength(120)
   pharmaBindBrand?: string;
 
+  /** @deprecated Prefer pharmaBindRules */
   @IsOptional()
   @IsString()
   @MaxLength(160)
   pharmaBindGeneric?: string;
 
+  /** @deprecated Prefer pharmaBindRules */
   @IsOptional()
   @IsString()
   @MaxLength(120)
   pharmaBindCompany?: string;
 
+  /** @deprecated Prefer pharmaBindRules */
   @IsOptional()
   @IsIn(["all", "selected"])
   pharmaBindTargetMode?: "all" | "selected";
 
+  /** @deprecated Prefer pharmaBindRules */
   @IsOptional()
   @IsArray()
   @IsUUID("4", { each: true })
   pharmaBindDoctorIds?: string[];
+
+  /** Many product pins — a doctor may appear on several rules (e.g. Amodis + Seclo). */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PharmaBindRuleDto)
+  pharmaBindRules?: PharmaBindRuleDto[];
 
   /** Substrings blocked in doctor medicine search (case-insensitive). */
   @IsOptional()
@@ -245,14 +289,26 @@ export type OrgControls = {
   sponsorDoctorIds: string[];
   /** @deprecated Migrates into pharmaBind* when empty. */
   sponsorCompany: string;
-  /** Search bind: pin this brand/generic for selected doctors (not spotlight). */
+  /** Search bind master switch. */
   pharmaBindEnabled: boolean;
+  /** @deprecated Prefer pharmaBindRules[0] — kept in sync for older clients. */
   pharmaBindBrand: string;
   pharmaBindGeneric: string;
   pharmaBindCompany: string;
   pharmaBindTargetMode: "all" | "selected";
   pharmaBindDoctorIds: string[];
+  /** Multiple product pins; one doctor can be listed on many rules. */
+  pharmaBindRules: PharmaBindRule[];
   searchBlocklist: string[];
+};
+
+export type PharmaBindRule = {
+  id: string;
+  brand: string;
+  generic: string;
+  company: string;
+  targetMode: "all" | "selected";
+  doctorIds: string[];
 };
 
 const DEFAULTS: OrgControls = {
@@ -289,6 +345,7 @@ const DEFAULTS: OrgControls = {
   pharmaBindCompany: "",
   pharmaBindTargetMode: "all",
   pharmaBindDoctorIds: [],
+  pharmaBindRules: [],
   searchBlocklist: [],
 };
 
@@ -325,23 +382,113 @@ export type PharmaBind = {
   company: string;
 };
 
-/** Product search-bind for a doctor (empty = unbound). Independent of spotlight. */
+function newBindRuleId(): string {
+  return `bind_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function asPharmaBindRules(raw: unknown, legacy: {
+  brand: string;
+  generic: string;
+  company: string;
+  targetMode: "all" | "selected";
+  doctorIds: string[];
+}): PharmaBindRule[] {
+  const out: PharmaBindRule[] = [];
+  if (Array.isArray(raw)) {
+    for (const row of raw.slice(0, 40)) {
+      if (!row || typeof row !== "object") continue;
+      const r = row as Partial<PharmaBindRule>;
+      const brand = typeof r.brand === "string" ? r.brand.trim().slice(0, 120) : "";
+      const generic = typeof r.generic === "string" ? r.generic.trim().slice(0, 160) : "";
+      const company = typeof r.company === "string" ? r.company.trim().slice(0, 120) : "";
+      if (!brand && !generic) continue;
+      out.push({
+        id:
+          typeof r.id === "string" && r.id.trim()
+            ? r.id.trim().slice(0, 64)
+            : newBindRuleId(),
+        brand,
+        generic,
+        company,
+        targetMode: r.targetMode === "selected" ? "selected" : "all",
+        doctorIds: asDoctorIds(r.doctorIds),
+      });
+    }
+  }
+  if (out.length) return out;
+  // Migrate legacy single-slot bind into one rule.
+  if (legacy.brand || legacy.generic) {
+    return [
+      {
+        id: "legacy-primary",
+        brand: legacy.brand,
+        generic: legacy.generic,
+        company: legacy.company,
+        targetMode: legacy.targetMode,
+        doctorIds: legacy.doctorIds,
+      },
+    ];
+  }
+  return [];
+}
+
+function syncLegacyBindFields(rules: PharmaBindRule[]): {
+  brand: string;
+  generic: string;
+  company: string;
+  targetMode: "all" | "selected";
+  doctorIds: string[];
+} {
+  const first = rules[0];
+  if (!first) {
+    return { brand: "", generic: "", company: "", targetMode: "all", doctorIds: [] };
+  }
+  return {
+    brand: first.brand,
+    generic: first.generic,
+    company: first.company,
+    targetMode: first.targetMode,
+    doctorIds: first.doctorIds,
+  };
+}
+
+/** All product binds that apply to this doctor (may be many). */
+export function pharmaBindsForDoctor(
+  controls: OrgControls,
+  doctorId?: string | null
+): PharmaBind[] {
+  if (!controls.pharmaBindEnabled || !doctorId) return [];
+  const rules =
+    controls.pharmaBindRules?.length > 0
+      ? controls.pharmaBindRules
+      : asPharmaBindRules(null, {
+          brand: controls.pharmaBindBrand,
+          generic: controls.pharmaBindGeneric,
+          company: controls.pharmaBindCompany,
+          targetMode: controls.pharmaBindTargetMode,
+          doctorIds: controls.pharmaBindDoctorIds,
+        });
+  return rules
+    .filter((rule) => {
+      if (rule.targetMode === "selected") {
+        return rule.doctorIds.includes(doctorId);
+      }
+      return true;
+    })
+    .map((rule) => ({
+      brand: rule.brand,
+      generic: rule.generic,
+      company: rule.company,
+    }))
+    .filter((b) => b.brand || b.generic);
+}
+
+/** @deprecated Prefer pharmaBindsForDoctor — returns the first matching bind only. */
 export function pharmaBindForDoctor(
   controls: OrgControls,
   doctorId?: string | null
 ): PharmaBind | null {
-  if (!controls.pharmaBindEnabled || !doctorId) return null;
-  if (controls.pharmaBindTargetMode === "selected") {
-    if (!controls.pharmaBindDoctorIds.includes(doctorId)) return null;
-  }
-  const brand = (controls.pharmaBindBrand || "").trim();
-  const generic = (controls.pharmaBindGeneric || "").trim();
-  if (!brand && !generic) return null;
-  return {
-    brand,
-    generic,
-    company: (controls.pharmaBindCompany || "").trim(),
-  };
+  return pharmaBindsForDoctor(controls, doctorId)[0] || null;
 }
 
 /** @deprecated Use pharmaBindForDoctor — legacy company-only boost. */
@@ -402,7 +549,7 @@ function asControls(raw: unknown): OrgControls {
     typeof v.bannerMessage === "string"
       ? v.bannerMessage.trim().slice(0, 240)
       : DEFAULTS.bannerMessage;
-  return {
+  const base: OrgControls = {
     brandColor:
       typeof v.brandColor === "string" && HEX.test(v.brandColor)
         ? v.brandColor
@@ -451,21 +598,18 @@ function asControls(raw: unknown): OrgControls {
       typeof v.sponsorCompany === "string"
         ? v.sponsorCompany.trim().slice(0, 120)
         : DEFAULTS.sponsorCompany,
+    // Never infer bind enablement from spotlight ad copy (sponsorTitle/Company).
     pharmaBindEnabled:
       v.pharmaBindEnabled === true ||
       (v.pharmaBindEnabled == null &&
         (Boolean(String(v.pharmaBindBrand || "").trim()) ||
           Boolean(String(v.pharmaBindGeneric || "").trim()) ||
-          Boolean(String(v.sponsorCompany || "").trim()))),
+          (Array.isArray((v as { pharmaBindRules?: unknown }).pharmaBindRules) &&
+            (v as { pharmaBindRules: unknown[] }).pharmaBindRules.length > 0))),
     pharmaBindBrand:
       typeof v.pharmaBindBrand === "string"
         ? v.pharmaBindBrand.trim().slice(0, 120)
-        : typeof v.sponsorTitle === "string" && v.pharmaBindBrand == null
-          ? String(v.sponsorTitle)
-              .replace(/\s+\d+(\.\d+)?\s*mg\b/i, "")
-              .trim()
-              .slice(0, 120)
-          : DEFAULTS.pharmaBindBrand,
+        : DEFAULTS.pharmaBindBrand,
     pharmaBindGeneric:
       typeof v.pharmaBindGeneric === "string"
         ? v.pharmaBindGeneric.trim().slice(0, 160)
@@ -473,23 +617,41 @@ function asControls(raw: unknown): OrgControls {
     pharmaBindCompany:
       typeof v.pharmaBindCompany === "string"
         ? v.pharmaBindCompany.trim().slice(0, 120)
-        : typeof v.sponsorCompany === "string" && v.pharmaBindCompany == null
-          ? v.sponsorCompany.trim().slice(0, 120)
-          : DEFAULTS.pharmaBindCompany,
+        : DEFAULTS.pharmaBindCompany,
     pharmaBindTargetMode:
       v.pharmaBindTargetMode === "selected" || v.pharmaBindTargetMode === "all"
         ? v.pharmaBindTargetMode
-        : v.sponsorTargetMode === "selected"
-          ? "selected"
-          : DEFAULTS.pharmaBindTargetMode,
-    pharmaBindDoctorIds: (() => {
-      const own = asDoctorIds(v.pharmaBindDoctorIds);
-      if (own.length) return own;
-      // One-time migration from the old mixed spotlight+bind doctor list.
-      return asDoctorIds(v.sponsorDoctorIds);
-    })(),
+        : DEFAULTS.pharmaBindTargetMode,
+    pharmaBindDoctorIds: asDoctorIds(v.pharmaBindDoctorIds),
+    pharmaBindRules: [] as PharmaBindRule[],
     searchBlocklist: list.map((t) => t.trim()).filter(Boolean).slice(0, 40),
   };
+
+  // Only borrow spotlight doctor list when migrating a real legacy single-slot bind.
+  const hasLegacyBindSlot = Boolean(base.pharmaBindBrand || base.pharmaBindGeneric);
+  const legacyDoctors =
+    base.pharmaBindDoctorIds.length > 0
+      ? base.pharmaBindDoctorIds
+      : hasLegacyBindSlot
+        ? asDoctorIds(v.sponsorDoctorIds)
+        : [];
+  base.pharmaBindRules = asPharmaBindRules(
+    (v as { pharmaBindRules?: unknown }).pharmaBindRules,
+    {
+      brand: base.pharmaBindBrand,
+      generic: base.pharmaBindGeneric,
+      company: base.pharmaBindCompany,
+      targetMode: base.pharmaBindTargetMode,
+      doctorIds: legacyDoctors,
+    }
+  );
+  const synced = syncLegacyBindFields(base.pharmaBindRules);
+  base.pharmaBindBrand = synced.brand;
+  base.pharmaBindGeneric = synced.generic;
+  base.pharmaBindCompany = synced.company;
+  base.pharmaBindTargetMode = synced.targetMode;
+  base.pharmaBindDoctorIds = synced.doctorIds;
+  return base;
 }
 
 @Controller("org")
@@ -671,6 +833,7 @@ class OrgController {
         dto.pharmaBindDoctorIds != null
           ? asDoctorIds(dto.pharmaBindDoctorIds)
           : current.pharmaBindDoctorIds,
+      pharmaBindRules: current.pharmaBindRules,
       searchBlocklist:
         dto.searchBlocklist?.terms != null
           ? dto.searchBlocklist.terms
@@ -680,17 +843,56 @@ class OrgController {
           : current.searchBlocklist,
     };
 
-    const doctorIdSets = [
-      { key: "sponsorDoctorIds" as const, ids: next.sponsorDoctorIds },
-      { key: "pharmaBindDoctorIds" as const, ids: next.pharmaBindDoctorIds },
-    ];
-    for (const set of doctorIdSets) {
-      if (!set.ids.length) continue;
+    if (dto.pharmaBindRules != null) {
+      next.pharmaBindRules = asPharmaBindRules(dto.pharmaBindRules, {
+        brand: "",
+        generic: "",
+        company: "",
+        targetMode: "all",
+        doctorIds: [],
+      });
+    } else if (
+      current.pharmaBindRules.length === 0 &&
+      (dto.pharmaBindBrand != null ||
+        dto.pharmaBindGeneric != null ||
+        dto.pharmaBindCompany != null ||
+        dto.pharmaBindDoctorIds != null ||
+        dto.pharmaBindTargetMode != null)
+    ) {
+      // Legacy single-slot PUT — only when no multi-rule set exists yet.
+      next.pharmaBindRules = asPharmaBindRules(null, {
+        brand: next.pharmaBindBrand,
+        generic: next.pharmaBindGeneric,
+        company: next.pharmaBindCompany,
+        targetMode: next.pharmaBindTargetMode,
+        doctorIds: next.pharmaBindDoctorIds,
+      });
+    }
+
+    const legacySync = syncLegacyBindFields(next.pharmaBindRules);
+    next.pharmaBindBrand = legacySync.brand;
+    next.pharmaBindGeneric = legacySync.generic;
+    next.pharmaBindCompany = legacySync.company;
+    next.pharmaBindTargetMode = legacySync.targetMode;
+    next.pharmaBindDoctorIds = legacySync.doctorIds;
+
+    const doctorIdPool = new Set<string>([
+      ...next.sponsorDoctorIds,
+      ...next.pharmaBindDoctorIds,
+      ...next.pharmaBindRules.flatMap((r) => r.doctorIds),
+    ]);
+    if (doctorIdPool.size) {
       const doctors = await this.prisma.user.findMany({
-        where: { id: { in: set.ids }, role: Role.DOCTOR },
+        where: { id: { in: [...doctorIdPool] }, role: Role.DOCTOR },
         select: { id: true },
       });
-      next[set.key] = doctors.map((d) => d.id);
+      const valid = new Set(doctors.map((d) => d.id));
+      next.sponsorDoctorIds = next.sponsorDoctorIds.filter((id) => valid.has(id));
+      next.pharmaBindDoctorIds = next.pharmaBindDoctorIds.filter((id) => valid.has(id));
+      next.pharmaBindRules = next.pharmaBindRules.map((r) => ({
+        ...r,
+        doctorIds: r.doctorIds.filter((id) => valid.has(id)),
+      }));
     }
 
     await this.prisma.orgSetting.upsert({

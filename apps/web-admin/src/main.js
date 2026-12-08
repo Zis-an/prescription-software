@@ -1094,30 +1094,187 @@ function chamberPickerHtml(id) {
   </div>`;
 }
 
-function doctorPickHtml(doctors, boundIds, nameAttr, emptyMsg) {
-  if (!doctors.length) return `<p class="muted small">${escHtml(emptyMsg)}</p>`;
-  return `<div class="bind-doctor-grid">
-    ${doctors
-      .map((d) => {
-        const on = boundIds.has(d.id);
-        return `<label class="bind-doctor ${on ? "is-on" : ""}">
-          <input type="checkbox" name="${escHtml(nameAttr)}" value="${escHtml(d.id)}" ${
-            on ? "checked" : ""
-          } ${d.isActive === false ? "disabled" : ""} />
-          <span class="bind-doctor-name">${escHtml(d.fullName || d.email || d.phone || d.id)}</span>
-          <span class="bind-doctor-meta">${d.isActive === false ? "locked" : "doctor"}</span>
-        </label>`;
-      })
-      .join("")}
+/** Searchable doctor picker — selected chips + typeahead (API search). Never lists all doctors. */
+function doctorSearchPickHtml(nameAttr, emptyMsg, copy = {}) {
+  return `<div class="doc-pick" data-doc-pick="${escHtml(nameAttr)}">
+    <div class="doc-pick-chips" data-doc-chips></div>
+    <div class="doc-pick-search">
+      <input type="search" data-doc-q maxlength="80" autocomplete="off" spellcheck="false"
+        placeholder="${escHtml(copy.searchPh || "Search doctors by name…")}" />
+      <ul class="doc-pick-list" data-doc-list role="listbox" hidden></ul>
+    </div>
+    <p class="muted small doc-pick-hint">${escHtml(
+      copy.searchHint || "Type a name to find doctors. Selected doctors appear as chips — not the whole clinic list."
+    )}</p>
+    <p class="muted small doc-pick-empty" data-doc-empty hidden>${escHtml(emptyMsg)}</p>
   </div>`;
 }
 
-function wireDoctorToggles(root) {
-  root.querySelectorAll(".bind-doctor input").forEach((inp) => {
-    inp.addEventListener("change", () => {
-      inp.closest(".bind-doctor")?.classList.toggle("is-on", inp.checked);
+/**
+ * @param {HTMLElement} root
+ * @param {{ selected: Array<{id:string,fullName?:string,email?:string,phone?:string,isActive?:boolean}>, nameAttr: string, emptyMsg?: string, onChange?: (docs: object[]) => void }} opts
+ */
+function mountDoctorSearchPick(root, opts) {
+  const wrap = root.querySelector(`[data-doc-pick="${opts.nameAttr}"]`) || root;
+  if (!wrap || wrap.dataset.docPickMounted === "1") return;
+  wrap.dataset.docPickMounted = "1";
+  const chipsEl = wrap.querySelector("[data-doc-chips]");
+  const input = wrap.querySelector("[data-doc-q]");
+  const list = wrap.querySelector("[data-doc-list]");
+  const emptyEl = wrap.querySelector("[data-doc-empty]");
+  /** @type {Map<string, {id:string,fullName?:string,email?:string,phone?:string,isActive?:boolean}>} */
+  const selected = new Map();
+  (opts.selected || []).forEach((d) => {
+    if (d?.id) selected.set(d.id, d);
+  });
+  let timer = 0;
+  let req = 0;
+
+  const labelOf = (d) => d.fullName || d.email || d.phone || d.id;
+
+  const notify = () => {
+    opts.onChange?.([...selected.values()]);
+  };
+
+  const paintChips = () => {
+    if (!chipsEl) return;
+    const rows = [...selected.values()];
+    if (!rows.length) {
+      chipsEl.innerHTML = "";
+      if (emptyEl) emptyEl.hidden = true;
+      notify();
+      return;
+    }
+    chipsEl.innerHTML = rows
+      .map(
+        (d) => `<span class="doc-chip" data-id="${escHtml(d.id)}">
+          <span>${escHtml(labelOf(d))}</span>
+          <button type="button" class="doc-chip-x" data-remove-doc aria-label="Remove">×</button>
+          <input type="hidden" name="${escHtml(opts.nameAttr)}" value="${escHtml(d.id)}" />
+        </span>`
+      )
+      .join("");
+    notify();
+  };
+
+  const hideList = () => {
+    if (!list) return;
+    list.hidden = true;
+    list.innerHTML = "";
+  };
+
+  const showResults = (items) => {
+    if (!list) return;
+    const available = items.filter((d) => d?.id && !selected.has(d.id) && d.isActive !== false);
+    if (!available.length) {
+      list.innerHTML = `<li class="doc-pick-empty-row">No matching doctors</li>`;
+      list.hidden = false;
+      return;
+    }
+    list.innerHTML = available
+      .slice(0, 20)
+      .map(
+        (d) =>
+          `<li role="option" tabindex="-1" data-id="${escHtml(d.id)}" data-name="${escHtml(
+            labelOf(d)
+          )}">${escHtml(labelOf(d))}</li>`
+      )
+      .join("");
+    list.hidden = false;
+  };
+
+  const search = async (q) => {
+    const id = ++req;
+    const query = String(q || "").trim();
+    if (query.length < 1) {
+      hideList();
+      return;
+    }
+    try {
+      const raw = await api(
+        `/users?role=DOCTOR&status=all&q=${encodeURIComponent(query)}&take=20&page=1`
+      );
+      if (id !== req) return;
+      showResults(asPage(raw).items);
+    } catch {
+      if (id !== req) return;
+      list.innerHTML = `<li class="doc-pick-empty-row">Could not search doctors</li>`;
+      list.hidden = false;
+    }
+  };
+
+  const addDoctor = (d) => {
+    if (!d?.id || selected.has(d.id)) return;
+    selected.set(d.id, d);
+    paintChips();
+    if (input) input.value = "";
+    hideList();
+  };
+
+  chipsEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-doc]");
+    if (!btn) return;
+    const id = btn.closest(".doc-chip")?.dataset.id;
+    if (id) {
+      selected.delete(id);
+      paintChips();
+    }
+  });
+
+  input?.addEventListener("input", () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void search(input.value), 160);
+  });
+  input?.addEventListener("focus", () => {
+    if (String(input.value || "").trim()) void search(input.value);
+  });
+  input?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideList();
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      list?.querySelector("li[data-id]")?.focus?.();
+    }
+  });
+  list?.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li[data-id]");
+    if (!li) return;
+    e.preventDefault();
+    addDoctor({
+      id: li.dataset.id,
+      fullName: li.dataset.name,
     });
   });
+  input?.addEventListener("blur", () => {
+    window.setTimeout(hideList, 140);
+  });
+
+  paintChips();
+  if (emptyEl && !(opts.selected || []).length && opts.emptyMsg) {
+    // Keep empty clinic hint only when search returned nothing useful later; hide by default.
+    emptyEl.hidden = true;
+  }
+}
+
+/** Resolve selected doctor ids to display names (pages through API; does not dump the whole clinic). */
+async function resolveDoctorsByIds(ids) {
+  const want = new Set((ids || []).map(String).filter(Boolean));
+  /** @type {Map<string, object>} */
+  const found = new Map();
+  if (!want.size) return [];
+  let page = 1;
+  let pageCount = 1;
+  while (page <= pageCount && found.size < want.size && page <= 20) {
+    const raw = await api(`/users?role=DOCTOR&status=all&take=100&page=${page}`);
+    const p = asPage(raw);
+    pageCount = Math.max(1, Number(p.pageCount) || 1);
+    for (const d of p.items) {
+      if (want.has(d.id)) found.set(d.id, d);
+    }
+    page += 1;
+  }
+  return [...want].map(
+    (id) => found.get(id) || { id, fullName: `Doctor ${id.slice(0, 8)}…` }
+  );
 }
 
 /** Catalog dropdown (type to filter, must pick a list row — free text does not count). */
@@ -1298,21 +1455,106 @@ async function renderPharmaBind() {
     return;
   }
   const t = controlsCopy(state.lang).bind;
-  const [c, usersPage] = await Promise.all([
-    api("/org/controls"),
-    api("/users?role=DOCTOR&status=all&take=100&page=1"),
-  ]);
-  const doctors = asPage(usersPage).items;
-  const boundIds = new Set(c.pharmaBindDoctorIds || []);
-  const spotIds = new Set(c.sponsorDoctorIds || []);
-  const targetMode = c.pharmaBindTargetMode === "selected" ? "selected" : "all";
+  let c;
+  try {
+    c = await api("/org/controls");
+  } catch (err) {
+    el.innerHTML = `<div class="bar"><h2>${escHtml(t.title)}</h2></div>
+      <p class="error">${escHtml(err.message || "Could not load Pharma bind")}</p>`;
+    return;
+  }
   const spotMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
-  const brandVal = c.pharmaBindBrand || "";
-  const genericVal = c.pharmaBindGeneric || "";
-  const companyVal = c.pharmaBindCompany || "";
-  const previewLine = t.previewLine
-    .replace("{q}", genericVal || brandVal || "omeprazole")
-    .replace("{brand}", brandVal || "Seclo");
+  const pickCopy = {
+    searchPh: t.searchPh || "Search doctors by name…",
+    searchHint:
+      t.searchHint ||
+      "Type a name to find doctors. Selected doctors appear as chips — not the whole clinic list.",
+  };
+
+  const emptyRule = () => ({
+    id: "",
+    brand: "",
+    generic: "",
+    company: "",
+    targetMode: "all",
+    doctorIds: [],
+  });
+
+  /** @type {Array<{id:string,brand:string,generic:string,company:string,targetMode:string,doctorIds:string[]}>} */
+  let draftRules =
+    Array.isArray(c.pharmaBindRules) && c.pharmaBindRules.length
+      ? c.pharmaBindRules.map((r) => ({
+          id: r.id || "",
+          brand: r.brand || "",
+          generic: r.generic || "",
+          company: r.company || "",
+          targetMode: r.targetMode === "selected" ? "selected" : "all",
+          doctorIds: [...(r.doctorIds || [])],
+        }))
+      : [emptyRule()];
+
+  /** Pre-resolve only already-selected doctors (never dump the full clinic). */
+  const seedIds = [
+    ...new Set([
+      ...draftRules.flatMap((r) => r.doctorIds || []),
+      ...(c.sponsorDoctorIds || []),
+    ]),
+  ];
+  let doctorById = new Map();
+  try {
+    const resolved = await resolveDoctorsByIds(seedIds);
+    doctorById = new Map(resolved.map((d) => [d.id, d]));
+  } catch {
+    doctorById = new Map();
+  }
+
+  /** @type {Array<{brand:{value:string,setValue:Function,isPicked:Function},generic:{value:string,setValue:Function,isPicked:Function},company:{value:string,setValue:Function,isPicked:Function}}>} */
+  let ruleCombos = [];
+
+  const ruleCardHtml = (rule, index) => {
+    const mode = rule.targetMode === "selected" ? "selected" : "all";
+    const previewLine = t.previewLine
+      .replace("{q}", rule.generic || rule.brand || "omeprazole")
+      .replace("{brand}", rule.brand || "Seclo");
+    return `
+      <article class="bind-rule" data-rule-index="${index}">
+        <input type="hidden" data-rule-id value="${escHtml(rule.id)}" />
+        <div class="bind-rule-row">
+          <div class="bind-rule-cell">
+            ${catalogComboHtml("brand", `brand_${index}`, rule.brand, t.brandPh)}
+          </div>
+          <div class="bind-rule-cell">
+            ${catalogComboHtml("generic", `generic_${index}`, rule.generic, t.genericPh)}
+          </div>
+          <div class="bind-rule-cell">
+            ${catalogComboHtml("company", `company_${index}`, rule.company, t.companyPh)}
+          </div>
+          <div class="bind-rule-cell bind-rule-target">
+            <select data-rule-target aria-label="${escHtml(t.target)}">
+              <option value="all" ${mode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
+              <option value="selected" ${mode === "selected" ? "selected" : ""}>${escHtml(t.targetSelected)}</option>
+            </select>
+          </div>
+          <div class="bind-rule-cell bind-rule-actions">
+            <button type="button" class="bind-rule-remove" data-remove-rule aria-label="${escHtml(
+              t.removeRule
+            )}" title="${escHtml(t.removeRule)}" ${
+              draftRules.length <= 1 ? "disabled" : ""
+            }>×</button>
+          </div>
+        </div>
+        <p class="bind-rule-preview muted small" data-rule-preview>${escHtml(previewLine)}</p>
+        <div class="bind-doctors bind-doctors-compact" data-rule-doctors style="${
+          mode === "selected" ? "" : "display:none"
+        }">
+          <span class="field-label">${escHtml(t.doctors)}</span>
+          <p class="muted small bind-doctors-hint">${escHtml(
+            t.doctorsHint || pickCopy.searchHint
+          )}</p>
+          ${doctorSearchPickHtml(`doctorIds_${index}`, t.noDoctors, pickCopy)}
+        </div>
+      </article>`;
+  };
 
   el.innerHTML = `
     <section class="bind-hero">
@@ -1327,42 +1569,23 @@ async function renderPharmaBind() {
           <input name="pharmaBindEnabled" type="checkbox" ${c.pharmaBindEnabled ? "checked" : ""} />
           <span>${escHtml(t.enable)}</span>
         </label>
-        <p class="muted small bind-hint">${escHtml(t.catalogHint)}</p>
-        <div class="bind-fields">
-          <label class="field"><span>${escHtml(t.brand)}</span>
-            ${catalogComboHtml("brand", "pharmaBindBrand", brandVal, t.brandPh)}
-          </label>
-          <label class="field"><span>${escHtml(t.generic)}</span>
-            ${catalogComboHtml("generic", "pharmaBindGeneric", genericVal, t.genericPh)}
-          </label>
-          <label class="field"><span>${escHtml(t.company)}</span>
-            ${catalogComboHtml("company", "pharmaBindCompany", companyVal, t.companyPh)}
-          </label>
+        <p class="muted small bind-hint bind-hint-top">${escHtml(t.catalogHint)}</p>
+        <div class="bind-table" role="table" aria-label="${escHtml(t.stepProduct)}">
+          <div class="bind-table-head" role="row">
+            <span>${escHtml(t.colBrand || "Brand")}</span>
+            <span>${escHtml(t.colGeneric || "Generic")}</span>
+            <span>${escHtml(t.colCompany || "Company")}</span>
+            <span>${escHtml(t.colDoctors || "Doctors")}</span>
+            <span class="bind-table-head-action" aria-hidden="true"></span>
+          </div>
+          <div id="pharma-bind-rules" class="bind-rules"></div>
         </div>
-        <p class="muted small bind-hint">${escHtml(t.companyHint)}</p>
-        <div class="bind-preview" aria-live="polite">
-          <span class="bind-preview-label">${escHtml(t.preview)}</span>
-          <strong id="pharma-bind-preview">${escHtml(previewLine)}</strong>
-        </div>
+        <button type="button" class="bind-add-rule" id="pharma-add-rule">${escHtml(t.addRule)}</button>
+        <footer class="bind-footer bind-footer-inpanel">
+          <button type="submit">${escHtml(t.save)}</button>
+          <span id="pharma-bind-msg" class="muted small"></span>
+        </footer>
       </div>
-      <div class="bind-panel">
-        <div class="bind-step">${escHtml(t.stepDoctors)}</div>
-        <label class="field"><span>${escHtml(t.target)}</span>
-          <select name="pharmaBindTargetMode" id="pharma-target-mode">
-            <option value="all" ${targetMode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
-            <option value="selected" ${targetMode === "selected" ? "selected" : ""}>${escHtml(t.targetSelected)}</option>
-          </select>
-        </label>
-        <div id="pharma-bind-doctors" class="bind-doctors" style="${targetMode === "selected" ? "" : "display:none"}">
-          <span class="field-label">${escHtml(t.doctors)}</span>
-          <p class="muted small">${escHtml(t.doctorsHint)}</p>
-          ${doctorPickHtml(doctors, boundIds, "pharmaBindDoctorIds", t.noDoctors)}
-        </div>
-      </div>
-      <footer class="bind-footer">
-        <button type="submit">${escHtml(t.save)}</button>
-        <span id="pharma-bind-msg" class="muted small"></span>
-      </footer>
     </form>
 
     <form id="pharma-spotlight-form" class="bind-shell" style="margin-top:18px">
@@ -1388,11 +1611,12 @@ async function renderPharmaBind() {
           </label>
         </div>
         ${spotlightImageFieldHtml(t, c.sponsorImageUrl || "")}
-        <div id="spotlight-doctors" class="bind-doctors" style="${spotMode === "selected" ? "" : "display:none"};margin-top:12px">
-          <span class="field-label">Doctors who see the ad</span>
-          ${doctorPickHtml(doctors, spotIds, "sponsorDoctorIds", t.noDoctors)}
+        <div id="spotlight-doctors" class="bind-doctors" style="${spotMode === "selected" ? "" : "display:none"}">
+          <span class="field-label">${escHtml(t.doctors || "Doctors who see the ad")}</span>
+          <p class="muted small bind-doctors-hint">${escHtml(pickCopy.searchHint)}</p>
+          ${doctorSearchPickHtml("sponsorDoctorIds", t.noDoctors, pickCopy)}
         </div>
-        <footer class="bind-footer">
+        <footer class="bind-footer bind-footer-inpanel">
           <button type="submit">${escHtml(t.spotlightSave)}</button>
           <span id="pharma-spotlight-msg" class="muted small"></span>
         </footer>
@@ -1400,78 +1624,195 @@ async function renderPharmaBind() {
     </form>`;
 
   const form = document.getElementById("pharma-bind-form");
-  const previewEl = document.getElementById("pharma-bind-preview");
-  /** @type {{ value: string, setValue: Function, isPicked: Function }} */
-  let brandCombo;
-  /** @type {{ value: string, setValue: Function, isPicked: Function }} */
-  let genericCombo;
-  /** @type {{ value: string, setValue: Function, isPicked: Function }} */
-  let companyCombo;
+  const rulesHost = document.getElementById("pharma-bind-rules");
 
-  const syncPreview = () => {
-    const brand = brandCombo?.value || "Seclo";
-    const q = genericCombo?.value || brand;
-    previewEl.textContent = t.previewLine.replace("{q}", q).replace("{brand}", brand);
+  const selectedDocs = (ids) =>
+    (ids || []).map((id) => doctorById.get(id) || { id, fullName: `Doctor ${String(id).slice(0, 8)}…` });
+
+  const collectDraftFromDom = () => {
+    const cards = [...form.querySelectorAll(".bind-rule")];
+    if (!cards.length) {
+      draftRules = [emptyRule()];
+      return;
+    }
+    draftRules = cards.map((card, i) => {
+      const combos = ruleCombos[i];
+      const modeSel = card.querySelector("[data-rule-target]");
+      const idInp = card.querySelector("[data-rule-id]");
+      return {
+        id: idInp?.value || "",
+        brand: combos?.brand.value || "",
+        generic: combos?.generic.value || "",
+        company: combos?.company.value || "",
+        targetMode: modeSel?.value === "selected" ? "selected" : "all",
+        doctorIds: [...card.querySelectorAll(`input[name="doctorIds_${i}"]`)].map((inp) =>
+          String(inp.value)
+        ),
+      };
+    });
   };
 
-  brandCombo = mountFacetCombo({
-    wrap: form.querySelector('[data-combo="brand"]'),
-    field: "brand",
-    getFilters: () => ({}),
-    initial: brandVal,
-    onPick: () => {
-      genericCombo.setValue("");
-      companyCombo.setValue("");
-      syncPreview();
-    },
-  });
-  genericCombo = mountFacetCombo({
-    wrap: form.querySelector('[data-combo="generic"]'),
-    field: "generic",
-    getFilters: () => ({ brand: brandCombo.value }),
-    initial: genericVal,
-    onPick: () => {
-      companyCombo.setValue("");
-      syncPreview();
-    },
-  });
-  companyCombo = mountFacetCombo({
-    wrap: form.querySelector('[data-combo="company"]'),
-    field: "company",
-    getFilters: () => ({
-      brand: brandCombo.value,
-      generic: genericCombo.value,
-    }),
-    initial: companyVal,
-    onPick: () => syncPreview(),
+  const rememberDocs = (docs) => {
+    (docs || []).forEach((d) => {
+      if (d?.id) doctorById.set(d.id, d);
+    });
+  };
+
+  const mountRuleDoctorPicks = () => {
+    form.querySelectorAll(".bind-rule").forEach((card, index) => {
+      const host = card.querySelector("[data-rule-doctors]");
+      if (!host) return;
+      mountDoctorSearchPick(host, {
+        selected: selectedDocs(draftRules[index]?.doctorIds || []),
+        nameAttr: `doctorIds_${index}`,
+        emptyMsg: t.noDoctors,
+        onChange: rememberDocs,
+      });
+    });
+  };
+
+  const mountRuleCombos = () => {
+    ruleCombos = [];
+    form.querySelectorAll(".bind-rule").forEach((card, index) => {
+      const previewEl = card.querySelector("[data-rule-preview]");
+      /** @type {{ value: string, setValue: Function, isPicked: Function }} */
+      let brandCombo;
+      /** @type {{ value: string, setValue: Function, isPicked: Function }} */
+      let genericCombo;
+      /** @type {{ value: string, setValue: Function, isPicked: Function }} */
+      let companyCombo;
+
+      const syncPreview = () => {
+        if (!previewEl) return;
+        const brand = brandCombo?.value || "Seclo";
+        const q = genericCombo?.value || brand;
+        previewEl.textContent = t.previewLine
+          .replace("{q}", q)
+          .replace("{brand}", brand);
+      };
+
+      brandCombo = mountFacetCombo({
+        wrap: card.querySelector('[data-combo="brand"]'),
+        field: "brand",
+        getFilters: () => ({}),
+        initial: draftRules[index]?.brand || "",
+        onPick: () => {
+          genericCombo.setValue("");
+          companyCombo.setValue("");
+          syncPreview();
+        },
+      });
+      genericCombo = mountFacetCombo({
+        wrap: card.querySelector('[data-combo="generic"]'),
+        field: "generic",
+        getFilters: () => ({ brand: brandCombo.value }),
+        initial: draftRules[index]?.generic || "",
+        onPick: () => {
+          companyCombo.setValue("");
+          syncPreview();
+        },
+      });
+      companyCombo = mountFacetCombo({
+        wrap: card.querySelector('[data-combo="company"]'),
+        field: "company",
+        getFilters: () => ({
+          brand: brandCombo.value,
+          generic: genericCombo.value,
+        }),
+        initial: draftRules[index]?.company || "",
+        onPick: () => syncPreview(),
+      });
+      ruleCombos.push({ brand: brandCombo, generic: genericCombo, company: companyCombo });
+    });
+
+    mountRuleDoctorPicks();
+    form.querySelectorAll("[data-rule-target]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const doctorsEl = sel.closest(".bind-rule")?.querySelector("[data-rule-doctors]");
+        if (doctorsEl) {
+          doctorsEl.style.display = sel.value === "selected" ? "" : "none";
+        }
+      });
+    });
+    form.querySelectorAll("[data-remove-rule]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (draftRules.length <= 1) return;
+        collectDraftFromDom();
+        const idx = Number(btn.closest(".bind-rule")?.dataset.ruleIndex);
+        if (!Number.isFinite(idx)) return;
+        draftRules.splice(idx, 1);
+        if (!draftRules.length) draftRules = [emptyRule()];
+        paintRules();
+      });
+    });
+  };
+
+  const paintRules = () => {
+    rulesHost.innerHTML = draftRules.map((r, i) => ruleCardHtml(r, i)).join("");
+    mountRuleCombos();
+  };
+
+  paintRules();
+
+  document.getElementById("pharma-add-rule")?.addEventListener("click", () => {
+    collectDraftFromDom();
+    draftRules.push(emptyRule());
+    paintRules();
   });
 
-  form.querySelector("#pharma-target-mode").addEventListener("change", (e) => {
-    document.getElementById("pharma-bind-doctors").style.display =
-      e.target.value === "selected" ? "" : "none";
-  });
-  wireDoctorToggles(form);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const msg = document.getElementById("pharma-bind-msg");
-    if (!brandCombo.isPicked() || !genericCombo.isPicked() || !companyCombo.isPicked()) {
-      msg.textContent = t.pickRequired;
+    const fd = new FormData(form);
+    const cards = [...form.querySelectorAll(".bind-rule")];
+    /** @type {Array<{id?:string,brand:string,generic:string,company:string,targetMode:string,doctorIds:string[]}>} */
+    const rulesPayload = [];
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const combos = ruleCombos[i];
+      if (!combos) continue;
+      const brand = combos.brand.value;
+      const generic = combos.generic.value;
+      const company = combos.company.value;
+      if (!brand && !generic && !company) continue;
+      if (!combos.brand.isPicked() || !combos.generic.isPicked()) {
+        msg.textContent = t.pickRequired;
+        return;
+      }
+      if (company && !combos.company.isPicked()) {
+        msg.textContent = t.pickRequired;
+        return;
+      }
+      const modeSel = card.querySelector("[data-rule-target]");
+      const targetMode = modeSel?.value === "selected" ? "selected" : "all";
+      const doctorIds = [...card.querySelectorAll(`input[name="doctorIds_${i}"]`)].map((inp) =>
+        String(inp.value)
+      );
+      if (targetMode === "selected" && !doctorIds.length) {
+        msg.textContent = t.needDoctors || "Select at least one doctor, or choose All doctors.";
+        return;
+      }
+      const idVal = String(card.querySelector("[data-rule-id]")?.value || "").trim();
+      rulesPayload.push({
+        ...(idVal ? { id: idVal } : {}),
+        brand,
+        generic,
+        company,
+        targetMode,
+        doctorIds,
+      });
+    }
+    const enabled = fd.get("pharmaBindEnabled") === "on";
+    if (enabled && !rulesPayload.length) {
+      msg.textContent = t.needProduct || "Add at least one product, or turn off product binds.";
       return;
     }
-    const fd = new FormData(form);
     try {
       await api("/org/controls", {
         method: "PUT",
         body: JSON.stringify({
-          pharmaBindEnabled: fd.get("pharmaBindEnabled") === "on",
-          pharmaBindBrand: brandCombo.value,
-          pharmaBindGeneric: genericCombo.value,
-          pharmaBindCompany: companyCombo.value,
-          pharmaBindTargetMode:
-            String(fd.get("pharmaBindTargetMode") || "all") === "selected"
-              ? "selected"
-              : "all",
-          pharmaBindDoctorIds: fd.getAll("pharmaBindDoctorIds").map(String),
+          pharmaBindEnabled: enabled,
+          pharmaBindRules: rulesPayload,
         }),
       });
       msg.textContent = t.saved;
@@ -1486,7 +1827,12 @@ async function renderPharmaBind() {
     document.getElementById("spotlight-doctors").style.display =
       e.target.value === "selected" ? "" : "none";
   });
-  wireDoctorToggles(spotForm);
+  mountDoctorSearchPick(document.getElementById("spotlight-doctors"), {
+    selected: selectedDocs(c.sponsorDoctorIds || []),
+    nameAttr: "sponsorDoctorIds",
+    emptyMsg: t.noDoctors,
+    onChange: rememberDocs,
+  });
   wireSpotlightImageField(spotForm, t);
   const fileInput = spotForm.querySelector('input[name="sponsorImageFile"]');
   const msg = () => document.getElementById("pharma-spotlight-msg");
@@ -1573,12 +1919,7 @@ async function renderControls() {
     return;
   }
   const t = controlsCopy(state.lang);
-  const [c, usersPage] = await Promise.all([
-    api("/org/controls"),
-    api("/users?role=DOCTOR&status=all&take=100&page=1"),
-  ]);
-  const doctors = asPage(usersPage).items;
-  const boundIds = new Set(c.sponsorDoctorIds || []);
+  const c = await api("/org/controls");
   const targetMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
   const bannerVal = String(c.bannerMessage || "").replace(/"/g, "&quot;");
   const esc = (v) => String(v || "").replace(/"/g, "&quot;");
@@ -1588,20 +1929,22 @@ async function renderControls() {
     `<label class="ctrl-flag"><input name="${name}" type="checkbox" ${checked ? "checked" : ""} /><span>${label}</span></label>`;
   const df = t.doctorFeatures.flags;
   const op = t.clinicOps.flags;
-  const doctorPicks = doctors.length
-    ? `<div class="sponsor-doctor-picks" id="sponsor-doctor-picks">
-        ${doctors
-          .map(
-            (d) =>
-              `<label class="ctrl-flag"><input type="checkbox" name="sponsorDoctorIds" value="${esc(d.id)}" ${
-                boundIds.has(d.id) ? "checked" : ""
-              } ${d.isActive === false ? "disabled" : ""} /><span>${esc(d.fullName || d.email || d.phone || d.id)}${
-                d.isActive === false ? " (locked)" : ""
-              }</span></label>`
-          )
-          .join("")}
-      </div>`
-    : `<p class="muted small">${t.pharma.noDoctors}</p>`;
+  const pickCopy = {
+    searchPh: t.pharma.searchPh || "Search doctors by name…",
+    searchHint:
+      t.pharma.searchHint ||
+      "Type a name to find doctors. Selected doctors appear as chips — not the whole clinic list.",
+  };
+  let sponsorSelected = [];
+  try {
+    sponsorSelected = await resolveDoctorsByIds(c.sponsorDoctorIds || []);
+  } catch {
+    sponsorSelected = (c.sponsorDoctorIds || []).map((id) => ({
+      id,
+      fullName: `Doctor ${String(id).slice(0, 8)}…`,
+    }));
+  }
+  const doctorPicks = doctorSearchPickHtml("sponsorDoctorIds", t.pharma.noDoctors, pickCopy);
 
   el.innerHTML = `
     <div class="controls-page">
@@ -1691,12 +2034,7 @@ async function renderControls() {
                   <input name="sponsorLinkUrl" maxlength="500" value="${esc(c.sponsorLinkUrl)}" placeholder="Optional https://…" />
                 </label>
               </div>
-              <div class="ctrl-fields-2">
-                <label class="field"><span>${t.pharma.company}</span>
-                  <input name="sponsorCompany" maxlength="120" value="${esc(c.sponsorCompany || "")}" placeholder="${esc(t.pharma.companyPh)}" />
-                </label>
-              </div>
-              <p class="muted small">${t.pharma.companyHint}</p>
+              <p class="muted small">${escHtml(t.pharma.bindNote || "")}</p>
               <div class="ctrl-fields-2">
                 <label class="field"><span>${t.pharma.target}</span>
                   <select name="sponsorTargetMode" id="sponsor-target-mode">
@@ -1778,6 +2116,11 @@ async function renderControls() {
       bindBox.style.display = targetSelect.value === "selected" ? "" : "none";
     });
   }
+  mountDoctorSearchPick(bindBox || form, {
+    selected: sponsorSelected,
+    nameAttr: "sponsorDoctorIds",
+    emptyMsg: t.pharma.noDoctors,
+  });
 
   el.querySelectorAll(".ctrl-jump").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1822,7 +2165,6 @@ async function renderControls() {
           sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
           sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
           sponsorLinkUrl: String(fd.get("sponsorLinkUrl") || "").trim(),
-          sponsorCompany: String(fd.get("sponsorCompany") || "").trim(),
           sponsorTargetMode: String(fd.get("sponsorTargetMode") || "all") === "selected" ? "selected" : "all",
           sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
           searchBlocklist: { terms },

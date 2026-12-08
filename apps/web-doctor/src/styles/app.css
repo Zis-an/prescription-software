@@ -778,30 +778,49 @@ kbd {
 .rx-lines {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .rx-line {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(120px, 0.85fr) minmax(72px, 0.55fr) minmax(56px, 0.45fr) auto;
-  gap: 8px;
-  align-items: center;
-  padding: 10px;
+  /* Drug+chips | dose | frequency | days | remove — all columns can shrink (no overlap). */
+  grid-template-columns:
+    minmax(0, 1.55fr)
+    minmax(6.5rem, 7.5rem)
+    minmax(0, 11rem)
+    minmax(3.25rem, 4rem)
+    auto;
+  gap: 12px 14px;
+  align-items: start;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
 
+.rx-line > :first-child {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.rx-line-chips {
+  margin: 0;
+  gap: 8px;
+}
+
 .rx-line > .rx-dose,
 .rx-line > .rx-ctrl,
 .rx-line > .rx-remove {
-  align-self: center;
+  align-self: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .rx-line .rx-remove {
   height: var(--control-h);
   min-height: var(--control-h);
-  padding: 0 10px;
+  padding: 0 12px;
   white-space: nowrap;
   border: 1px solid transparent;
 }
@@ -819,6 +838,12 @@ kbd {
 .rx-line .rx-dose input:focus {
   outline: 2px solid rgba(31, 111, 235, 0.28);
   border-color: var(--focus);
+}
+
+@media (max-width: 960px) {
+  .rx-line {
+    grid-template-columns: minmax(0, 1fr) minmax(6rem, 7rem) minmax(0, 1fr) minmax(3.25rem, 4rem) auto;
+  }
 }
 
 @media (max-width: 800px) {
@@ -1196,41 +1221,37 @@ kbd {
   padding: 0 8px;
 }
 
-/* Plain-language frequency / days: EN + BN stacked for patients & doctors. */
+/* Frequency / days chips follow Prescription Language (EN or BN — not both). */
 .chip-freq,
-.seg-group > .chip-sm.chip-freq,
-.seg-group > .chip-sm:has(.freq-bn) {
-  height: auto;
+.seg-group > .chip-sm.chip-freq {
+  height: var(--control-h-sm);
   min-height: var(--control-h-sm);
-  padding: 4px 8px;
+  padding: 0 10px;
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 1px;
-  line-height: 1.15;
-  white-space: normal;
-  text-align: left;
-}
-.freq-en {
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-.freq-bn {
-  font-size: 0.66rem;
-  font-weight: 500;
-  opacity: 0.88;
-}
-.chip-freq.active .freq-bn,
-.seg-group > .chip-sm.active .freq-bn {
-  opacity: 0.95;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-align: center;
 }
 .rx-freq-select {
-  min-width: 11rem;
-  max-width: 16rem;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.rx-days {
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+  padding-left: 6px;
+  padding-right: 6px;
 }
 .freq-seg {
   flex-wrap: wrap;
+  max-width: 100%;
+}
+.freq-seg > .chip-sm {
+  flex: 1 1 auto;
 }
 
 .chip:hover,

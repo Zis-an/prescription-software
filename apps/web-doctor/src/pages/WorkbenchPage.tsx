@@ -55,6 +55,7 @@ function newLine(hit?: MedicineHit): RxLineDraft {
     frequency: "Once daily",
     durationDays: 5,
     instruction: "After food",
+    instructionBn: "খাবারের পরে",
   };
   if (hit?.medicineId) line = applyLastUsed(hit.medicineId, line);
   line = { ...line, frequency: normalizeFrequency(line.frequency) };
@@ -100,7 +101,7 @@ export function WorkbenchPage() {
   const [lastShare, setLastShare] = useState<{ url: string; code?: string; id?: string } | null>(
     null
   );
-  const [locale, setLocale] = useState<"en" | "both">("both");
+  const [locale, setLocale] = useState<"en" | "bn">("en");
   const [paper, setPaper] = useState<"a5" | "a4">("a5");
   const [helpOpen, setHelpOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
@@ -297,6 +298,7 @@ export function WorkbenchPage() {
             frequency: normalizeFrequency(m.frequency),
             durationDays: m.durationDays,
             instruction: m.instruction,
+            instructionBn: m.instructionBn || "",
           });
         } else {
           missing.push(m.query);
@@ -382,9 +384,10 @@ export function WorkbenchPage() {
       generic: l.generic,
       strength: l.strength,
       dose: l.dose,
-      frequency: formatFrequency(l.frequency, "both"),
-      duration: formatDurationDays(l.durationDays, "both"),
-      instructions: l.instruction,
+      frequency: formatFrequency(l.frequency, locale),
+      duration: formatDurationDays(l.durationDays, locale),
+      instructions: locale === "bn" ? l.instructionBn || l.instruction : l.instruction,
+      instructionsBn: l.instructionBn || undefined,
     }));
 
     try {
@@ -486,9 +489,10 @@ export function WorkbenchPage() {
           generic: l.generic,
           strength: l.strength,
           dose: l.dose,
-          frequency: formatFrequency(l.frequency, "both"),
+          frequency: formatFrequency(l.frequency, locale),
           durationDays: l.durationDays,
           instruction: l.instruction,
+          instructionBn: l.instructionBn || "",
         })),
       });
       setLastShare({ url: api.patientShareUrl(shareToken), code: verifyCode, id: rxId });
@@ -611,13 +615,13 @@ export function WorkbenchPage() {
               </select>
             </label>
             <label className="field field-inline">
-              <span>Locale</span>
+              <span>Language</span>
               <select
                 value={locale}
-                onChange={(e) => setLocale(e.target.value as "en" | "both")}
+                onChange={(e) => setLocale(e.target.value as "en" | "bn")}
               >
-                <option value="en">EN</option>
-                <option value="both">EN+BN</option>
+                <option value="en">English</option>
+                <option value="bn">বাংলা</option>
               </select>
             </label>
           </div>
@@ -821,16 +825,17 @@ export function WorkbenchPage() {
                   <div className="muted small">
                     {line.generic} {line.strength}
                   </div>
-                  <div className="chip-row" style={{ marginTop: 6 }}>
+                  <div className="chip-row rx-line-chips">
                     <div className="seg-group freq-seg" role="group" aria-label="How often">
                       {FREQ_OPTIONS.slice(0, 4).map((f) => {
                         const active = normalizeFrequency(line.frequency) === f.value;
+                        const label = formatFrequency(f.value, locale);
                         return (
                           <button
                             key={f.value}
                             type="button"
                             className={`chip chip-sm chip-freq ${active ? "active" : ""}`}
-                            title={`${f.labelEn} / ${f.labelBn}`}
+                            title={label}
                             onClick={() =>
                               setLines((prev) =>
                                 prev.map((l) =>
@@ -839,31 +844,32 @@ export function WorkbenchPage() {
                               )
                             }
                           >
-                            <span className="freq-en">{f.labelEn}</span>
-                            <span className="freq-bn">{f.labelBn}</span>
+                            {label}
                           </button>
                         );
                       })}
                     </div>
                     <div className="seg-group" role="group" aria-label="How many days">
-                      {DAY_CHIPS.map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          className={`chip chip-sm ${line.durationDays === d ? "active" : ""}`}
-                          title={formatDurationDays(d, "both")}
-                          onClick={() =>
-                            setLines((prev) =>
-                              prev.map((l) =>
-                                l.key === line.key ? { ...l, durationDays: d } : l
+                      {DAY_CHIPS.map((d) => {
+                        const label = formatDurationDays(d, locale);
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            className={`chip chip-sm ${line.durationDays === d ? "active" : ""}`}
+                            title={label}
+                            onClick={() =>
+                              setLines((prev) =>
+                                prev.map((l) =>
+                                  l.key === line.key ? { ...l, durationDays: d } : l
+                                )
                               )
-                            )
-                          }
-                        >
-                          <span className="freq-en">{formatDurationDays(d, "en")}</span>
-                          <span className="freq-bn">{formatDurationDays(d, "bn")}</span>
-                        </button>
-                      ))}
+                            }
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -905,22 +911,22 @@ export function WorkbenchPage() {
                 >
                   {FREQ_OPTIONS.map((f) => (
                     <option key={f.value} value={f.value}>
-                      {f.labelEn} — {f.labelBn}
+                      {formatFrequency(f.value, locale)}
                     </option>
                   ))}
                   {!FREQ_OPTIONS.some((f) => f.value === normalizeFrequency(line.frequency)) &&
                   line.frequency ? (
                     <option value={normalizeFrequency(line.frequency)}>
-                      {normalizeFrequency(line.frequency)}
+                      {formatFrequency(line.frequency, locale)}
                     </option>
                   ) : null}
                 </select>
                 <input
-                  className="rx-ctrl"
+                  className="rx-ctrl rx-days"
                   type="number"
                   min={1}
                   aria-label="Days"
-                  title={formatDurationDays(line.durationDays, "both")}
+                  title={formatDurationDays(line.durationDays, locale)}
                   value={line.durationDays}
                   onChange={(e) =>
                     setLines((prev) =>
@@ -942,22 +948,32 @@ export function WorkbenchPage() {
                 <div className="chip-row" style={{ gridColumn: "1 / -1" }}>
                   <span className="chip-label">Instr.</span>
                   <div className="seg-group" role="group" aria-label="Instructions">
-                    {INSTR_CHIPS.map((c) => (
-                      <button
-                        key={c.en}
-                        type="button"
-                        className="chip chip-sm"
-                        onClick={() =>
-                          setLines((prev) =>
-                            prev.map((l) =>
-                              l.key === line.key ? { ...l, instruction: c.en } : l
+                    {INSTR_CHIPS.map((c) => {
+                      const label = locale === "bn" ? c.bn : c.en;
+                      const active =
+                        line.instruction === c.en ||
+                        line.instructionBn === c.bn ||
+                        (locale === "bn" ? line.instruction === c.bn : false);
+                      return (
+                        <button
+                          key={c.en}
+                          type="button"
+                          className={`chip chip-sm ${active ? "active" : ""}`}
+                          title={`${c.en} / ${c.bn}`}
+                          onClick={() =>
+                            setLines((prev) =>
+                              prev.map((l) =>
+                                l.key === line.key
+                                  ? { ...l, instruction: c.en, instructionBn: c.bn }
+                                  : l
+                              )
                             )
-                          )
-                        }
-                      >
-                        {c.en}
-                      </button>
-                    ))}
+                          }
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -1139,9 +1155,10 @@ export function WorkbenchPage() {
                             generic: m.generic,
                             strength: m.strength,
                             dose: m.dose,
-                            frequency: m.frequency,
+                            frequency: normalizeFrequency(m.frequency),
                             durationDays: m.durationDays,
-                            instruction: m.instruction,
+                            instruction: m.instruction || "",
+                            instructionBn: m.instructionBn || "",
                           }))
                         );
                         metrics.track("rerx", { rxId: rx.id });

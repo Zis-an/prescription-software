@@ -174,6 +174,8 @@ export interface RxLineDraft {
   frequency: string;
   durationDays: number;
   instruction: string;
+  /** Bengali instruction for pad/print when Language = বাংলা. */
+  instructionBn?: string;
 }
 
 export interface Prescription {
@@ -199,5 +201,6 @@ export interface Prescription {
     frequency: string;
     durationDays: number;
     instruction: string;
+    instructionBn?: string;
   }>;
 }

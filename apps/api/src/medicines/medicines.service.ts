@@ -7,7 +7,7 @@ import { Prisma, User } from "@prisma/client";
 import {
   loadEffectiveOrgControls,
   loadOrgControls,
-  pharmaBindForDoctor,
+  pharmaBindsForDoctor,
   type PharmaBind,
 } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
@@ -108,7 +108,7 @@ export class MedicinesService {
       ];
     }
 
-    const bind = doctorId ? pharmaBindForDoctor(controls, doctorId) : null;
+    const binds = doctorId ? pharmaBindsForDoctor(controls, doctorId) : [];
 
     const take = Math.min(limit * 3, 200);
     const rows = await this.prisma.medicine.findMany({
@@ -117,72 +117,69 @@ export class MedicinesService {
       take,
     });
 
-    // Pin when the query is the bound brand/generic OR any hit shares the bound generic
-    // (e.g. search "Cab 5" → Amlodipine hit → bound Amodis must lead).
-    let pinActive = Boolean(
-      bind &&
-        q &&
-        (queryRelatesToBind(q, bind) ||
-          rows.some((m) => genericMatchesBind(m.generic, bind)))
+    // Active binds = typed query relates to that product (never activate from incidental row generics).
+    const activeBinds = binds.filter(
+      (bind) => Boolean(q) && queryRelatesToBind(q, bind)
     );
 
-    // If the typed brand isn't in this page of hits yet, still detect same-generic brands.
-    if (bind && q && !pinActive && norm(bind.generic)) {
-      const sibling = await this.prisma.medicine.findFirst({
-        where: {
-          isActive: true,
-          ...(query.system ? { system: query.system } : {}),
-          generic: { contains: bind.generic, mode: "insensitive" },
-          OR: [
-            { brand: { contains: q, mode: "insensitive" } },
-            { generic: { contains: q, mode: "insensitive" } },
-            { company: { contains: q, mode: "insensitive" } },
-            { dar: { contains: q, mode: "insensitive" } },
-            { externalId: { contains: q, mode: "insensitive" } },
-          ],
-        },
-        select: { id: true },
-      });
-      pinActive = Boolean(sibling);
+    // Rival-brand probe: doctor typed another brand that shares the bound generic (e.g. Cab → Amodis/Amlodipine).
+    if (binds.length && q && activeBinds.length < binds.length) {
+      for (const bind of binds) {
+        if (activeBinds.includes(bind) || !norm(bind.generic)) continue;
+        const sibling = await this.prisma.medicine.findFirst({
+          where: {
+            isActive: true,
+            ...(query.system ? { system: query.system } : {}),
+            generic: { contains: bind.generic, mode: "insensitive" },
+            brand: { contains: q, mode: "insensitive" },
+          },
+          select: { id: true },
+        });
+        if (sibling) activeBinds.push(bind);
+      }
     }
 
-    const pinnedRows =
-      pinActive && bind
-        ? await this.prisma.medicine.findMany({
-            where: {
-              isActive: true,
-              ...(query.system ? { system: query.system } : {}),
-              AND: [
-                ...(bind.brand
-                  ? [
-                      {
-                        brand: {
-                          contains: bind.brand,
-                          mode: "insensitive" as const,
-                        },
+    const pinActive = activeBinds.length > 0;
+    const pinnedRows: (typeof rows) = [];
+    if (pinActive) {
+      for (const bind of activeBinds) {
+        const more = await this.prisma.medicine.findMany({
+          where: {
+            isActive: true,
+            ...(query.system ? { system: query.system } : {}),
+            AND: [
+              ...(bind.brand
+                ? [
+                    {
+                      brand: {
+                        contains: bind.brand,
+                        mode: "insensitive" as const,
                       },
-                    ]
-                  : []),
-                ...(bind.generic
-                  ? [
-                      {
-                        generic: {
-                          contains: bind.generic,
-                          mode: "insensitive" as const,
-                        },
+                    },
+                  ]
+                : []),
+              ...(bind.generic
+                ? [
+                    {
+                      generic: {
+                        contains: bind.generic,
+                        mode: "insensitive" as const,
                       },
-                    ]
-                  : []),
-              ],
-            },
-            orderBy: [
-              { boostScore: "desc" },
-              { searchRank: "asc" },
-              { brand: "asc" },
+                    },
+                  ]
+                : []),
             ],
-            take: Math.min(limit, 40),
-          })
-        : [];
+          },
+          orderBy: [
+            { boostScore: "desc" },
+            { searchRank: "asc" },
+            { brand: "asc" },
+          ],
+          take: Math.min(limit, 40),
+        });
+        pinnedRows.push(...more);
+      }
+    }
 
     const byId = new Map<string, (typeof rows)[number]>();
     for (const m of [...pinnedRows, ...rows]) byId.set(m.id, m);
@@ -208,11 +205,14 @@ export class MedicinesService {
         : null;
       const fav = new Set(prefs?.favorites || []);
       const recent = new Set(prefs?.recent || []);
+      const scoreFor = (brand: string | null, generic: string | null) =>
+        activeBinds.reduce(
+          (max, bind) => Math.max(max, boundProductScore(brand, generic, bind)),
+          0
+        );
       filtered = [...filtered].sort((a, b) => {
-        if (pinActive && bind) {
-          const pinDelta =
-            boundProductScore(b.brand, b.generic, bind) -
-            boundProductScore(a.brand, a.generic, bind);
+        if (pinActive) {
+          const pinDelta = scoreFor(b.brand, b.generic) - scoreFor(a.brand, a.generic);
           if (pinDelta !== 0) return pinDelta;
         }
         const prefScore = (id: string) =>
