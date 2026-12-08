@@ -217,7 +217,7 @@ main { padding: 24px; }
 .pill {
   display: inline-block;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: #eef5f1;
   border: 1px solid var(--line);
   font-size: 0.75rem;
@@ -639,7 +639,7 @@ th {
   margin: 0;
   padding: 4px 10px;
   border: 1px solid #c5d9d0;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: #eef7f3;
   color: var(--ink);
   font-size: 0.82rem;
@@ -1172,8 +1172,8 @@ button.btn-primary:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px 4px 10px;
-  border-radius: 999px;
+  padding: 5px 8px 5px 10px;
+  border-radius: var(--radius-sm);
   border: 1px solid #9bb8ad;
   background: #eef7f2;
   color: #0b5f4b;
