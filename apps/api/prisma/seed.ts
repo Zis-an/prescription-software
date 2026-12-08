@@ -1127,7 +1127,7 @@ async function main() {
     });
   }
 
-  // Org controls sample (keep existing flags; ensure banner + pharma demo text present)
+  // Dec 31 client package: Ayesha ↔ Square (spotlight + search bind); Imran unbound.
   await prisma.orgSetting.upsert({
     where: { key: "org.controls.v1" },
     create: {
@@ -1149,16 +1149,18 @@ async function main() {
         printEnabled: true,
         syncPushEnabled: true,
         maintenanceMode: false,
-        bannerMessage: "Seed clinic: demo patients include allergies (Penicillin, NSAID, seafood…).",
+        bannerMessage:
+          "Dec 31 demo: Ayesha↔Square bind; Imran unbound; Library 3D anatomy on.",
         maxRxLines: 20,
-        sponsorEnabled: false,
+        sponsorEnabled: true,
         sponsorEyebrow: "Partner product",
-        sponsorTitle: "",
-        sponsorCaption: "",
-        sponsorImageUrl: "",
+        sponsorTitle: "Seclo 20 mg",
+        sponsorCaption: "Square Pharmaceuticals — paid chamber placement",
+        sponsorImageUrl: "/sponsor-demo.svg",
         sponsorLinkUrl: "",
-        sponsorTargetMode: "all",
-        sponsorDoctorIds: [],
+        sponsorTargetMode: "selected",
+        sponsorDoctorIds: [doctor.id],
+        sponsorCompany: "Square",
         searchBlocklist: [],
       },
     },
@@ -1180,16 +1182,18 @@ async function main() {
         printEnabled: true,
         syncPushEnabled: true,
         maintenanceMode: false,
-        bannerMessage: "Seed clinic: demo patients include allergies (Penicillin, NSAID, seafood…).",
+        bannerMessage:
+          "Dec 31 demo: Ayesha↔Square bind; Imran unbound; Library 3D anatomy on.",
         maxRxLines: 20,
-        sponsorEnabled: false,
+        sponsorEnabled: true,
         sponsorEyebrow: "Partner product",
-        sponsorTitle: "",
-        sponsorCaption: "",
-        sponsorImageUrl: "",
+        sponsorTitle: "Seclo 20 mg",
+        sponsorCaption: "Square Pharmaceuticals — paid chamber placement",
+        sponsorImageUrl: "/sponsor-demo.svg",
         sponsorLinkUrl: "",
-        sponsorTargetMode: "all",
-        sponsorDoctorIds: [],
+        sponsorTargetMode: "selected",
+        sponsorDoctorIds: [doctor.id],
+        sponsorCompany: "Square",
         searchBlocklist: [],
       },
     },

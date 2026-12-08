@@ -159,6 +159,12 @@ class OrgControlsDto {
   @IsUUID("4", { each: true })
   sponsorDoctorIds?: string[];
 
+  /** DGDA company string — bound doctors float matching medicines.company in search. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  sponsorCompany?: string;
+
   /** Substrings blocked in doctor medicine search (case-insensitive). */
   @IsOptional()
   @IsObject()
@@ -192,6 +198,8 @@ export type OrgControls = {
   sponsorLinkUrl: string;
   sponsorTargetMode: "all" | "selected";
   sponsorDoctorIds: string[];
+  /** Match against Medicine.company (case-insensitive contains). */
+  sponsorCompany: string;
   searchBlocklist: string[];
 };
 
@@ -222,6 +230,7 @@ const DEFAULTS: OrgControls = {
   sponsorLinkUrl: "",
   sponsorTargetMode: "all",
   sponsorDoctorIds: [],
+  sponsorCompany: "",
   searchBlocklist: [],
 };
 
@@ -243,8 +252,22 @@ function sponsorVisibleTo(controls: OrgControls, doctorId?: string | null): bool
   return controls.sponsorDoctorIds.includes(doctorId);
 }
 
+/** Company string used to boost medicine search for a bound doctor (empty = no bind). */
+export function sponsorCompanyForDoctor(
+  controls: OrgControls,
+  doctorId?: string | null
+): string {
+  const company = (controls.sponsorCompany || "").trim();
+  if (!company || !doctorId) return "";
+  if (controls.sponsorTargetMode === "selected") {
+    if (!controls.sponsorDoctorIds.includes(doctorId)) return "";
+  }
+  return company;
+}
+
 function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
   const visible = sponsorVisibleTo(controls, doctorId);
+  const boundCompany = sponsorCompanyForDoctor(controls, doctorId);
   return {
     enabled: visible,
     eyebrow: controls.sponsorEyebrow,
@@ -254,6 +277,8 @@ function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
     linkUrl: visible ? controls.sponsorLinkUrl : "",
     targetMode: controls.sponsorTargetMode,
     doctorCount: controls.sponsorDoctorIds.length,
+    company: boundCompany,
+    companyConfigured: Boolean((controls.sponsorCompany || "").trim()),
   };
 }
 
@@ -334,6 +359,10 @@ function asControls(raw: unknown): OrgControls {
     sponsorLinkUrl: safeMediaUrl(v.sponsorLinkUrl),
     sponsorTargetMode: v.sponsorTargetMode === "selected" ? "selected" : "all",
     sponsorDoctorIds: asDoctorIds(v.sponsorDoctorIds),
+    sponsorCompany:
+      typeof v.sponsorCompany === "string"
+        ? v.sponsorCompany.trim().slice(0, 120)
+        : DEFAULTS.sponsorCompany,
     searchBlocklist: list.map((t) => t.trim()).filter(Boolean).slice(0, 40),
   };
 }
@@ -481,6 +510,10 @@ class OrgController {
         dto.sponsorDoctorIds != null
           ? asDoctorIds(dto.sponsorDoctorIds)
           : current.sponsorDoctorIds,
+      sponsorCompany:
+        dto.sponsorCompany != null
+          ? String(dto.sponsorCompany).trim().slice(0, 120)
+          : current.sponsorCompany,
       searchBlocklist:
         dto.searchBlocklist?.terms != null
           ? dto.searchBlocklist.terms

@@ -1,4 +1,8 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+
+const root = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   // Relative base so Electron loadFile / file:// works when packaged
@@ -17,5 +21,11 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(root, "index.html"),
+        client: path.resolve(root, "client.html"),
+      },
+    },
   },
 });

@@ -5,6 +5,12 @@ const API =
   import.meta.env.VITE_API_URL ||
   "http://127.0.0.1:3001";
 
+/** Dec 31 client package — hide subscriptions / Super Controls chrome. */
+const CLIENT_PACKAGE =
+  String(import.meta.env.VITE_CLIENT_PACKAGE || "").toLowerCase() === "1" ||
+  String(import.meta.env.VITE_CLIENT_PACKAGE || "").toLowerCase() === "true" ||
+  (typeof location !== "undefined" && /client\.html$/i.test(location.pathname));
+
 const state = {
   token: localStorage.getItem("cos.admin.token") || "",
   user: null,
@@ -100,8 +106,17 @@ async function bootSession() {
     document.querySelectorAll(
       'aside .nav[data-view="controls"], aside .nav[data-view="plans"], aside .nav[data-view="subscriptions"], aside .nav[data-view="releases"]'
     ).forEach((btn) => {
+      if (CLIENT_PACKAGE || btn.classList.contains("nav-deferred")) {
+        btn.hidden = true;
+        return;
+      }
       btn.hidden = state.user.role !== "SUPER_ADMIN";
     });
+    if (CLIENT_PACKAGE) {
+      document.querySelectorAll("aside .nav.nav-deferred").forEach((btn) => {
+        btn.hidden = true;
+      });
+    }
     resetAdminViews();
     showApp(true);
     try {
@@ -169,6 +184,7 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     document.querySelectorAll("main .view").forEach((v) => (v.hidden = true));
     document.getElementById(`view-${view}`).hidden = false;
     if (view === "dashboard") await renderDashboard();
+    if (view === "pharma") await renderPharmaBind();
     if (view === "controls") await renderControls();
     if (view === "plans") await renderPlans();
     if (view === "subscriptions") await renderSubscriptions();
@@ -623,8 +639,117 @@ async function renderReleases() {
   });
 }
 
+async function renderPharmaBind() {
+  const el = document.getElementById("view-pharma");
+  if (!el) return;
+  if (state.user.role !== "SUPER_ADMIN") {
+    el.innerHTML = `<div class="bar"><h2>Pharma bind</h2></div>
+      <p class="error">Only SUPER_ADMIN can bind doctors to a pharma company / spotlight product.</p>`;
+    return;
+  }
+  const t = controlsCopy(state.lang).pharma;
+  const [c, users] = await Promise.all([api("/org/controls"), api("/users")]);
+  const doctors = (users || []).filter((u) => u.role === "DOCTOR");
+  const boundIds = new Set(c.sponsorDoctorIds || []);
+  const targetMode = c.sponsorTargetMode === "selected" ? "selected" : "all";
+  const esc = (v) => String(v || "").replace(/"/g, "&quot;");
+  const doctorPicks = doctors.length
+    ? `<div class="sponsor-doctor-picks" id="pharma-doctor-picks">
+        ${doctors
+          .map(
+            (d) =>
+              `<label class="ctrl-flag"><input type="checkbox" name="sponsorDoctorIds" value="${esc(d.id)}" ${
+                boundIds.has(d.id) ? "checked" : ""
+              } ${d.isActive === false ? "disabled" : ""} /><span>${esc(d.fullName || d.email || d.phone || d.id)}${
+                d.isActive === false ? " (locked)" : ""
+              }</span></label>`
+          )
+          .join("")}
+      </div>`
+    : `<p class="muted small">${t.noDoctors}</p>`;
+
+  el.innerHTML = `
+    <div class="bar"><h2>Pharma bind</h2></div>
+    <p class="lede muted">${t.blurb}</p>
+    <p class="muted small">${t.how}</p>
+    <form id="pharma-bind-form" class="card" style="max-width:720px">
+      <label class="ctrl-flag"><input name="sponsorEnabled" type="checkbox" ${c.sponsorEnabled ? "checked" : ""} /><span>${t.enable}</span></label>
+      <div class="ctrl-fields-2" style="margin-top:12px">
+        <label class="field"><span>${t.productTitle}</span>
+          <input name="sponsorTitle" maxlength="120" value="${esc(c.sponsorTitle)}" placeholder="Napa 500 mg" />
+        </label>
+        <label class="field"><span>${t.company}</span>
+          <input name="sponsorCompany" maxlength="120" value="${esc(c.sponsorCompany || "")}" placeholder="${esc(t.companyPh)}" />
+        </label>
+      </div>
+      <p class="muted small">${t.companyHint}</p>
+      <div class="ctrl-fields-2">
+        <label class="field"><span>${t.imageUrl}</span>
+          <input name="sponsorImageUrl" maxlength="500" value="${esc(c.sponsorImageUrl)}" placeholder="/sponsor-demo.svg" />
+        </label>
+        <label class="field"><span>${t.caption}</span>
+          <input name="sponsorCaption" maxlength="200" value="${esc(c.sponsorCaption)}" />
+        </label>
+      </div>
+      <label class="field"><span>${t.target}</span>
+        <select name="sponsorTargetMode" id="pharma-target-mode">
+          <option value="all" ${targetMode === "all" ? "selected" : ""}>${t.targetAll}</option>
+          <option value="selected" ${targetMode === "selected" ? "selected" : ""}>${t.targetSelected}</option>
+        </select>
+      </label>
+      <div id="pharma-bind-doctors" style="${targetMode === "selected" ? "" : "display:none"};margin-top:10px">
+        <span class="field-label">${t.doctors}</span>
+        <p class="muted small">${t.doctorsHint}</p>
+        ${doctorPicks}
+      </div>
+      <footer style="margin-top:16px;display:flex;gap:12px;align-items:center">
+        <button type="submit">Save pharma bind</button>
+        <span id="pharma-bind-msg" class="muted small"></span>
+      </footer>
+    </form>`;
+
+  const form = document.getElementById("pharma-bind-form");
+  const targetSelect = form.querySelector("#pharma-target-mode");
+  const bindBox = document.getElementById("pharma-bind-doctors");
+  targetSelect.addEventListener("change", () => {
+    bindBox.style.display = targetSelect.value === "selected" ? "" : "none";
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const msg = document.getElementById("pharma-bind-msg");
+    try {
+      await api("/org/controls", {
+        method: "PUT",
+        body: JSON.stringify({
+          sponsorEnabled: fd.get("sponsorEnabled") === "on",
+          sponsorTitle: String(fd.get("sponsorTitle") || "").trim(),
+          sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
+          sponsorImageUrl: String(fd.get("sponsorImageUrl") || "").trim(),
+          sponsorCompany: String(fd.get("sponsorCompany") || "").trim(),
+          sponsorEyebrow: c.sponsorEyebrow || "Partner product",
+          sponsorLinkUrl: c.sponsorLinkUrl || "",
+          sponsorTargetMode:
+            String(fd.get("sponsorTargetMode") || "all") === "selected" ? "selected" : "all",
+          sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
+        }),
+      });
+      msg.textContent = "Saved — bound doctors get spotlight + company search boost.";
+      await renderPharmaBind();
+    } catch (err) {
+      msg.textContent = err.message || "Save failed";
+    }
+  });
+}
+
 async function renderControls() {
   const el = document.getElementById("view-controls");
+  if (!el) return;
+  if (CLIENT_PACKAGE) {
+    el.innerHTML = `<div class="bar"><h2>Super controls</h2></div>
+      <p class="muted">Deferred past 31 Dec client package. Use <strong>Pharma bind</strong> for partner placement.</p>`;
+    return;
+  }
   if (state.user.role !== "SUPER_ADMIN") {
     el.innerHTML = `<div class="bar"><h2>Super controls</h2></div>
       <p class="error">Only SUPER_ADMIN can change org-wide colors, feature locks, and search blocklists.</p>`;
@@ -748,6 +873,12 @@ async function renderControls() {
                   <input name="sponsorLinkUrl" maxlength="500" value="${esc(c.sponsorLinkUrl)}" placeholder="Optional https://…" />
                 </label>
               </div>
+              <div class="ctrl-fields-2" style="margin-top:8px">
+                <label class="field"><span>${t.pharma.company}</span>
+                  <input name="sponsorCompany" maxlength="120" value="${esc(c.sponsorCompany || "")}" placeholder="${esc(t.pharma.companyPh)}" />
+                </label>
+              </div>
+              <p class="muted small" style="margin:4px 0 8px">${t.pharma.companyHint}</p>
               <div class="ctrl-fields-2" style="margin-top:8px">
                 <label class="field"><span>${t.pharma.target}</span>
                   <select name="sponsorTargetMode" id="sponsor-target-mode">
@@ -874,6 +1005,7 @@ async function renderControls() {
           sponsorCaption: String(fd.get("sponsorCaption") || "").trim(),
           sponsorImageUrl: String(fd.get("sponsorImageUrl") || "").trim(),
           sponsorLinkUrl: String(fd.get("sponsorLinkUrl") || "").trim(),
+          sponsorCompany: String(fd.get("sponsorCompany") || "").trim(),
           sponsorTargetMode: String(fd.get("sponsorTargetMode") || "all") === "selected" ? "selected" : "all",
           sponsorDoctorIds: fd.getAll("sponsorDoctorIds").map(String),
           searchBlocklist: { terms },
@@ -1458,7 +1590,7 @@ async function renderLibrary() {
               <option value="heart">heart</option>
               <option value="coronary">coronary</option>
               <option value="lungs">lungs</option>
-              <option value="abdomen">abdomen</option>
+              <option value="abdomen">abdomen (upper GI)</option>
               <option value="brain">brain</option>
             </select>
           </label>

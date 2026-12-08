@@ -4,7 +4,11 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { Prisma, User } from "@prisma/client";
-import { loadEffectiveOrgControls, loadOrgControls } from "../org/org.module";
+import {
+  loadEffectiveOrgControls,
+  loadOrgControls,
+  sponsorCompanyForDoctor,
+} from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   BulkRankingDto,
@@ -16,6 +20,16 @@ import {
 function normalizeDiscipline(raw?: string | null): string {
   const d = (raw || "general").trim().toLowerCase().slice(0, 64);
   return d || "general";
+}
+
+function companyMatchScore(company: string | null | undefined, needle: string): number {
+  if (!needle) return 0;
+  const c = String(company || "").trim().toLowerCase();
+  if (!c) return 0;
+  const n = needle.toLowerCase();
+  if (c === n) return 2;
+  if (c.includes(n) || n.includes(c)) return 1;
+  return 0;
 }
 
 @Injectable()
@@ -57,15 +71,44 @@ export class MedicinesService {
       ];
     }
 
-    const rows = await this.prisma.medicine.findMany({
-      where,
-      orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
-      take: Math.min(limit * 3, 200),
-    });
+    const boundCompany = doctorId
+      ? sponsorCompanyForDoctor(controls, doctorId)
+      : "";
 
-    let filtered = rows;
+    const take = Math.min(limit * 3, 200);
+    const [rows, sponsoredRows] = await Promise.all([
+      this.prisma.medicine.findMany({
+        where,
+        orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
+        take,
+      }),
+      // Ensure bound-company matches enter the pool even if global boost is low.
+      boundCompany && q
+        ? this.prisma.medicine.findMany({
+            where: {
+              isActive: true,
+              ...(query.system ? { system: query.system } : {}),
+              company: { contains: boundCompany, mode: "insensitive" },
+              OR: [
+                { brand: { contains: q, mode: "insensitive" } },
+                { generic: { contains: q, mode: "insensitive" } },
+                { company: { contains: q, mode: "insensitive" } },
+                { dar: { contains: q, mode: "insensitive" } },
+                { externalId: { contains: q, mode: "insensitive" } },
+              ],
+            },
+            orderBy: [{ boostScore: "desc" }, { searchRank: "asc" }, { brand: "asc" }],
+            take: Math.min(limit, 40),
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const byId = new Map<string, (typeof rows)[number]>();
+    for (const m of [...sponsoredRows, ...rows]) byId.set(m.id, m);
+    let filtered = [...byId.values()];
+
     if (controls.searchBlocklist.length) {
-      filtered = rows.filter((m) => {
+      filtered = filtered.filter((m) => {
         const hay = `${m.brand} ${m.generic} ${m.company || ""}`.toLowerCase();
         return !controls.searchBlocklist.some(
           (term) => term && hay.includes(term.toLowerCase())
@@ -73,26 +116,30 @@ export class MedicinesService {
       });
     }
 
-    if (doctorId) {
+    if (doctorId || boundCompany) {
       const discipline = normalizeDiscipline(query.discipline);
-      const prefs = await this.prisma.doctorMedicinePref.findUnique({
-        where: {
-          doctorId_discipline: { doctorId, discipline },
-        },
+      const prefs = doctorId
+        ? await this.prisma.doctorMedicinePref.findUnique({
+            where: {
+              doctorId_discipline: { doctorId, discipline },
+            },
+          })
+        : null;
+      const fav = new Set(prefs?.favorites || []);
+      const recent = new Set(prefs?.recent || []);
+      filtered = [...filtered].sort((a, b) => {
+        const sponsorDelta =
+          companyMatchScore(b.company, boundCompany) -
+          companyMatchScore(a.company, boundCompany);
+        if (sponsorDelta !== 0) return sponsorDelta;
+        const prefScore = (id: string) =>
+          (fav.has(id) ? 2 : 0) + (recent.has(id) ? 1 : 0);
+        const prefDelta = prefScore(b.id) - prefScore(a.id);
+        if (prefDelta !== 0) return prefDelta;
+        if (b.boostScore !== a.boostScore) return b.boostScore - a.boostScore;
+        if (a.searchRank !== b.searchRank) return a.searchRank - b.searchRank;
+        return a.brand.localeCompare(b.brand);
       });
-      if (prefs?.favorites?.length) {
-        const fav = new Set(prefs.favorites);
-        const recent = new Set(prefs.recent || []);
-        filtered = [...filtered].sort((a, b) => {
-          const score = (id: string) =>
-            (fav.has(id) ? 2 : 0) + (recent.has(id) ? 1 : 0);
-          const d = score(b.id) - score(a.id);
-          if (d !== 0) return d;
-          if (b.boostScore !== a.boostScore) return b.boostScore - a.boostScore;
-          if (a.searchRank !== b.searchRank) return a.searchRank - b.searchRank;
-          return a.brand.localeCompare(b.brand);
-        });
-      }
     }
 
     return filtered.slice(0, limit);
