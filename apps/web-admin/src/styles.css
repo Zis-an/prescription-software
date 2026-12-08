@@ -630,6 +630,10 @@ th {
   flex-wrap: wrap;
   gap: 6px;
   min-height: 28px;
+  max-height: 96px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   align-items: center;
 }
 .ms-chip {
@@ -859,6 +863,14 @@ button.btn-primary:hover {
   display: grid;
   gap: 14px;
 }
+.ctrl-body-scroll {
+  max-height: min(52vh, 480px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 2px;
+}
 .ctrl-fields-2,
 .ctrl-fields-3 {
   display: grid;
@@ -1059,6 +1071,11 @@ button.btn-primary:hover {
   background: #f3f8f5;
   border: 1px solid var(--line);
   font-weight: 600;
+  flex: 0 0 auto;
+}
+.bind-panel-spotlight > .bind-step,
+.bind-panel-spotlight > .bind-footer-inpanel {
+  flex: 0 0 auto;
 }
 .bind-switch input {
   width: 16px;
@@ -1070,12 +1087,14 @@ button.btn-primary:hover {
   margin: 0 0 12px;
 }
 .bind-table {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
   background: #fff;
+  max-height: min(48vh, 420px);
 }
 .bind-table-head {
   display: grid;
@@ -1089,6 +1108,10 @@ button.btn-primary:hover {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 .bind-table-head-action {
   width: 100%;
@@ -1097,6 +1120,12 @@ button.btn-primary:hover {
   display: grid;
   gap: 0;
   margin: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .bind-rule {
   padding: 10px 12px;
@@ -1149,6 +1178,10 @@ button.btn-primary:hover {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed #d5e3dc;
+  max-height: 220px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .bind-doctors-compact .field-label {
   font-size: 0.72rem;
@@ -1167,6 +1200,10 @@ button.btn-primary:hover {
   flex-wrap: wrap;
   gap: 6px;
   min-height: 0;
+  max-height: 96px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .doc-chip {
   display: inline-flex;
@@ -1291,11 +1328,30 @@ button.btn-primary:hover {
 .bind-panel-spotlight {
   border-color: #c5d5ce;
   background: linear-gradient(180deg, #fbfdfc 0%, #f4f8f6 100%);
+  display: flex;
+  flex-direction: column;
+  max-height: min(70vh, 640px);
+}
+.bind-scroll {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.bind-scroll-spotlight {
+  flex: 1 1 auto;
+  padding-right: 2px;
+  margin: 0 0 4px;
+  display: grid;
+  gap: 12px;
+  max-height: min(46vh, 420px);
 }
 .bind-spotlight-lede {
   margin: 0 0 12px;
   color: var(--muted);
   line-height: 1.45;
+  flex: 0 0 auto;
 }
 .spotlight-image-field {
   display: grid;

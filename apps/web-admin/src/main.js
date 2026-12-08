@@ -1596,25 +1596,27 @@ async function renderPharmaBind() {
           <input name="sponsorEnabled" type="checkbox" ${c.sponsorEnabled ? "checked" : ""} />
           <span>${escHtml(t.spotlightEnable)}</span>
         </label>
-        <div class="bind-fields bind-fields-2">
-          <label class="field"><span>Ad title</span>
-            <input name="sponsorTitle" maxlength="120" value="${escHtml(c.sponsorTitle || "")}" placeholder="Seclo 20 mg" />
-          </label>
-          <label class="field"><span>Caption</span>
-            <input name="sponsorCaption" maxlength="200" value="${escHtml(c.sponsorCaption || "")}" />
-          </label>
-          <label class="field"><span>${escHtml(t.target)}</span>
-            <select name="sponsorTargetMode" id="spotlight-target-mode">
-              <option value="all" ${spotMode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
-              <option value="selected" ${spotMode === "selected" ? "selected" : ""}>${escHtml(t.targetSelected)}</option>
-            </select>
-          </label>
-        </div>
-        ${spotlightImageFieldHtml(t, c.sponsorImageUrl || "")}
-        <div id="spotlight-doctors" class="bind-doctors" style="${spotMode === "selected" ? "" : "display:none"}">
-          <span class="field-label">${escHtml(t.doctors || "Doctors who see the ad")}</span>
-          <p class="muted small bind-doctors-hint">${escHtml(pickCopy.searchHint)}</p>
-          ${doctorSearchPickHtml("sponsorDoctorIds", t.noDoctors, pickCopy)}
+        <div class="bind-scroll bind-scroll-spotlight">
+          <div class="bind-fields bind-fields-2">
+            <label class="field"><span>Ad title</span>
+              <input name="sponsorTitle" maxlength="120" value="${escHtml(c.sponsorTitle || "")}" placeholder="Seclo 20 mg" />
+            </label>
+            <label class="field"><span>Caption</span>
+              <input name="sponsorCaption" maxlength="200" value="${escHtml(c.sponsorCaption || "")}" />
+            </label>
+            <label class="field"><span>${escHtml(t.target)}</span>
+              <select name="sponsorTargetMode" id="spotlight-target-mode">
+                <option value="all" ${spotMode === "all" ? "selected" : ""}>${escHtml(t.targetAll)}</option>
+                <option value="selected" ${spotMode === "selected" ? "selected" : ""}>${escHtml(t.targetSelected)}</option>
+              </select>
+            </label>
+          </div>
+          ${spotlightImageFieldHtml(t, c.sponsorImageUrl || "")}
+          <div id="spotlight-doctors" class="bind-doctors" style="${spotMode === "selected" ? "" : "display:none"}">
+            <span class="field-label">${escHtml(t.doctors || "Doctors who see the ad")}</span>
+            <p class="muted small bind-doctors-hint">${escHtml(pickCopy.searchHint)}</p>
+            ${doctorSearchPickHtml("sponsorDoctorIds", t.noDoctors, pickCopy)}
+          </div>
         </div>
         <footer class="bind-footer bind-footer-inpanel">
           <button type="submit">${escHtml(t.spotlightSave)}</button>
@@ -2015,7 +2017,7 @@ async function renderControls() {
               <p>${t.pharma.blurb}</p>
             </header>
             ${how(t.pharma.how)}
-            <div class="ctrl-body">
+            <div class="ctrl-body ctrl-body-scroll">
               <label class="ctrl-flag"><input name="sponsorEnabled" type="checkbox" ${c.sponsorEnabled ? "checked" : ""} /><span>${t.pharma.enable}</span></label>
               <div class="ctrl-fields-3">
                 <label class="field"><span>${t.pharma.eyebrow}</span>
