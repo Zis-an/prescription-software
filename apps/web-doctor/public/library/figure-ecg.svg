@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 360" role="img" aria-label="ECG strip illustration">
+  <rect width="800" height="360" fill="#f7fafc"/>
+  <g stroke="#e2e8f0" stroke-width="1">
+    <path d="M0 40 H800 M0 80 H800 M0 120 H800 M0 160 H800 M0 200 H800 M0 240 H800 M0 280 H800 M0 320 H800"/>
+    <path d="M40 0 V360 M80 0 V360 M120 0 V360 M160 0 V360 M200 0 V360 M240 0 V360 M280 0 V360 M320 0 V360 M360 0 V360 M400 0 V360 M440 0 V360 M480 0 V360 M520 0 V360 M560 0 V360 M600 0 V360 M640 0 V360 M680 0 V360 M720 0 V360 M760 0 V360"/>
+  </g>
+  <path d="M20 200 L80 200 L100 200 L115 120 L130 260 L145 200 L220 200 L240 200 L255 110 L270 275 L285 200 L380 200 L400 200 L415 130 L430 255 L445 200 L560 200 L580 200 L595 140 L610 250 L625 200 L760 200" fill="none" stroke="#c53030" stroke-width="4" stroke-linejoin="round"/>
+  <text x="24" y="34" fill="#4a5568" font-family="Segoe UI, sans-serif" font-size="18" font-weight="600">Lead V5 · subtle ST depression pattern (schematic)</text>
+</svg>

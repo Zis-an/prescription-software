@@ -1335,6 +1335,40 @@ kbd {
   box-shadow: var(--shadow);
   cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease;
+  overflow: hidden;
+}
+
+.lib-card-photo {
+  padding: 0;
+  border-left-width: 0;
+  grid-template-rows: auto 1fr;
+}
+
+.lib-card-cover {
+  display: block;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--lib-accent, var(--brand)) 18%, #0f1c18);
+}
+
+.lib-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.lib-card-photo:hover .lib-card-cover img {
+  transform: scale(1.04);
+}
+
+.lib-card-body {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  border-left: 4px solid var(--lib-accent, var(--brand));
 }
 
 .lib-card:hover {
@@ -1373,6 +1407,12 @@ kbd {
   border-top: 4px solid var(--lib-accent, var(--brand));
 }
 
+.lib-magazine {
+  width: min(980px, 100%);
+  max-height: min(92vh, 960px);
+  overflow: auto;
+}
+
 .lib-article-head {
   display: flex;
   justify-content: space-between;
@@ -1385,19 +1425,213 @@ kbd {
   margin: 6px 0;
 }
 
+.lib-magazine-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 250px);
+  gap: 20px;
+  align-items: start;
+}
+
+.lib-magazine-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lib-hero-figure {
+  margin: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--lib-accent, var(--brand)) 14%, var(--surface-2));
+  border: 1px solid var(--line);
+}
+
+.lib-hero-figure-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.lib-hero-figure img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+
+.lib-hero-figure figcaption,
+.lib-figure figcaption,
+.lib-gallery-item figcaption {
+  margin: 0;
+  padding: 8px 12px 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 .lib-prose {
   display: grid;
-  gap: 10px;
+  gap: 14px;
+  font-size: 0.98rem;
+  line-height: 1.65;
+  color: var(--ink);
 }
 
 .lib-prose-block h3 {
-  margin: 0 0 6px;
-  font-size: 1.05rem;
+  margin: 0 0 8px;
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
 }
 
-.lib-prose-block p {
-  margin: 0 0 4px;
-  white-space: pre-wrap;
+.lib-prose-block h4 {
+  margin: 0 0 8px;
+  font-size: 1.02rem;
+  color: var(--lib-accent, var(--brand));
+}
+
+.lib-prose-block p,
+.lib-prose-list {
+  margin: 0 0 6px;
+}
+
+.lib-prose-block ul,
+.lib-prose-list {
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 6px;
+}
+
+.lib-callout {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border-left: 4px solid var(--lib-accent, var(--brand));
+  background: color-mix(in srgb, var(--lib-accent, var(--brand)) 10%, var(--surface-2));
+  font-style: italic;
+}
+
+.lib-figure,
+.lib-inline-figure {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.lib-figure img,
+.lib-inline-figure img {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.lib-inline-figure em {
+  font-style: normal;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.lib-gallery h3,
+.lib-keypoints h3 {
+  margin: 0 0 10px;
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lib-accent, var(--brand));
+}
+
+.lib-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.lib-gallery-item {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.lib-gallery-item button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.lib-gallery-item img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  display: block;
+}
+
+.lib-credit {
+  color: var(--muted);
+}
+
+.lib-keypoints {
+  position: sticky;
+  top: 0;
+  padding: 14px 14px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--lib-accent, var(--brand)) 28%, var(--line));
+  background: color-mix(in srgb, var(--lib-accent, var(--brand)) 8%, var(--surface));
+}
+
+.lib-keypoints ol {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 10px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.lib-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 14, 16, 0.78);
+}
+
+.lib-lightbox figure {
+  margin: 0;
+  width: min(960px, 100%);
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.lib-lightbox img {
+  max-width: 100%;
+  max-height: min(78vh, 820px);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.lib-lightbox figcaption {
+  color: #e8eef0;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 860px) {
+  .lib-magazine-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .lib-keypoints {
+    position: static;
+  }
 }
 
 .small {

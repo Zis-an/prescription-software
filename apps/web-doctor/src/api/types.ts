@@ -79,6 +79,12 @@ export interface MedicineHit {
 
 export type LibraryKind = "GUIDELINE" | "ANATOMY" | "JOURNAL" | "HOWTO" | "CASE_STUDY";
 
+export type LibraryFigure = {
+  src: string;
+  caption?: string;
+  credit?: string;
+};
+
 export type LibraryMeta = {
   author?: string;
   source?: string;
@@ -89,6 +95,14 @@ export type LibraryMeta = {
   /** Interactive 3D kit id: heart | lungs | abdomen | brain | coronary */
   modelKit?: string;
   embedUrl?: string;
+  /** Magazine-style cover / hero image (path or URL). */
+  heroImage?: string;
+  /** Optional gallery shown in the in-app reader. */
+  figures?: LibraryFigure[];
+  /** Short clinical takeaways rail. */
+  keyPoints?: string[];
+  /** Estimated minutes to read. */
+  readingMinutes?: number;
   [key: string]: unknown;
 };
 

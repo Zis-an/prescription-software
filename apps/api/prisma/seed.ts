@@ -1239,9 +1239,13 @@ async function main() {
       summary: "BP staging, first-line drugs, and when to escalate in outpatient chambers.",
       body: `# Hypertension quick start
 
+> Treat the patient in front of you — not only the sheet of numbers. Confirm technique before escalating drugs.
+
 ## Measure
 - Seated, 5 minutes rest, both arms once per new patient.
 - Confirm elevated readings on a second visit unless hypertensive urgency.
+
+![Confirm cuff size and seated posture before charting stage](/library/figure-bp-cuff.svg)
 
 ## First-line (uncomplicated)
 - Lifestyle: salt, weight, activity, smoking.
@@ -1255,6 +1259,26 @@ async function main() {
 - Chest pain, neuro deficit, pregnancy, creatinine rise → urgent referral.`,
       tags: ["hypertension", "guideline", "bp", "cardio"],
       coverAccent: "#0b5f4b",
+      meta: {
+        author: "Clinical OS editorial",
+        source: "Chamber guideline pack",
+        specialty: "cardiology",
+        heroImage: "/library/cover-hypertension.svg",
+        readingMinutes: 4,
+        keyPoints: [
+          "Confirm technique before staging or starting drugs",
+          "Match first-line choice to comorbidity (DM → ACEI/ARB)",
+          "Recheck 2–4 weeks after start or dose change",
+          "Escalate urgently for chest pain, neuro deficit, pregnancy, or rising creatinine",
+        ],
+        figures: [
+          {
+            src: "/library/figure-bp-cuff.svg",
+            caption: "Seated BP check — confirm cuff and posture",
+            credit: "Clinical OS illustration",
+          },
+        ],
+      },
       sortOrder: 10,
     },
     {
@@ -1352,13 +1376,17 @@ Useful for relating focal deficits to approximate regions in OPD neuro screening
       kind: "CASE_STUDY",
       title: "Chest pain in a 54-year-old smoker",
       summary: "OPD → ECG territories → when to refer. Teaching case with discussion points.",
-      body: `# Case
+      body: `# Presentation
 
 **HPI:** 54M smoker, 40 min exertional central chest pressure, relieved by rest. No syncope.
 
 **Exam:** BP 148/92, HR 88, SpO2 98% RA. Heart sounds normal. No crackles.
 
 **ECG:** Subtle ST depression V4–V6.
+
+> This is a teaching narrative — open the Coronary 3D studio when you want wall territories, not a PDF flip.
+
+![Schematic ECG strip highlighting lateral leads](/library/figure-ecg.svg)
 
 ## Discussion
 1. Risk stratify (HEART / clinical gestalt).
@@ -1369,13 +1397,25 @@ Useful for relating focal deficits to approximate regions in OPD neuro screening
 Document time of onset, risk factors, and ECG changes clearly on the Rx advice line.`,
       tags: ["case", "chest-pain", "cardio", "ecg"],
       coverAccent: "#8a2f2f",
-      sourceUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
       meta: {
         author: "Dr. Ayesha Rahman",
         source: "Clinical OS teaching pack",
         specialty: "cardiology",
-        previewUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
-        downloadUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
+        heroImage: "/library/cover-chest-pain.svg",
+        readingMinutes: 5,
+        keyPoints: [
+          "Exertional pressure + smoking = assume ACS until proven otherwise",
+          "Map ECG changes to coronary territories in 3D studio",
+          "Document onset time and ECG leads on the advice line",
+          "Escalate if pain persists or troponin rises",
+        ],
+        figures: [
+          {
+            src: "/library/figure-ecg.svg",
+            caption: "Schematic lateral-lead ST depression for teaching",
+            credit: "Clinical OS illustration",
+          },
+        ],
       },
       sortOrder: 25,
     },
@@ -1383,11 +1423,13 @@ Document time of onset, risk factors, and ECG changes clearly on the Rx advice l
       kind: "CASE_STUDY",
       title: "Fever and RUQ pain — outpatient triage",
       summary: "Charcot triad thinking in chamber practice; what not to miss before referral.",
-      body: `# Case
+      body: `# Presentation
 
 **HPI:** 42F, 2 days fever, RUQ pain after fatty meal. Nausea.
 
 **Exam:** Temp 38.4°C, tender RUQ, Murphy positive.
+
+> Do not wait for a perfect photo of Charcot triad — early labs and ultrasound beat delayed reassurance.
 
 ## Discussion
 1. Differential: cholangitis vs cholecystitis vs hepatitis.
@@ -1402,7 +1444,14 @@ Record Murphy sign and fever onset; escalate early if jaundice + hypotension.`,
         author: "Platform Admin",
         source: "Green Life Chamber M&M",
         specialty: "gastroenterology",
-        previewUrl: "https://example.clinicalos.local/cases/ruq-fever.pdf",
+        heroImage: "/library/cover-ruq.svg",
+        readingMinutes: 4,
+        keyPoints: [
+          "Fever + RUQ pain after fatty meal → biliary first",
+          "Document Murphy sign and fever onset",
+          "Ultrasound early; do not delay if septic features appear",
+          "Use abdomen 3D studio for landmark teaching",
+        ],
       },
       sortOrder: 26,
     },
@@ -1436,14 +1485,34 @@ Never skip feet on “routine” DM visits.`,
       kind: "JOURNAL",
       title: "SGLT2 inhibitors in clinic practice — digest",
       summary: "Practical takeaways on heart-kidney benefit, genital infection counseling, and sick days.",
-      body: `# Digest
+      body: `# Clinic digest
+
+> Heart–kidney benefit is the story patients remember — glucose is only part of the pitch.
 
 Recent clinic-facing summaries emphasize CV and renal benefit beyond glucose lowering.
-Counsel genital hygiene; pause in severe dehydration / acute illness.
-Not a substitute for reading full papers — use as a prompt for shared decision-making.`,
+
+## Counseling that sticks
+- Genital hygiene and mycotic infection risk — say it plainly.
+- Pause in severe dehydration / acute illness; restart when eating and drinking.
+- Sick-day plan belongs on the advice line, not only in conversation.
+
+## Shared decision prompt
+Not a substitute for reading full papers — use this illustrated digest to frame the visit, then offer the source for deeper reading.`,
       tags: ["journal", "sglt2", "diabetes", "cardio"],
       coverAccent: "#0b5f4b",
-      sourceUrl: "https://example.clinicalos.local/journals/sglt2-digest",
+      meta: {
+        author: "Clinical OS journal desk",
+        source: "Practice digest",
+        specialty: "endocrinology",
+        heroImage: "/library/cover-sglt2.svg",
+        readingMinutes: 3,
+        keyPoints: [
+          "Frame CV/renal benefit beyond glucose",
+          "Counsel genital infection risk explicitly",
+          "Pause during dehydration / acute illness",
+          "Write the sick-day plan on the advice line",
+        ],
+      },
       sortOrder: 70,
     },
     {

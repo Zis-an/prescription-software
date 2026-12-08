@@ -1439,10 +1439,15 @@ async function renderLibrary() {
           <label><span>Cover accent</span><input name="coverAccent" type="color" value="#0b5f4b" /></label>
         </div>
         <label><span>Summary</span><input name="summary" required placeholder="One-line teaser for the card" /></label>
-        <label><span>Body (markdown-ish)</span><textarea name="body" rows="8" required placeholder="# Heading&#10;&#10;- bullet&#10;- bullet"></textarea></label>
+        <label><span>Body (markdown-ish + photos)</span><textarea name="body" rows="8" required placeholder="# Heading&#10;&#10;> Callout quote&#10;&#10;![caption](/library/figure.svg)&#10;&#10;- bullet"></textarea></label>
+        <div class="row">
+          <label><span>Hero image URL</span><input name="heroImage" placeholder="/library/cover-….svg or https://…" /></label>
+          <label><span>Key points ( | separated)</span><input name="keyPoints" placeholder="Confirm cuff | Recheck in 2–4 weeks" /></label>
+          <label><span>Read minutes</span><input name="readingMinutes" type="number" min="1" placeholder="4" /></label>
+        </div>
         <div class="row">
           <label><span>Tags (comma)</span><input name="tags" placeholder="hypertension, guideline" /></label>
-          <label><span>Source / PDF URL</span><input name="sourceUrl" placeholder="https://…" /></label>
+          <label><span>Optional PDF / source URL</span><input name="sourceUrl" placeholder="https://… (optional)" /></label>
           <label><span>Author</span><input name="author" placeholder="Case / journal author" /></label>
           <label><span>Source label</span><input name="sourceLabel" placeholder="Journal or pack name" /></label>
         </div>
@@ -1517,9 +1522,18 @@ async function renderLibrary() {
       const sourceLabel = String(fd.get("sourceLabel") || "").trim();
       const modelKit = String(fd.get("modelKit") || "").trim();
       const sourceUrl = String(fd.get("sourceUrl") || "").trim();
+      const heroImage = String(fd.get("heroImage") || "").trim();
+      const keyPoints = String(fd.get("keyPoints") || "")
+        .split("|")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const readingMinutes = Number(fd.get("readingMinutes") || 0);
       if (author) meta.author = author;
       if (sourceLabel) meta.source = sourceLabel;
       if (modelKit) meta.modelKit = modelKit;
+      if (heroImage) meta.heroImage = heroImage;
+      if (keyPoints.length) meta.keyPoints = keyPoints;
+      if (readingMinutes > 0) meta.readingMinutes = readingMinutes;
       if (sourceUrl) {
         meta.previewUrl = sourceUrl;
         meta.downloadUrl = sourceUrl;
