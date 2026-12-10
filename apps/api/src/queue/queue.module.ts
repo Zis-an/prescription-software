@@ -20,6 +20,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { allocateQueueSerial, withSerialRetry } from "../common/queue-serial";
+import { todayVisitDate, todayVisitDateCandidates } from "../common/visit-date";
 import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -91,10 +92,9 @@ class QueueController {
       throw new BadRequestException("chamberId query parameter is required");
     }
     await this.assertChamberAccess(req.user, chamberId);
-    const visitDate = new Date();
-    visitDate.setHours(0, 0, 0, 0);
+    const visitDates = todayVisitDateCandidates();
     return this.prisma.queueItem.findMany({
-      where: { chamberId, visitDate },
+      where: { chamberId, visitDate: { in: visitDates } },
       orderBy: { serial: "asc" },
       include: { patient: { select: PATIENT_QUEUE_SELECT } },
     });
@@ -110,8 +110,7 @@ class QueueController {
       );
     }
     await this.assertChamberAccess(req.user, dto.chamberId);
-    const visitDate = new Date();
-    visitDate.setHours(0, 0, 0, 0);
+    const visitDate = todayVisitDate();
     return withSerialRetry(() =>
       this.prisma.$transaction(async (tx) => {
         const serial = await allocateQueueSerial(tx, dto.chamberId, visitDate);
