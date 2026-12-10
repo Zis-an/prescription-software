@@ -260,14 +260,21 @@ export async function verifyBmdc(bmdc: string, phone: string) {
 
 export async function login(credentials: {
   phone: string;
-  otp: string;
   bmdc: string;
+  otp?: string;
+  password?: string;
 }): Promise<DoctorSession> {
+  const body: Record<string, string> = {
+    phone: credentials.phone,
+    bmdc: credentials.bmdc,
+  };
+  if (credentials.password?.trim()) body.password = credentials.password.trim();
+  else if (credentials.otp?.trim()) body.otp = credentials.otp.trim();
   const data = await request<{ accessToken: string; auth?: Record<string, unknown> }>(
     "/auth/login",
     {
       method: "POST",
-      body: JSON.stringify(credentials),
+      body: JSON.stringify(body),
     }
   );
   setToken(data.accessToken);

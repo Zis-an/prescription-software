@@ -153,6 +153,37 @@ kbd {
   font-weight: 500;
 }
 
+/* Additive login / form checkboxes — does not restyle existing buttons */
+.field-check {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  margin: 0;
+  min-width: 0;
+}
+.field-check > span:first-child {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+.field-check-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.field-check-caption {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+.field-check-control input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
 .voice-mic {
   height: 26px;
   padding: 0 8px;

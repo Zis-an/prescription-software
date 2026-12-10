@@ -100,8 +100,9 @@ Header (always available after login):
 1. Confirm **active chamber** on the header pill (pad branding and fees follow this chamber).
 2. Open **Queue** — see Waiting / Current / Done.
 3. Select the current patient → **Prescribe** / open chart on **Workbench**.
-4. Complete Rx → **Sign & print** and/or **Share SMS / QR**.
-5. Move to next serial.
+4. Complete Rx → **Sign + print** (also **Ctrl+Enter**). Optional doctor-only allergy chips (NKDA / Penicillin / …).
+5. After sign, WhatsApp can open with the share link and the next waiting patient can load automatically. **Share / open link** and **WhatsApp** stay available until you open another patient.
+6. Sign-in: **Remember phone & BMDC** on this PC; after one OTP, unlock with password for 30 days on that device.
 
 ### 2.3 Patient registry
 

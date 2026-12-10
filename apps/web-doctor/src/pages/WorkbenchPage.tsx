@@ -35,6 +35,8 @@ import {
 } from "../lib/rxTemplates";
 import { getOrgPublicCached, loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
+import { loadVisitFlowPrefs } from "../lib/visitFlow";
+import { buildWhatsAppShareUrl } from "../lib/whatsappShare";
 import {
   enqueue,
   flush,
@@ -43,6 +45,8 @@ import {
   isNetworkError,
   listConflicts,
 } from "../sync/engine";
+
+const ALLERGY_QUICK = ["NKDA", "Penicillin", "Sulfa", "NSAID", "Aspirin"] as const;
 
 function newLine(hit?: MedicineHit): RxLineDraft {
   let line: RxLineDraft = {
@@ -114,21 +118,33 @@ export function WorkbenchPage() {
   const alerts = useMemo(() => cdssAlerts(patient, lines), [patient, lines]);
   const prefs = useMemo(() => loadPrefs(), [prefsTick]);
 
-  const refreshQueue = useCallback(async () => {
+  const refreshQueue = useCallback(async (): Promise<QueueRow[]> => {
     if (!chamberId) {
       setQueue([]);
-      return;
+      return [];
     }
     try {
-      setQueue(await api.listQueue(chamberId));
+      const rows = await api.listQueue(chamberId);
+      setQueue(rows);
+      return rows;
     } catch (ex) {
       toast(ex instanceof Error ? ex.message : "Queue load failed", "err");
+      return [];
     }
   }, [chamberId, toast]);
 
   useEffect(() => {
     void refreshQueue();
   }, [refreshQueue]);
+
+  // Quiet queue refresh while workbench stays open (no layout change).
+  useEffect(() => {
+    if (!chamberId) return;
+    const t = window.setInterval(() => {
+      void refreshQueue();
+    }, 20_000);
+    return () => window.clearInterval(t);
+  }, [chamberId, refreshQueue]);
 
   useEffect(() => {
     void loadOrgPublic().then(() => setOrgTick((n) => n + 1));
@@ -185,6 +201,77 @@ export function WorkbenchPage() {
       window.clearTimeout(t);
     };
   }, [drugQ, drugLimit, toast]);
+
+  async function applyAllergies(next: string[]) {
+    if (!patient) return;
+    const cleaned = next.map((a) => a.trim()).filter(Boolean);
+    const unique = [...new Set(cleaned)];
+    try {
+      const updated = await api.updatePatient(patient.id, { allergies: unique });
+      if (updated) {
+        setPatient(updated);
+        upsertLocalPatient(updated);
+        toast(
+          unique.length === 0
+            ? "Allergies cleared"
+            : unique.includes("NKDA")
+              ? "Marked NKDA"
+              : `Allergies: ${unique.join(", ")}`,
+          "ok"
+        );
+      }
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : "Could not save allergies", "err");
+    }
+  }
+
+  function toggleAllergyChip(label: string) {
+    if (!patient) return;
+    const cur = [...(patient.allergies || [])];
+    if (label === "NKDA") {
+      void applyAllergies(["NKDA"]);
+      return;
+    }
+    const withoutNkda = cur.filter((a) => a.toUpperCase() !== "NKDA");
+    const idx = withoutNkda.findIndex((a) => a.toLowerCase() === label.toLowerCase());
+    if (idx >= 0) withoutNkda.splice(idx, 1);
+    else withoutNkda.push(label);
+    void applyAllergies(withoutNkda);
+  }
+
+  async function afterSignShareAndNext(share: {
+    url: string;
+    code?: string;
+    id?: string;
+    patientPhone?: string | null;
+    patientName?: string | null;
+  }) {
+    const prefsFlow = loadVisitFlowPrefs();
+    if (prefsFlow.autoWhatsApp && share.url && getOrgPublicCached().features.share) {
+      const wa = buildWhatsAppShareUrl({
+        phone: share.patientPhone,
+        shareUrl: share.url,
+        verifyCode: share.code,
+        patientName: share.patientName,
+      });
+      if (wa) void openExternal(wa);
+    }
+    if (!prefsFlow.autoNextPatient || !chamberId) return;
+    const rows = await refreshQueue();
+    const doneId = selected?.id;
+    const waiting = rows.filter((r) => {
+      const st = String(r.status).toLowerCase();
+      return st === "waiting" || st === "called";
+    });
+    const next =
+      waiting.find((r) => r.id !== doneId) ||
+      waiting[0] ||
+      null;
+    if (next) {
+      toast(`Next · ${next.patient?.name || "patient"} #${next.serial}`, "ok");
+      await selectRow(next);
+    }
+  }
 
   async function selectRow(row: QueueRow, idxDelta = 0) {
     const list = queue.length ? queue : [row];
@@ -419,6 +506,13 @@ export function WorkbenchPage() {
       }
       upsertLocalRx(rx);
       const url = rx.shareToken ? api.patientShareUrl(rx.shareToken) : "";
+      const sharePayload = {
+        url,
+        code: rx.verifyCode,
+        id: rx.id,
+        patientPhone: patient.phone,
+        patientName: patient.name,
+      };
       setLastShare({ url, code: rx.verifyCode, id: rx.id });
       toast(`Signed · verify ${rx.verifyCode || "—"}`, "ok");
       metrics.endVisit({ rxId: rx.id, mode: "api" });
@@ -428,8 +522,8 @@ export function WorkbenchPage() {
         shareToken: rx.shareToken,
         verifyCode: rx.verifyCode,
       });
-      await refreshQueue();
       void flush();
+      await afterSignShareAndNext(sharePayload);
     } catch (ex) {
       if (!isNetworkError(ex)) {
         toast(ex instanceof Error ? ex.message : "Sign failed", "err");
@@ -495,11 +589,19 @@ export function WorkbenchPage() {
           instructionBn: l.instructionBn || "",
         })),
       });
-      setLastShare({ url: api.patientShareUrl(shareToken), code: verifyCode, id: rxId });
+      const offlineUrl = api.patientShareUrl(shareToken);
+      setLastShare({ url: offlineUrl, code: verifyCode, id: rxId });
       toast("Server unreachable — signed into sync outbox", "err");
       metrics.endVisit({ rxId, mode: "offline" });
       await printSigned({ id: rxId, authoredOn: now, shareToken, verifyCode });
       void flush();
+      await afterSignShareAndNext({
+        url: offlineUrl,
+        code: verifyCode,
+        id: rxId,
+        patientPhone: patient.phone,
+        patientName: patient.name,
+      });
     } finally {
       setSigning(false);
     }
@@ -507,6 +609,11 @@ export function WorkbenchPage() {
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        void onSign();
+        return;
+      }
       if (isTypingTarget(e.target)) {
         metrics.noteKeystroke();
         return;
@@ -643,6 +750,43 @@ export function WorkbenchPage() {
         ) : (
           <p className="muted empty-hint">Select a patient from the queue (N/J next, P/K prev).</p>
         )}
+
+        {patient ? (
+          <div className="chip-row" style={{ marginBottom: 10 }}>
+            <span className="chip-label">Allergies</span>
+            <div className="seg-group" role="group" aria-label="Quick allergies">
+              {ALLERGY_QUICK.map((label) => {
+                const active =
+                  label === "NKDA"
+                    ? (patient.allergies || []).some((a) => a.toUpperCase() === "NKDA")
+                    : (patient.allergies || []).some(
+                        (a) => a.toLowerCase() === label.toLowerCase()
+                      );
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`chip ${active ? "active" : ""}`}
+                    title="Doctor-only — assistants cannot edit allergies"
+                    onClick={() => toggleAllergyChip(label)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              {(patient.allergies || []).length ? (
+                <button
+                  type="button"
+                  className="chip"
+                  title="Clear allergy list"
+                  onClick={() => void applyAllergies([])}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {patient?.chronicMeds?.length ? (
           <div className="chip-row" style={{ marginBottom: 10 }}>
@@ -1099,6 +1243,37 @@ export function WorkbenchPage() {
                 Share / open link
               </button>
             ) : null}
+            {lastShare?.url && getOrgPublicCached().features.share ? (
+              <button
+                className="btn btn-secondary"
+                type="button"
+                title="Open WhatsApp with prescription link"
+                onClick={() => {
+                  const wa = buildWhatsAppShareUrl({
+                    phone: patient?.phone,
+                    shareUrl: lastShare.url,
+                    verifyCode: lastShare.code,
+                    patientName: patient?.name,
+                  });
+                  if (!wa) {
+                    toast("Could not build WhatsApp link", "err");
+                    return;
+                  }
+                  if (lastShare.id) {
+                    void api
+                      .sharePrescription(lastShare.id, {
+                        channel: "whatsapp",
+                        phone: patient?.phone,
+                      })
+                      .catch(() => undefined);
+                  }
+                  void openExternal(wa);
+                  toast("WhatsApp opened", "ok");
+                }}
+              >
+                WhatsApp
+              </button>
+            ) : null}
             {lastShare?.url && !getOrgPublicCached().features.share ? (
               <span className="muted small">Share locked by Super Admin</span>
             ) : null}
@@ -1219,12 +1394,22 @@ export function WorkbenchPage() {
                 </tr>
                 <tr>
                   <td>
+                    <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
+                  </td>
+                  <td>Sign + print</td>
+                </tr>
+                <tr>
+                  <td>
                     <kbd>?</kbd>
                   </td>
                   <td>This help</td>
                 </tr>
               </tbody>
             </table>
+            <p className="muted small">
+              After sign: WhatsApp share + next waiting patient run automatically (local prefs). Existing
+              buttons are unchanged.
+            </p>
             <p className="muted small">Phase D metrics (local):</p>
             <pre className="metrics-pre">{metrics.report()}</pre>
             <button

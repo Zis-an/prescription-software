@@ -122,18 +122,19 @@ export function renderLibraryBody(body: string): ReactNode {
 
 export function asLibraryFigures(raw: unknown): LibraryFigure[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .map((row) => {
-      if (!row || typeof row !== "object") return null;
-      const src = String((row as { src?: unknown }).src || "").trim();
-      if (!src) return null;
-      return {
-        src,
-        caption: String((row as { caption?: unknown }).caption || "").trim() || undefined,
-        credit: String((row as { credit?: unknown }).credit || "").trim() || undefined,
-      };
-    })
-    .filter((f): f is LibraryFigure => !!f);
+  const out: LibraryFigure[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    const src = String((row as { src?: unknown }).src || "").trim();
+    if (!src) continue;
+    const caption = String((row as { caption?: unknown }).caption || "").trim();
+    const credit = String((row as { credit?: unknown }).credit || "").trim();
+    const fig: LibraryFigure = { src };
+    if (caption) fig.caption = caption;
+    if (credit) fig.credit = credit;
+    out.push(fig);
+  }
+  return out;
 }
 
 export function asStringList(raw: unknown): string[] {

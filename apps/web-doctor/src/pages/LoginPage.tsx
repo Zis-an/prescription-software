@@ -3,15 +3,28 @@ import { Navigate } from "react-router-dom";
 import * as api from "../api/client";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
+import {
+  isDeviceTrusted,
+  loadLoginRemember,
+  saveLoginRemember,
+  trustDeviceForDays,
+} from "../lib/loginRemember";
 import { loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
+
+const SEED_PHONE = "+8801711000000";
+const SEED_BMDC = "A-54321";
 
 export function LoginPage() {
   const { session, loading, setSession } = useAuth();
   const { toast } = useToast();
-  const [phone, setPhone] = useState("+8801711000000");
-  const [bmdc, setBmdc] = useState("A-54321");
-  const [otp, setOtp] = useState("123456");
+  const remembered = loadLoginRemember();
+  const trusted = isDeviceTrusted(remembered);
+  const [phone, setPhone] = useState(remembered?.phone || SEED_PHONE);
+  const [bmdc, setBmdc] = useState(remembered?.bmdc || SEED_BMDC);
+  const [otp, setOtp] = useState(trusted ? "" : "123456");
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(remembered?.remember === true || trusted);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
@@ -61,17 +74,42 @@ export function LoginPage() {
     setError("");
     setBusy(true);
     try {
-      const pre = await api.verifyBmdc(bmdc.trim(), phone.trim()).catch(() => null);
-      if (pre && pre.ok === false) {
-        throw new Error(pre.reason || "BMDC check failed");
+      const usePassword = Boolean(password.trim());
+      if (!usePassword) {
+        const pre = await api.verifyBmdc(bmdc.trim(), phone.trim()).catch(() => null);
+        if (pre && pre.ok === false) {
+          throw new Error(pre.reason || "BMDC check failed");
+        }
       }
       const next = await api.login({
         phone: phone.trim(),
-        otp: otp.trim(),
         bmdc: bmdc.trim(),
+        ...(usePassword
+          ? { password: password.trim() }
+          : { otp: otp.trim() }),
       });
       setSession(next);
-      toast(`Signed in as ${next.doctor.name}`, "ok");
+      if (remember) {
+        saveLoginRemember({
+          phone: phone.trim(),
+          bmdc: bmdc.trim(),
+          remember: true,
+          // OTP success (or already trusted password unlock) extends trust window.
+          trustedUntil: usePassword
+            ? remembered?.trustedUntil && isDeviceTrusted(remembered)
+              ? remembered.trustedUntil
+              : trustDeviceForDays(30)
+            : trustDeviceForDays(30),
+        });
+      } else {
+        saveLoginRemember({ phone: "", bmdc: "", remember: false });
+      }
+      toast(
+        usePassword
+          ? `Signed in as ${next.doctor.name}`
+          : `Signed in as ${next.doctor.name}${remember ? " · this PC remembered" : ""}`,
+        "ok"
+      );
     } catch (ex) {
       const msg = ex instanceof Error ? ex.message : "Sign-in failed";
       setError(msg);
@@ -80,6 +118,8 @@ export function LoginPage() {
       setBusy(false);
     }
   }
+
+  const passwordUnlock = trusted && remember;
 
   return (
     <div className="login-page">
@@ -117,6 +157,12 @@ export function LoginPage() {
           <h2>Doctor sign-in</h2>
           <p className="lede">
             JWT login with BM&amp;DC check + SMS/email OTP. Demo mode still accepts <kbd>123456</kbd>.
+            {passwordUnlock ? (
+              <>
+                {" "}
+                This PC is trusted — you can unlock with your password instead of a new OTP.
+              </>
+            ) : null}
           </p>
           <div className="stack">
             <label className="field">
@@ -141,13 +187,39 @@ export function LoginPage() {
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
-                required
+                required={!password.trim()}
+                disabled={Boolean(password.trim())}
               />
+            </label>
+            {passwordUnlock ? (
+              <label className="field">
+                <span>Password (trusted PC unlock)</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Unlock without waiting for OTP"
+                />
+              </label>
+            ) : null}
+            <label className="field field-check">
+              <span>This PC</span>
+              <span className="field-check-control">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
+                <span className="field-check-caption">
+                  Remember phone &amp; BMDC (after OTP, password unlock for 30 days)
+                </span>
+              </span>
             </label>
             <button
               className="btn btn-secondary btn-block"
               type="button"
-              disabled={otpBusy}
+              disabled={otpBusy || Boolean(password.trim())}
               onClick={() => void onSendOtp()}
             >
               {otpBusy ? "Sending…" : "Send OTP"}

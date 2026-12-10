@@ -594,12 +594,14 @@ export function acknowledgeConflict(opId: string) {
 
 export function labelForChip(s?: SyncStatus): string {
   const st = s || getStatus();
-  if (st.state === "syncing") return `Syncing · ${st.pendingOps}`;
+  if (st.state === "syncing") return `Saving… · ${st.pendingOps}`;
   if (st.state === "online" && st.pendingOps === 0) {
-    return st.lastConflicts ? `Online · ${st.lastConflicts} conflict(s)` : "Online · synced";
+    return st.lastConflicts
+      ? `Online · ${st.lastConflicts} need review`
+      : "Online · all saved";
   }
-  if (st.state === "online") return `Online · ${st.pendingOps} pending`;
-  return st.pendingOps ? `Offline · ${st.pendingOps} pending` : "Offline";
+  if (st.state === "online") return `Online · ${st.pendingOps} waiting to sync`;
+  return st.pendingOps ? `Offline · ${st.pendingOps} waiting to sync` : "Offline";
 }
 
 export function start(intervalMs = 8000): () => void {
