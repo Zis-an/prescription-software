@@ -235,23 +235,50 @@ function ensureHost() {
   host.dataset.paper = "a5";
   document.body.appendChild(host);
 
-  if (!document.getElementById("pad-print-style")) {
-    const style = document.createElement("style");
+  // Always refresh print CSS so older sessions pick up blank-page fixes.
+  let style = document.getElementById("pad-print-style") as HTMLStyleElement | null;
+  if (!style) {
+    style = document.createElement("style");
     style.id = "pad-print-style";
-    style.textContent = `
-      @media screen { #pad-print-host { visibility: hidden; } }
-      @media print {
-        body * { visibility: hidden !important; }
-        #pad-print-host, #pad-print-host * { visibility: visible !important; }
-        #pad-print-host {
-          position: absolute !important; left: 0 !important; top: 0 !important;
-          width: 100% !important; z-index: 9999 !important;
-        }
-        .app-header, .toast-host, .wb-overlay { display: none !important; }
-      }
-    `;
     document.head.appendChild(style);
   }
+  style.textContent = `
+    @media screen {
+      #pad-print-host { visibility: hidden; pointer-events: none; }
+    }
+    @media print {
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+      /* Hide app chrome — do NOT use visibility:hidden on body * (causes blank PDF pages). */
+      body > *:not(#pad-print-host) { display: none !important; }
+      #pad-print-host {
+        display: block !important;
+        position: static !important;
+        left: auto !important;
+        top: auto !important;
+        width: auto !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+        z-index: auto !important;
+        visibility: visible !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      #pad-print-host .sheet {
+        page-break-after: avoid !important;
+        break-after: avoid-page !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+      }
+    }
+  `;
   return host;
 }
 
@@ -288,10 +315,43 @@ export async function renderToHost(payload: ReturnType<typeof buildPayload>) {
   return host;
 }
 
+async function waitForPrintAssets(host: HTMLElement, ms = 1200) {
+  const imgs = [...host.querySelectorAll("img")].filter((img) => {
+    const el = img as HTMLImageElement;
+    return !!el.src && !el.complete;
+  }) as HTMLImageElement[];
+  if (!imgs.length) {
+    await new Promise((r) => setTimeout(r, 120));
+    return;
+  }
+  await Promise.race([
+    Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+          })
+      )
+    ),
+    new Promise((r) => setTimeout(r, ms)),
+  ]);
+}
+
 export async function printPad(ctx: PadCtx) {
+  window.dispatchEvent(new Event("cos:stop-dictation"));
   const payload = buildPayload(ctx);
-  await renderToHost(payload);
-  await new Promise((r) => setTimeout(r, 80));
+  const host = await renderToHost(payload);
+  // Ensure A5/A4 page box matches the sheet (QR + footer stay on one page).
+  const paper = payload.meta?.paper === "a4" ? "A4" : "A5";
+  let pageStyle = document.getElementById("pad-page-style") as HTMLStyleElement | null;
+  if (!pageStyle) {
+    pageStyle = document.createElement("style");
+    pageStyle.id = "pad-page-style";
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent = `@page { size: ${paper} portrait; margin: 8mm; }`;
+  await waitForPrintAssets(host);
   if (window.clinicalOSDesktop?.print) {
     await window.clinicalOSDesktop.print({ printBackground: true });
   } else {

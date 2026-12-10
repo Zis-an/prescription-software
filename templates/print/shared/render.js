@@ -114,7 +114,9 @@
   }
 
   function qrMarkup(payload) {
-    if (!payload) return "";
+    if (!payload) {
+      return `<div class="qr-fallback" style="width:68px;height:68px;font-size:8px;line-height:1.2;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;border:1px solid #ccc;background:#fafafa">No share link</div>`;
+    }
     const safe = encodeURIComponent(payload);
     const short = escapeHtml(payload.length > 48 ? payload.slice(0, 45) + "…" : payload);
     // Online QR image; onerror → offline text fallback (URL still in title).

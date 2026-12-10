@@ -152,6 +152,7 @@ export function WorkbenchPage() {
   const [pedMgPerKg, setPedMgPerKg] = useState("15");
   const [pedLiquid, setPedLiquid] = useState("");
   const [pedHint, setPedHint] = useState("");
+  const [otherChamberHint, setOtherChamberHint] = useState("");
   const sigInputRef = useRef<HTMLInputElement | null>(null);
   const selectGenRef = useRef(0);
   const selectedRef = useRef(selected);
@@ -180,17 +181,38 @@ export function WorkbenchPage() {
   const refreshQueue = useCallback(async (): Promise<QueueRow[]> => {
     if (!chamberId) {
       setQueue([]);
+      setOtherChamberHint("");
       return [];
     }
     try {
       const rows = await api.listQueue(chamberId);
       setQueue(rows);
+      // If this chamber is empty, hint when another assigned chamber has today's queue.
+      if (!rows.length && session?.chambers?.length) {
+        const others = session.chambers.filter((c) => c.id !== chamberId);
+        const hits: string[] = [];
+        for (const c of others.slice(0, 4)) {
+          try {
+            const q = await api.listQueue(c.id);
+            if (q.length) hits.push(`${c.name} (${q.length})`);
+          } catch {
+            /* ignore */
+          }
+        }
+        setOtherChamberHint(
+          hits.length
+            ? `Queue is on another chamber: ${hits.join(", ")}. Switch the header chamber dropdown to match Assistant.`
+            : ""
+        );
+      } else {
+        setOtherChamberHint("");
+      }
       return rows;
     } catch (ex) {
       toast(ex instanceof Error ? ex.message : "Queue load failed", "err");
       return [];
     }
-  }, [chamberId, toast]);
+  }, [chamberId, toast, session?.chambers]);
 
   useEffect(() => {
     void refreshQueue();
@@ -911,7 +933,22 @@ export function WorkbenchPage() {
           {!chamberId ? (
             <p className="muted empty-hint">No chamber on session.</p>
           ) : queue.length === 0 ? (
-            <p className="muted empty-hint">No patients waiting.</p>
+            <p className="muted empty-hint">
+              No patients in this chamber&apos;s queue today.
+              {chamber ? (
+                <>
+                  {" "}
+                  Active: <strong>{chamber.name}</strong>. Match the chamber on Assistant,
+                  then click Refresh. Creating a patient alone is not enough — use Add to queue.
+                </>
+              ) : null}
+              {otherChamberHint ? (
+                <>
+                  <br />
+                  {otherChamberHint}
+                </>
+              ) : null}
+            </p>
           ) : (
             <ul className="queue-list">
               {queue.map((row) => (
@@ -1598,6 +1635,10 @@ export function WorkbenchPage() {
                   ))}
                 </div>
               </div>
+              <p className="muted small" style={{ margin: "0 0 6px" }}>
+                Pick a Quick test (fills name/unit) → type or Mic the value → Attach lab. Both name and
+                value are required.
+              </p>
               <div className="actions-row">
                 <input
                   className="header-select"
@@ -1788,6 +1829,7 @@ export function WorkbenchPage() {
                 type="button"
                 title="Open WhatsApp with prescription link"
                 onClick={() => {
+                  window.dispatchEvent(new Event("cos:stop-dictation"));
                   const wa = buildWhatsAppShareUrl({
                     phone: patient?.phone,
                     shareUrl: lastShare.url,

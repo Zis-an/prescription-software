@@ -49,7 +49,9 @@ body {
   .sheet {
     margin: 0;
     box-shadow: none;
-    page-break-after: always;
+    /* Single Rx pad — avoid forcing an extra blank page after the sheet */
+    page-break-after: avoid;
+    break-after: avoid-page;
   }
   .sheet.a4 { width: 210mm; min-height: auto; }
   .sheet.a5 { width: 148mm; min-height: auto; }

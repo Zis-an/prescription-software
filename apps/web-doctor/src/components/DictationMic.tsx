@@ -29,6 +29,24 @@ type Props = {
   preferLang?: DictationLang;
 };
 
+const FATAL_SPEECH_ERRORS = new Set([
+  "not-allowed",
+  "service-not-allowed",
+  "audio-capture",
+  "network",
+]);
+
+async function ensureMicPermission(): Promise<boolean> {
+  if (!navigator.mediaDevices?.getUserMedia) return true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function DictationMic({
   mode = "text",
   value = "",
@@ -41,6 +59,7 @@ export function DictationMic({
   const [lang, setLang] = useState<DictationLang>(() => preferLang || loadDictationLang());
   const recRef = useRef<SpeechRec | null>(null);
   const stopRequested = useRef(false);
+  const fatalError = useRef(false);
   const valueRef = useRef(value);
   const langRef = useRef(lang);
   const modeRef = useRef(mode);
@@ -60,16 +79,26 @@ export function DictationMic({
     if (preferLang) setLang(preferLang);
   }, [preferLang]);
 
+  function hardStop() {
+    stopRequested.current = true;
+    try {
+      recRef.current?.abort?.();
+      recRef.current?.stop();
+    } catch {
+      /* ignore */
+    }
+    recRef.current = null;
+    setListening(false);
+  }
+
   useEffect(() => {
+    const onGlobalStop = () => hardStop();
+    window.addEventListener("cos:stop-dictation", onGlobalStop);
     return () => {
-      stopRequested.current = true;
-      try {
-        recRef.current?.abort?.();
-        recRef.current?.stop();
-      } catch {
-        /* ignore */
-      }
+      window.removeEventListener("cos:stop-dictation", onGlobalStop);
+      hardStop();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!allowed) return null;
@@ -109,17 +138,28 @@ export function DictationMic({
     valueRef.current = next;
   }
 
-  function startRecognition() {
+  async function startRecognition() {
     const SR = getSpeechRecognition();
     if (!SR) {
       toast("Voice dictation needs a microphone (desktop app or Chromium browser)", "err");
       return;
     }
 
+    const micOk = await ensureMicPermission();
+    if (!micOk) {
+      toast(
+        "Microphone permission blocked — allow mic for this app in Windows Privacy → Microphone, then try again",
+        "err"
+      );
+      return;
+    }
+
     stopRequested.current = false;
+    fatalError.current = false;
     const rec = new SR();
     rec.lang = langRef.current;
-    // Continuous + interim: catch longer phrases; we only commit finals.
+    // Continuous catches longer phrases; we only commit finals.
+    // Fatal errors must set stopRequested so onend does not restart forever.
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 5;
@@ -136,14 +176,29 @@ export function DictationMic({
 
     rec.onerror = (ev) => {
       const code = String(ev?.error || "");
+      if (code === "aborted") return;
+      if (FATAL_SPEECH_ERRORS.has(code) || code === "not-allowed") {
+        fatalError.current = true;
+        stopRequested.current = true;
+      }
       if (code === "no-speech") {
-        toast("No speech heard — click Mic and speak again", "err");
-      } else if (code === "audio-capture") {
-        toast("Microphone unavailable — check Windows privacy settings", "err");
-      } else if (code === "not-allowed") {
-        toast("Microphone permission blocked", "err");
-      } else if (code && code !== "aborted") {
-        toast("Dictation error — try again", "err");
+        // Common end-of-utterance signal in continuous mode — do not spam; allow restart.
+        return;
+      }
+      if (code === "audio-capture") {
+        toast("Microphone unavailable — check Windows Privacy → Microphone", "err");
+      } else if (code === "not-allowed" || code === "service-not-allowed") {
+        toast(
+          "Microphone permission blocked — allow mic for Clinical OS / this browser, then click Mic again",
+          "err"
+        );
+      } else if (code === "network") {
+        toast("Speech service needs network — check internet and try again", "err");
+      } else if (code) {
+        toast("Dictation error — click Mic to stop, then try again", "err");
+        // Unknown errors: stop the restart loop to avoid toast storms.
+        fatalError.current = true;
+        stopRequested.current = true;
       }
       setListening(false);
     };
@@ -153,8 +208,7 @@ export function DictationMic({
     };
 
     rec.onend = () => {
-      // Chromium often ends continuous sessions; auto-restart until user stops.
-      if (!stopRequested.current) {
+      if (!stopRequested.current && !fatalError.current) {
         try {
           rec.start();
           return;
@@ -177,8 +231,7 @@ export function DictationMic({
         "ok"
       );
     } catch {
-      setListening(false);
-      recRef.current = null;
+      hardStop();
       toast("Could not start microphone", "err");
     }
   }
@@ -189,16 +242,10 @@ export function DictationMic({
       return;
     }
     if (listening) {
-      stopRequested.current = true;
-      try {
-        recRef.current?.stop();
-      } catch {
-        /* ignore */
-      }
-      setListening(false);
+      hardStop();
       return;
     }
-    startRecognition();
+    void startRecognition();
   }
 
   const langTag = dictationLangLabel(lang);
@@ -229,6 +276,7 @@ export function DictationMic({
       }
       onClick={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         toggle(e);
       }}
     >

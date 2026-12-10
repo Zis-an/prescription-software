@@ -4,18 +4,30 @@
  */
 
 function speechCtor() {
-  return (
-    window.SpeechRecognition ||
-    window.webkitSpeechRecognition ||
-    null
-  );
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
 function normalizeSex(transcript) {
-  const t = transcript.toLowerCase().trim();
-  if (/\b(female|woman|girl|f)\b/.test(t)) return "female";
-  if (/\b(male|man|boy|m)\b/.test(t) && !/\bfemale\b/.test(t)) return "male";
-  if (/\b(other|others|non[-\s]?binary|prefer not|unspecified)\b/.test(t)) return "others";
+  const t = String(transcript || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[.,!?;:]+$/g, "");
+  if (!t) return null;
+  if (
+    /\b(female|woman|girl|lady|mehela|mahila|মহিলা|নারী|মেয়ে|মেয়ে)\b/.test(t) ||
+    /^f$/.test(t)
+  ) {
+    return "female";
+  }
+  if (
+    (/\b(male|man|boy|gentleman|purush|পুরুষ)\b/.test(t) || /^m$/.test(t)) &&
+    !/\bfemale\b/.test(t)
+  ) {
+    return "male";
+  }
+  if (/\b(other|others|non[-\s]?binary|prefer not|unspecified|অন্যান্য)\b/.test(t)) {
+    return "others";
+  }
   return null;
 }
 
@@ -29,30 +41,38 @@ export function applyTranscriptToControl(el, transcript) {
   if (!el || !raw) return false;
 
   if (el.tagName === "SELECT") {
-    const sex = el.name === "sex" ? normalizeSex(raw) : null;
+    const sex = el.name === "sex" || el.dataset.voiceMode === "sex" ? normalizeSex(raw) : null;
     if (sex) {
       const opt = [...el.options].find((o) => o.value.toLowerCase() === sex);
       if (opt) {
         el.value = opt.value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
         return true;
       }
     }
-    const lower = raw.toLowerCase();
+    const lower = raw.toLowerCase().replace(/[.,!?;:]+$/g, "");
     const byText = [...el.options].find(
       (o) =>
         o.value.toLowerCase() === lower ||
-        o.textContent.trim().toLowerCase() === lower
+        o.textContent.trim().toLowerCase() === lower ||
+        o.textContent.trim().toLowerCase().startsWith(lower)
     );
     if (byText) {
       el.value = byText.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       return true;
     }
     return false;
   }
 
-  if (el.type === "number" || el.name === "ageYears" || el.name === "feeBdt" || el.name === "pulse") {
+  if (
+    el.type === "number" ||
+    el.name === "ageYears" ||
+    el.name === "feeBdt" ||
+    el.name === "pulse"
+  ) {
     const n = extractNumber(raw);
     if (!n) return false;
     el.value = n;
@@ -70,9 +90,12 @@ export function applyTranscriptToControl(el, transcript) {
 
 let activeRec = null;
 let activeBtn = null;
+let stopRequested = false;
 
 function stopActive() {
+  stopRequested = true;
   try {
+    activeRec?.abort?.();
     activeRec?.stop();
   } catch {
     /* ignore */
@@ -86,7 +109,18 @@ function stopActive() {
   }
 }
 
-export function startDictationFor(el, btn) {
+async function ensureMicPermission() {
+  if (!navigator.mediaDevices?.getUserMedia) return true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function startDictationFor(el, btn) {
   const SR = speechCtor();
   if (!SR) {
     window.alert(
@@ -101,17 +135,58 @@ export function startDictationFor(el, btn) {
     return;
   }
   stopActive();
+  stopRequested = false;
+
+  const micOk = await ensureMicPermission();
+  if (!micOk) {
+    window.alert(
+      "Microphone permission blocked. Allow the mic for this browser/app under Windows Privacy → Microphone, then try again."
+    );
+    return;
+  }
 
   const rec = new SR();
   rec.lang = "en-US";
+  rec.continuous = false;
   rec.interimResults = false;
-  rec.maxAlternatives = 1;
+  rec.maxAlternatives = 3;
   rec.onresult = (ev) => {
-    const said = ev.results?.[0]?.[0]?.transcript || "";
-    applyTranscriptToControl(el, said);
+    let best = "";
+    let bestScore = -1;
+    const row = ev.results?.[0];
+    if (row) {
+      for (let i = 0; i < row.length; i++) {
+        const alt = row[i];
+        const conf = typeof alt.confidence === "number" ? alt.confidence : 0.7;
+        if (conf > bestScore) {
+          bestScore = conf;
+          best = alt.transcript || "";
+        }
+      }
+    }
+    const ok = applyTranscriptToControl(el, best);
+    if (!ok) {
+      window.alert(
+        el.name === "sex"
+          ? `Heard “${best || "…"}” — say Male, Female, or Others`
+          : `Could not apply “${best || "…"}” to this field`
+      );
+    }
   };
-  rec.onerror = () => stopActive();
-  rec.onend = () => stopActive();
+  rec.onerror = (ev) => {
+    const code = String(ev?.error || "");
+    stopActive();
+    if (code === "not-allowed" || code === "service-not-allowed") {
+      window.alert("Microphone permission blocked. Allow mic access and try again.");
+    } else if (code === "audio-capture") {
+      window.alert("Microphone unavailable. Check Windows Privacy → Microphone.");
+    } else if (code && code !== "aborted" && code !== "no-speech") {
+      window.alert("Dictation error — try again.");
+    }
+  };
+  rec.onend = () => {
+    if (!stopRequested) stopActive();
+  };
 
   activeRec = rec;
   activeBtn = btn;
@@ -130,28 +205,36 @@ export function startDictationFor(el, btn) {
 function wrapControl(el) {
   if (el.dataset.voiceReady === "1") return;
   if (el.type === "password" || el.type === "hidden" || el.type === "checkbox") return;
-  if (el.id === "chamber") return; // chamber picker is not dictated
+  if (el.id === "chamber" || el.id === "patient") return; // pickers, not free dictation
 
   const host = el.closest("label.field") || el.parentElement;
-  if (!host || host.querySelector(".voice-mic")) {
+  if (!host) {
+    el.dataset.voiceReady = "1";
+    return;
+  }
+  if (host.querySelector(":scope > .voice-mic, :scope > .field-head .voice-mic")) {
     el.dataset.voiceReady = "1";
     return;
   }
 
   el.dataset.voiceReady = "1";
+  if (el.name === "sex") el.dataset.voiceMode = "sex";
   host.classList.add("voice-field");
 
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "voice-mic";
   btn.textContent = "Mic";
-  btn.title = "Dictate with headset / mic";
-  btn.setAttribute("aria-label", "Dictate into this field");
+  btn.title =
+    el.name === "sex"
+      ? "Dictate sex — say Male, Female, or Others"
+      : "Dictate with headset / mic";
+  btn.setAttribute("aria-label", el.name === "sex" ? "Dictate sex" : "Dictate into this field");
   btn.setAttribute("aria-pressed", "false");
   btn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    startDictationFor(el, btn);
+    void startDictationFor(el, btn);
   });
 
   const span = host.querySelector(":scope > span");
@@ -168,7 +251,7 @@ function wrapControl(el) {
   el.addEventListener("keydown", (e) => {
     if (e.altKey && (e.key === "m" || e.key === "M")) {
       e.preventDefault();
-      startDictationFor(el, btn);
+      void startDictationFor(el, btn);
     }
   });
 }
