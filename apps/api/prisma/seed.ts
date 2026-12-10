@@ -1765,7 +1765,7 @@ Numbers are also in Helper → Contacts.`,
 
   const downloadUrl =
     process.env.DESKTOP_DOWNLOAD_URL ||
-    "https://updates.clinicalos.local/desktop/ClinicalOS-Setup-0.1.0.exe";
+    `${(process.env.PUBLIC_API_URL || "http://127.0.0.1:3001").replace(/\/$/, "")}/updates/desktop/ClinicalOS-Setup-0.1.0.exe`;
   await prisma.desktopRelease.updateMany({
     where: { platform: "win", isLatest: true },
     data: { isLatest: false },

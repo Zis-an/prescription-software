@@ -801,15 +801,59 @@ async function renderReleases() {
       <p class="error">Only SUPER_ADMIN can publish installer URLs.</p>`;
     return;
   }
-  const rows = await api("/releases");
+  const [rows, feed] = await Promise.all([
+    api("/releases"),
+    api("/releases/feed-status").catch(() => null),
+  ]);
+  const feedUrl = feed?.feedUrl || "(API)/updates/desktop";
+  const feedReady = !!feed?.hasLatestYml;
   el.innerHTML = `
     <div class="bar"><h2>Desktop releases</h2></div>
-    <p class="lede muted">Publish the Windows installer URL shown on the public store. Hosting the .exe is ops.</p>
+    <p class="lede muted">Upload the NSIS build onto the API feed so every packaged doctor app can auto-update. Store download CTA uses the same latest release.</p>
 
     <section class="card billing-panel">
       <header class="panel-head">
-        <h3>Publish release</h3>
-        <p class="muted small">Marks as latest unless you uncheck the box.</p>
+        <h3>Update feed status</h3>
+        <p class="muted small">${
+          feedReady
+            ? `Ready — v${escapeHtml(feed.latestYmlVersion || "?")} · ${escapeHtml(String(feed.files?.length || 0))} file(s)`
+            : "No latest.yml yet — publish a feed below or run scripts/publish-desktop-update.ps1"
+        }</p>
+      </header>
+      <p class="url-line"><code>${escapeHtml(feedUrl)}</code></p>
+    </section>
+
+    <section class="card billing-panel">
+      <header class="panel-head">
+        <h3>Publish update feed</h3>
+        <p class="muted small">Upload <code>ClinicalOS-Setup-*.exe</code> + <code>latest.yml</code> from <code>apps/desktop/release/</code>. Optional blockmap for differential updates.</p>
+      </header>
+      <form id="publish-feed" class="stack">
+        <div class="form-grid form-grid-2">
+          <label><span>Installer (.exe)</span><input name="installer" type="file" accept=".exe" required /></label>
+          <label><span>latest.yml</span><input name="latestYml" type="file" accept=".yml,.yaml" required /></label>
+          <label class="span-2"><span>Blockmap (optional)</span><input name="blockmap" type="file" accept=".blockmap" /></label>
+          <label><span>Version override</span><input name="version" placeholder="from latest.yml if empty" /></label>
+          <label class="span-2"><span>Release notes</span><textarea name="releaseNotes" rows="2"></textarea></label>
+          <label class="field field-check">
+            <span>Store download CTA</span>
+            <span class="field-check-control">
+              <input name="isLatest" type="checkbox" checked />
+              <span class="field-check-caption">Mark as latest</span>
+            </span>
+          </label>
+        </div>
+        <div class="panel-actions">
+          <button type="submit">Upload &amp; publish feed</button>
+          <p id="feed-msg" class="muted small" role="status"></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="card billing-panel">
+      <header class="panel-head">
+        <h3>Register URL only</h3>
+        <p class="muted small">If the .exe is already hosted elsewhere, register metadata without uploading.</p>
       </header>
       <form id="create-release" class="stack">
         <div class="form-grid form-grid-2">
@@ -875,6 +919,36 @@ async function renderReleases() {
           : `<div class="card empty-state"><p class="muted">No releases published.</p></div>`
       }
     </section>`;
+
+  document.getElementById("publish-feed").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = document.getElementById("feed-msg");
+    const fd = new FormData();
+    const installer = form.installer?.files?.[0];
+    const latestYml = form.latestYml?.files?.[0];
+    const blockmap = form.blockmap?.files?.[0];
+    if (!installer || !latestYml) {
+      msg.textContent = "Installer and latest.yml are required.";
+      return;
+    }
+    fd.append("installer", installer);
+    fd.append("latestYml", latestYml);
+    if (blockmap) fd.append("blockmap", blockmap);
+    const version = String(form.version?.value || "").trim();
+    if (version) fd.append("version", version);
+    const notes = String(form.releaseNotes?.value || "").trim();
+    if (notes) fd.append("releaseNotes", notes);
+    fd.append("isLatest", form.isLatest?.checked ? "true" : "false");
+    msg.textContent = "Uploading…";
+    try {
+      const res = await apiUpload("/releases/publish-feed", fd);
+      msg.textContent = `Published v${res?.release?.version || "?"} → ${res?.feedUrl || feedUrl}`;
+      await renderReleases();
+    } catch (err) {
+      msg.textContent = err.message || "Upload failed";
+    }
+  });
 
   document.getElementById("create-release").addEventListener("submit", async (e) => {
     e.preventDefault();

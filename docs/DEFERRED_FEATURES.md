@@ -10,8 +10,8 @@ See also: [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md), [`PHASE1_ONE_MONTH_DELIV
 |------|--------|--------|
 | Clinic-day UI acceptance | Outstanding | Non-tech reviewer + Kawsar tick `DEMO_CLINIC_DAY.md` |
 | Live SMS / WhatsApp credit | Outstanding | Buy credit → provider env → `AUTH_OTP_MODE=live` |
-| Hosted desktop update feed | Outstanding | electron-updater foundation exists; needs published `latest.yml` URL |
-| Host real Windows `.exe` for store | Outstanding | `DESKTOP_DOWNLOAD_URL` / Super Admin Releases; same ops as update feed |
+| Hosted desktop update feed | Done (API-hosted) | API serves `GET /updates/desktop`; publish via Admin Releases or `scripts/publish-desktop-update.ps1` — still need a real production `PUBLIC_API_URL` + first field installers |
+| Host real Windows `.exe` for store | Done (path) | Same feed folder; store uses `DesktopRelease.downloadUrl` after publish — production HTTPS host still ops |
 | Live payment gateway | Deferred | Clinic store uses manual bKash/bank + Super Admin Mark paid / Activate until gateway chosen |
 
 ## Partner-dependent

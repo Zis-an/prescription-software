@@ -1,35 +1,56 @@
 # Desktop update feed (electron-updater)
 
-The doctor desktop app uses **electron-updater** with a generic HTTP feed.
+Doctor desktop apps auto-update from a **generic HTTP feed hosted by the Clinical OS API**.
 
-## What is already implemented
+Feed URL (default): `{PUBLIC_API_URL or CLINICAL_OS_API_URL}/updates/desktop`
 
-- `apps/desktop` checks for updates when packaged
-- Env: `CLINICAL_OS_UPDATE_URL` (see `.env.example`)
-- Packaging: `npm run dist:win` in `apps/desktop` produces NSIS installer + `latest.yml`
+## What is implemented
 
-## What you must host (ops)
+- Packaged `apps/desktop` checks the feed on launch and via Help → **Check for updates…**
+- Feed resolution order:
+  1. `CLINICAL_OS_UPDATE_URL` (optional CDN override)
+  2. `{CLINICAL_OS_API_URL}/updates/desktop`
+  3. baked `build.publish.url` in `apps/desktop/package.json` (`http://127.0.0.1:3001/updates/desktop`)
+- API serves files from `apps/api/uploads/desktop-updates/` at **`GET /updates/desktop/*`**
+- Super Admin can upload installer + `latest.yml` in Admin → **Releases** (`POST /releases/publish-feed`)
+- CLI: `scripts/publish-desktop-update.ps1` builds, copies artifacts, optionally registers the store release
+- `GET /releases/feed-status` — ops health for the feed
 
-1. Build a release:
+## Publish a release (every desktop change)
 
 ```powershell
-cd apps\desktop
-npm ci
-npm run dist:win
+# Bump + build + copy into API uploads (register store row if you pass -Token)
+powershell -File scripts/publish-desktop-update.ps1 -Version 0.1.1
+
+# Optional: register DesktopRelease for the public store CTA
+powershell -File scripts/publish-desktop-update.ps1 -SkipBuild -Token $env:COS_ADMIN_TOKEN
 ```
 
-2. Upload these files from `apps/desktop/dist/` (or `release/`) to your feed folder:
+Or in Super Admin → Releases → **Upload & publish feed** (attach `ClinicalOS-Setup-*.exe` + `latest.yml` from `apps/desktop/release/`).
+
+Artifacts required on the feed:
 
 - `latest.yml`
-- the `.exe` installer named in `latest.yml`
-- blockmap if present
+- the `.exe` named inside `latest.yml`
+- `.blockmap` if present (differential updates)
 
-3. Set the public base URL (no trailing file name):
+## Production
 
-```env
-CLINICAL_OS_UPDATE_URL=https://updates.example.com/clinical-os/desktop
+1. Set `PUBLIC_API_URL` to the HTTPS API doctors reach (used when writing download URLs).
+2. Ensure API process can write `uploads/desktop-updates` (or set `DESKTOP_UPDATE_DIR`).
+3. Docker Compose already mounts `./apps/api/uploads` into the API container.
+4. Ship doctors an installer built against that same API (first install). Later updates pull automatically when online; user restarts to apply.
+
+## Verify
+
+```powershell
+# API must be running on :3001
+powershell -File scripts/smoke-desktop-update-feed.ps1
 ```
 
-4. Ship that env with the installer channel / clinic machines.
+## Limits
 
-Until the feed URL is published, auto-update stays idle (expected). Live SMS/OTP is a separate ops step (`AUTH_OTP_MODE=live` + provider credentials).
+- Dev / unpackaged Electron does **not** auto-update (unless `CLINICAL_OS_UPDATE_FORCE=1`).
+- Code edits alone do nothing for clinic PCs until you publish a new version to the feed.
+- Update applies after download + restart (not a live mid-session code patch).
+- Electron main resolves the feed to Nest directly (not the Vite `/api` proxy).

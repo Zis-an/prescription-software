@@ -27,6 +27,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api/, ""),
       },
+      // Desktop update feed (electron-updater) — not under /api
+      "/updates/desktop": {
+        target: "http://127.0.0.1:3001",
+        changeOrigin: true,
+      },
     },
   },
   preview: {

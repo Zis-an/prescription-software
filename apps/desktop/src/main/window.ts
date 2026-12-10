@@ -6,6 +6,7 @@ import {
   resolveDoctorPage,
   resolvePanelLoadTarget,
 } from "./paths";
+import { resolveApiBase } from "./resolve-api-base";
 
 export interface CreateWindowOptions {
   entry: string;
@@ -28,30 +29,8 @@ function iconPath() {
   return path.join(__dirname, "..", "..", "resources", "icon.png");
 }
 
-/** Prefer Vite same-origin `/api` when the window is on a localhost Vite port. */
-function resolveInjectedApiUrl(pageUrl?: string): string {
-  if (process.env.CLINICAL_OS_API_URL) {
-    return process.env.CLINICAL_OS_API_URL.replace(/\/$/, "");
-  }
-  const candidates = [
-    pageUrl || "",
-    process.env.CLINICAL_OS_URL || "",
-  ];
-  for (const raw of candidates) {
-    const m = raw.match(/^(https?:\/\/(?:localhost|127\.0\.0\.1)):(\d+)\b/i);
-    if (m) {
-      const port = Number(m[2]);
-      // Doctor :5177, role panels :5173–5176, store :5180 — all proxy /api → Nest
-      if ((port >= 5173 && port <= 5177) || port === 5180) {
-        return `${m[1]}:${port}/api`;
-      }
-    }
-  }
-  return "http://127.0.0.1:3001";
-}
-
 function injectApiUrl(win: BrowserWindow) {
-  const api = resolveInjectedApiUrl(win.webContents.getURL());
+  const api = resolveApiBase(win.webContents.getURL());
   const patient =
     process.env.CLINICAL_OS_PATIENT_URL ||
     "http://127.0.0.1:5175";

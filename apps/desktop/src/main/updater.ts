@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, Notification } from "electron";
 import { autoUpdater, type UpdateInfo } from "electron-updater";
 import { app } from "electron";
+import { resolveUpdateFeedUrl } from "./resolve-api-base";
 
 export type UpdateState = {
   status:
@@ -23,6 +24,7 @@ let state: UpdateState = {
 };
 
 let getWindow: (() => BrowserWindow | null) | null = null;
+let activeFeedUrl = "";
 
 export function getUpdateState(): UpdateState {
   return { ...state };
@@ -42,6 +44,13 @@ function notifyUser(title: string, body: string) {
   }
 }
 
+function applyFeedUrl(): string {
+  const feed = resolveUpdateFeedUrl();
+  activeFeedUrl = feed;
+  autoUpdater.setFeedURL({ provider: "generic", url: feed });
+  return feed;
+}
+
 /** Wire electron-updater. No-op in unpackaged/dev unless CLINICAL_OS_UPDATE_FORCE=1. */
 export function initAutoUpdater(getter: () => BrowserWindow | null): void {
   getWindow = getter;
@@ -52,10 +61,7 @@ export function initAutoUpdater(getter: () => BrowserWindow | null): void {
     return;
   }
 
-  const feed = process.env.CLINICAL_OS_UPDATE_URL?.trim();
-  if (feed) {
-    autoUpdater.setFeedURL({ provider: "generic", url: feed });
-  }
+  applyFeedUrl();
 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -130,13 +136,14 @@ export async function checkForUpdates(interactive: boolean): Promise<UpdateState
         title: "Updates",
         message: "Auto-update is disabled in development builds.",
         detail:
-          "Package a release (`npm run dist:win`) and set CLINICAL_OS_UPDATE_URL to your generic feed.",
+          "Package a release (`npm run dist:win`), publish with scripts/publish-desktop-update.ps1, then install the .exe. Dev shells never auto-update.",
       });
     }
     return getUpdateState();
   }
 
   try {
+    applyFeedUrl();
     setState({ status: "checking", message: "Checking for updates…" });
     const result = await autoUpdater.checkForUpdates();
     if (!result?.updateInfo && interactive && state.status === "not-available") {
@@ -145,6 +152,7 @@ export async function checkForUpdates(interactive: boolean): Promise<UpdateState
         type: "info",
         title: "Updates",
         message: "You are on the latest version.",
+        detail: `Feed: ${activeFeedUrl}`,
       });
     }
     if (state.status === "downloaded" && interactive) {
@@ -167,7 +175,6 @@ export async function checkForUpdates(interactive: boolean): Promise<UpdateState
 }
 
 function feedHint() {
-  return process.env.CLINICAL_OS_UPDATE_URL
-    ? `Feed: ${process.env.CLINICAL_OS_UPDATE_URL}`
-    : "Set CLINICAL_OS_UPDATE_URL or electron-builder publish.url for a generic update feed.";
+  const feed = activeFeedUrl || resolveUpdateFeedUrl();
+  return `Feed: ${feed}\nPublish a build with scripts/publish-desktop-update.ps1 (API must serve /updates/desktop/latest.yml).`;
 }

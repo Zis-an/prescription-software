@@ -1,9 +1,16 @@
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { existsSync, mkdirSync } from "node:fs";
 import { AppModule } from "./app.module";
+import {
+  desktopUpdateRoot,
+  ensureDesktopUpdateRoot,
+  feedPublicPrefix,
+} from "./releases/desktop-update.store";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   const origins = (process.env.CORS_ORIGINS || "*")
     .split(",")
@@ -23,12 +30,29 @@ async function bootstrap() {
     })
   );
 
+  // electron-updater generic feed: latest.yml + NSIS (+ blockmap)
+  const updateRoot = ensureDesktopUpdateRoot();
+  if (!existsSync(updateRoot)) mkdirSync(updateRoot, { recursive: true });
+  app.useStaticAssets(desktopUpdateRoot(), {
+    prefix: feedPublicPrefix(),
+    setHeaders: (res, filePath) => {
+      // Installers / yml must be fetchable cross-origin from Electron.
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cache-Control", "public, max-age=60");
+      if (String(filePath).endsWith(".yml")) {
+        res.setHeader("Content-Type", "text/yaml; charset=utf-8");
+      }
+    },
+  });
+
   const port = Number(process.env.API_PORT || 3001);
   // Bind IPv4 explicitly — Windows Vite/Electron clients use 127.0.0.1; IPv6-only :: breaks them.
   const host = process.env.API_HOST || "0.0.0.0";
   await app.listen(port, host);
   // eslint-disable-next-line no-console
-  console.log(`Clinical OS API listening on ${host}:${port} (${process.env.INSTANCE_ID || "api"})`);
+  console.log(
+    `Clinical OS API listening on ${host}:${port} (${process.env.INSTANCE_ID || "api"}); update feed ${feedPublicPrefix()} → ${updateRoot}`
+  );
 }
 
 bootstrap();

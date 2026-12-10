@@ -59,7 +59,7 @@ On branch `client-demo` (starter surfaces only — not the full product):
 | **Helper / diagnose** | Floating doctor chat that answers “how do I…?” and translates technical errors | Support non-tech users in-app | Nice-to-have; not the clinic-day loop |
 | **Library as product promise** | Marketing the full guidelines/journals shelf as a finished content product | Long-term teaching/reference value | Anatomy studio is in scope; full content catalog is not |
 | **BMDC external** | Call a partner API to verify BM&DC registration numbers | Trust / regulator alignment | Partner URL not available; format check is enough for now |
-| **Hosted .exe / update feed** | Published Windows installer + electron-updater `latest.yml` URL | Real installs and auto-update in the field | Demo runs from this PC / LAN Vite |
+| **Hosted .exe / update feed** | API serves `/updates/desktop`; publish via Admin or `publish-desktop-update.ps1` | Real installs and auto-update in the field | Still need production `PUBLIC_API_URL` + first clinic `.exe` ship |
 | **Advanced CDSS** | Deep drug–drug / pregnancy / renal dosing alerts | Clinical safety product | Only light inline alerts exist; depth is Phase 2 |
 | **Pharmacy / patient production apps** | Full pharmacist verify UI + patient share PWA as shipped products | End-to-end Rx lifecycle outside the chamber | Doctor/assistant/admin prove the chamber loop first |
 | **FHIR-as-product** | Selling FHIR Bundle export as an integration feature | Hospital / HIE interoperability | API foundation exists; not a client demo pillar |
