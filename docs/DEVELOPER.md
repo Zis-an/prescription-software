@@ -136,7 +136,9 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, **upload NSIS + `latest.yml`** onto the API feed (`POST /releases/publish-feed`) or register an external URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
 - **Desktop auto-update feed:** Packaged Electron uses electron-updater against **`GET /updates/desktop`** (files under `apps/api/uploads/desktop-updates/`, override `DESKTOP_UPDATE_DIR`). Quiet checks after boot, hourly (`CLINICAL_OS_UPDATE_INTERVAL_MS`), and on wake; downloads in background; toast can restart or update installs on quit (no blocking dialog). Feed URL defaults to `{CLINICAL_OS_API_URL}/updates/desktop` (or `CLINICAL_OS_UPDATE_URL` / `PUBLIC_API_URL`). Publish with `scripts/publish-desktop-update.ps1` or Admin → Releases. See [`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md).
 - **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
-- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use Chromium Web Speech — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Sex select includes **Others**. Primary path is the **desktop app** (Electron grants `media`/mic in-session; Windows Privacy → Microphone must allow Clinical OS). Browser Chromium also works with a one-time mic prompt.
+- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use Chromium Web Speech — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Doctor mic uses **continuous listening**, **maxAlternatives + clinical scoring**, a **confidence gate**, overlap-aware merge, and EN/BN pronunciation repair maps (Shift+click language; Advice BN prefers `bn-BD`). Sex select includes **Others**. Primary path is the **desktop app** (Electron grants `media`/mic in-session; Windows Privacy → Microphone must allow Clinical OS). Browser Chromium also works with a one-time mic prompt.
+- **Phase 2 clinical assist**: workbench CDSS (`cdss.ts`) covers allergy/class, duplicates, curated DDI, pregnancy/lactation, renal/hepatic — and now **lab-aware** cues from attached `lab_observations` (`labHints.ts` quick picks + H/L/N inference + Flags suggestions). Visit-flow chips near Sign+print (auto WhatsApp / next patient; optional WA without phone).
+- **Doctor help slice**: handwritten **signature upload** (local `cos.doctor.signature.v1` → `prescriber.signatureDataUrl` via pad `data-logo`); **personal templates** (`+ Save mine`); **pediatric mg/kg helper** (age &lt; 12); **visit timeline** (Re-Rx); **follow-ups due** list in queue panel (`listMyPrescriptions` + `followUps.ts`). Smoke: `node scripts/smoke-doctor-assist.mjs`.
 - Seed ships sample guidelines / 3D anatomy / case studies / journals / how-tos + support phone numbers.
 
 ### 4.3 Still planned / ops
@@ -448,10 +450,14 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 | Sync conflict board (admin) | Done — cases + ack/close (`GET/PATCH /sync/conflicts`) |
 | Desktop auto-update | Done — API feed + quiet hourly/wake checks; toast restart / install-on-quit; Admin + publish script |
 | Doctor hassle UX | Done (additive) — remember-PC login / password unlock; allergy chips; WhatsApp + auto-next after sign; Ctrl+Enter; friendlier sync chip |
-| Phase 2 CDSS depth | Done (foundation) — DDI, pregnancy/lactation, renal/hepatic, duplicates; clinical Flags chips |
-| Lab / LIS attach | Done (foundation) — `lab_observations`, patient labs API, LIS ingest, workbench attach |
-| Bangla dictation | Done — Mic·EN/BN via Shift+click (Web Speech `bn-BD`) |
-| Visit-flow toggles | Done — Shortcuts (?) panel: auto WhatsApp / auto next patient |
+| Phase 2 CDSS depth | Done — DDI, pregnancy/lactation, renal/hepatic, duplicates; lab-aware renal/hepatic/glycemic; Flags chips |
+| Lab / LIS attach | Done — `lab_observations`, patient labs API, LIS ingest, workbench quick picks + flag inference + CDSS feed |
+| Bangla dictation | Done — continuous Mic·EN/BN, confidence/alternatives, clinical pronunciation repair; Advice BN defaults `bn-BD` |
+| Visit-flow toggles | Done — After-sign chips + Shortcuts (?): WhatsApp / next patient / WA without phone |
+| Doctor signature on pad | Done — Upload sign in workbench header; prints via `signatureDataUrl` |
+| Personal Rx templates | Done — `+ Save mine` / ★ chips (this PC) |
+| Pediatric mg/kg helper | Done — additive row when age &lt; 12 |
+| Visit timeline + follow-ups due | Done — timeline Re-Rx; queue-panel due list |
 | Optional PgBouncer | Done — `docker-compose.pgbouncer.yml` + `infra/pgbouncer/` |
 | Doctor Helper (text/voice ask + contacts) | Done — `POST /helper/ask`, Helper dock in web-doctor |
 | Helper system diagnose (plain English) | Done — `POST /helper/diagnose`, migration/API error translation |
@@ -561,6 +567,8 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-10 | Doctor help: signature, personal templates, ped dose, timeline, follow-ups |
+| 2026-12-10 | Phase 2 polish: dictation accuracy + lab-aware CDSS |
 | 2026-12-10 | Phase 2 CDSS/lab/dictation/visit toggles |
 | 2026-12-10 | Phase 2 foundations: CDSS depth, lab/LIS, BN dictation, visit toggles |
 | 2026-12-10 | Doctor hassle UX additives + docs |
@@ -726,7 +734,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-10T10:45:04Z`
+- Snapshot time (UTC): `2026-12-10T11:01:51Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

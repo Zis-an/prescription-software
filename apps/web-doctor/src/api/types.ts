@@ -191,6 +191,7 @@ export interface Prescription {
   authoredOn: string;
   shareToken?: string;
   verifyCode?: string;
+  patient?: { id: string; name: string; phone?: string };
   medications: Array<{
     drugId: string;
     medicineId?: string;

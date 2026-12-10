@@ -6,10 +6,33 @@ import { DictationMic } from "../components/DictationMic";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
 import { cdssBlockingAlerts, evaluateCdss } from "../lib/cdss";
+import {
+  clearDoctorSignature,
+  fileToSignatureDataUrl,
+  loadDoctorSignature,
+  saveDoctorSignature,
+} from "../lib/doctorSignature";
 import { localRxForPatient, upsertLocalPatient, upsertLocalRx } from "../lib/ehr";
 import { openExternal } from "../lib/desktop";
+import { filterFollowUpsDue, followUpLabel } from "../lib/followUps";
+import {
+  inferLabFlag,
+  LAB_QUICK,
+  suggestedConditionsFromLabs,
+} from "../lib/labHints";
 import * as metrics from "../lib/metrics";
 import { printPad } from "../lib/padPrint";
+import {
+  computePedDose,
+  isPediatricAge,
+  PED_LIQUID_STRENGTHS,
+} from "../lib/pedDose";
+import {
+  deletePersonalTemplate,
+  loadPersonalTemplates,
+  savePersonalTemplate,
+  type PersonalTemplate,
+} from "../lib/personalTemplates";
 import {
   applyLastUsed,
   loadPrefs,
@@ -32,6 +55,7 @@ import {
   RX_TEMPLATES,
   addDaysIso,
   templateById,
+  type RxTemplate,
 } from "../lib/rxTemplates";
 import { getOrgPublicCached, loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
@@ -120,10 +144,37 @@ export function WorkbenchPage() {
   const [labUnit, setLabUnit] = useState("");
   const [labBusy, setLabBusy] = useState(false);
   const [visitPrefs, setVisitPrefs] = useState(() => loadVisitFlowPrefs());
+  const [signature, setSignature] = useState(() => loadDoctorSignature());
+  const [personalTpls, setPersonalTpls] = useState<PersonalTemplate[]>(() =>
+    loadPersonalTemplates()
+  );
+  const [followUps, setFollowUps] = useState<ReturnType<typeof filterFollowUpsDue>>([]);
+  const [pedMgPerKg, setPedMgPerKg] = useState("15");
+  const [pedLiquid, setPedLiquid] = useState("");
+  const [pedHint, setPedHint] = useState("");
+  const sigInputRef = useRef<HTMLInputElement | null>(null);
   const selectGenRef = useRef(0);
+  const selectedRef = useRef(selected);
+  const queueRef = useRef(queue);
+  const alertsLenRef = useRef(0);
+  const onSignRef = useRef<(opts?: { forceCdss?: boolean }) => Promise<void>>(async () => undefined);
+  const applyTemplateRef = useRef<(id: string) => Promise<void>>(async () => undefined);
+  const selectRowRef = useRef<(row: QueueRow, idxDelta?: number) => Promise<void>>(async () => undefined);
 
-  const cdssAll = useMemo(() => evaluateCdss(patient, lines), [patient, lines]);
-  const alerts = useMemo(() => cdssBlockingAlerts(patient, lines), [patient, lines]);
+  const cdssAll = useMemo(
+    () => evaluateCdss(patient, lines, { labs }),
+    [patient, lines, labs]
+  );
+  const alerts = useMemo(
+    () => cdssBlockingAlerts(patient, lines, { labs }),
+    [patient, lines, labs]
+  );
+  const labFlagSuggestions = useMemo(() => {
+    if (!patient) return [] as string[];
+    const suggested = suggestedConditionsFromLabs(labs);
+    const have = new Set((patient.conditions || []).map((c) => c.toLowerCase()));
+    return suggested.filter((s) => !have.has(s.toLowerCase()));
+  }, [patient, labs]);
   const prefs = useMemo(() => loadPrefs(), [prefsTick]);
 
   const refreshQueue = useCallback(async (): Promise<QueueRow[]> => {
@@ -153,6 +204,24 @@ export function WorkbenchPage() {
     }, 20_000);
     return () => window.clearInterval(t);
   }, [chamberId, refreshQueue]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const rows = await api.listMyPrescriptions(80);
+        if (!cancelled) setFollowUps(filterFollowUpsDue(rows));
+      } catch (ex) {
+        if (!cancelled) {
+          setFollowUps([]);
+          toast(ex instanceof Error ? ex.message : "Follow-up list failed", "err");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [chamberId, lastShare?.id, toast]);
 
   useEffect(() => {
     void loadOrgPublic().then(() => setOrgTick((n) => n + 1));
@@ -282,27 +351,42 @@ export function WorkbenchPage() {
 
   async function addLabRow() {
     if (!patient) return;
-    if (!labName.trim() || !labValue.trim()) {
+    const name = labName.trim();
+    const value = labValue.trim();
+    const unit = labUnit.trim();
+    if (!name || !value) {
       toast("Lab name and value required", "err");
       return;
     }
+    const flag = inferLabFlag(name, value, unit || undefined) || undefined;
     setLabBusy(true);
     try {
       const row = await api.createPatientLab(patient.id, {
-        name: labName.trim(),
-        value: labValue.trim(),
-        unit: labUnit.trim() || undefined,
+        name,
+        value,
+        unit: unit || undefined,
+        flag,
       });
       setLabs((prev) => [row, ...prev]);
       setLabName("");
       setLabValue("");
       setLabUnit("");
-      toast("Lab result attached", "ok");
+      toast(
+        flag ? `Lab attached · flag ${flag}` : "Lab result attached",
+        "ok"
+      );
     } catch (ex) {
       toast(ex instanceof Error ? ex.message : "Lab save failed", "err");
     } finally {
       setLabBusy(false);
     }
+  }
+
+  async function applySuggestedLabFlag(label: string) {
+    if (!patient) return;
+    const next = [...(patient.conditions || [])];
+    if (!next.some((c) => c.toLowerCase() === label.toLowerCase())) next.push(label);
+    await applyConditions(next);
   }
 
   async function afterSignShareAndNext(share: {
@@ -314,13 +398,16 @@ export function WorkbenchPage() {
   }) {
     const prefsFlow = loadVisitFlowPrefs();
     if (prefsFlow.autoWhatsApp && share.url && getOrgPublicCached().features.share) {
-      const wa = buildWhatsAppShareUrl({
-        phone: share.patientPhone,
-        shareUrl: share.url,
-        verifyCode: share.code,
-        patientName: share.patientName,
-      });
-      if (wa) void openExternal(wa);
+      const hasPhone = !!String(share.patientPhone || "").trim();
+      if (hasPhone || prefsFlow.whatsAppWithoutPhone) {
+        const wa = buildWhatsAppShareUrl({
+          phone: share.patientPhone,
+          shareUrl: share.url,
+          verifyCode: share.code,
+          patientName: share.patientName,
+        });
+        if (wa) void openExternal(wa);
+      }
     }
     if (!prefsFlow.autoNextPatient || !chamberId) return;
     const rows = await refreshQueue();
@@ -428,8 +515,12 @@ export function WorkbenchPage() {
     metrics.track("drug_add", { medicineId: hit.medicineId });
   }
 
+  function resolveTemplate(id: string): RxTemplate | PersonalTemplate | null {
+    return templateById(id) || personalTpls.find((t) => t.id === id) || null;
+  }
+
   async function applyTemplate(id: string) {
-    const tpl = templateById(id);
+    const tpl = resolveTemplate(id);
     if (!tpl) return;
     if (!patient) {
       toast("Select a patient from today’s queue first, then apply a template", "err");
@@ -463,7 +554,8 @@ export function WorkbenchPage() {
         toast(err instanceof Error ? err.message : "Medicine search failed", "err");
       }
     }
-    if (added.length) setLines(added);
+    // Always replace lines so a failed catalog search cannot leave leftover meds.
+    setLines(added);
     metrics.track("template_apply", { templateId: id, added: added.length });
     if (missing.length && !added.length) {
       toast(
@@ -475,6 +567,72 @@ export function WorkbenchPage() {
     } else {
       toast(`Template: ${tpl.label}`, "ok");
     }
+  }
+
+  function onSavePersonalTemplate() {
+    if (!lines.length) {
+      toast("Add medicines before saving a personal template", "err");
+      return;
+    }
+    const label = window.prompt("Name this template (saved on this PC)", diagnosis || complaint || "My Rx");
+    if (label == null) return;
+    let days: number | null = null;
+    if (followUp && /^\d{4}-\d{2}-\d{2}$/.test(followUp)) {
+      const target = new Date(`${followUp}T00:00:00`);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      days = Math.max(0, Math.round((target.getTime() - today.getTime()) / 86_400_000));
+    }
+    const tpl = savePersonalTemplate({
+      label,
+      chiefComplaint: complaint,
+      diagnosis,
+      advice,
+      adviceBn,
+      followUpDays: Number.isFinite(days as number) ? days : null,
+      lines,
+    });
+    setPersonalTpls(loadPersonalTemplates());
+    toast(`Saved template · ${tpl.label}`, "ok");
+  }
+
+  async function onSignatureFile(file: File | null) {
+    if (!file) return;
+    try {
+      const dataUrl = await fileToSignatureDataUrl(file);
+      const saved = saveDoctorSignature(dataUrl, session?.doctor?.name);
+      setSignature(saved);
+      toast("Signature saved — it will print on the pad", "ok");
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : "Signature upload failed", "err");
+    }
+  }
+
+  function applyPedDoseToFirstLine() {
+    if (!patient?.weightKg) {
+      toast("Add patient weight (kg) first", "err");
+      return;
+    }
+    const mg = Number(pedMgPerKg);
+    const liquid = pedLiquid ? Number(pedLiquid) : null;
+    const result = computePedDose({
+      weightKg: patient.weightKg,
+      mgPerKg: mg,
+      liquidMgPer5ml: liquid,
+    });
+    if (!result) {
+      toast("Check mg/kg (and weight)", "err");
+      return;
+    }
+    setPedHint(result.detail);
+    if (!lines.length) {
+      toast(`Suggested: ${result.doseText} — add a medicine, then Apply again`, "info");
+      return;
+    }
+    setLines((prev) =>
+      prev.map((l, i) => (i === 0 ? { ...l, dose: result.doseText } : l))
+    );
+    toast(`Dose set on first line · ${result.doseText}`, "ok");
   }
 
   async function printSigned(rxMeta: {
@@ -675,11 +833,18 @@ export function WorkbenchPage() {
     }
   }
 
+  selectedRef.current = selected;
+  queueRef.current = queue;
+  alertsLenRef.current = alerts.length;
+  onSignRef.current = onSign;
+  applyTemplateRef.current = applyTemplate;
+  selectRowRef.current = selectRow;
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        void onSign();
+        void onSignRef.current();
         return;
       }
       if (isTypingTarget(e.target)) {
@@ -696,25 +861,28 @@ export function WorkbenchPage() {
       }
       if (e.key === "n" || e.key === "j") {
         e.preventDefault();
-        if (selected) void selectRow(selected, 1);
-        else if (queue[0]) void selectRow(queue[0]);
+        const cur = selectedRef.current;
+        const q = queueRef.current;
+        if (cur) void selectRowRef.current(cur, 1);
+        else if (q[0]) void selectRowRef.current(q[0]);
       }
       if (e.key === "p" || e.key === "k") {
         e.preventDefault();
-        if (selected) void selectRow(selected, -1);
+        const cur = selectedRef.current;
+        if (cur) void selectRowRef.current(cur, -1);
       }
       if (/^[1-6]$/.test(e.key)) {
         const tpl = RX_TEMPLATES[Number(e.key) - 1];
         if (tpl) {
           e.preventDefault();
-          void applyTemplate(tpl.id);
+          void applyTemplateRef.current(tpl.id);
         }
       }
       if (e.key === "y" || e.key === "Y") {
-        if (alerts.length) {
+        if (alertsLenRef.current) {
           e.preventDefault();
           setForceCdss(true);
-          void onSign({ forceCdss: true });
+          void onSignRef.current({ forceCdss: true });
         }
       }
       if (e.key === "Escape") {
@@ -724,8 +892,7 @@ export function WorkbenchPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, queue, alerts.length]);
+  }, []);
 
   const conflictCount = listConflicts().filter(
     (c) => c.resolution === "server_wins" || c.resolution === "dead_letter"
@@ -764,6 +931,23 @@ export function WorkbenchPage() {
               ))}
             </ul>
           )}
+          {followUps.length ? (
+            <div className="followup-due" style={{ marginTop: 12 }}>
+              <div className="chip-row">
+                <span className="chip-label">Follow-ups</span>
+                <span className="muted small">due / upcoming</span>
+              </div>
+              <ul className="muted small" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                {followUps.slice(0, 8).map((fu) => (
+                  <li key={fu.id}>
+                    <strong>{fu.patientName}</strong> · {fu.followUpDate} ·{" "}
+                    {followUpLabel(fu.daysUntil)}
+                    {fu.diagnosis ? ` · ${fu.diagnosis}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
         <div className="panel-brand">
           <PharmaSpotlight key={orgTick} variant="workbench" />
@@ -799,6 +983,42 @@ export function WorkbenchPage() {
                 <option value="bn">বাংলা</option>
               </select>
             </label>
+            <div className="sig-upload" title="Handwritten signature for printed pad">
+              <input
+                ref={sigInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  e.target.value = "";
+                  void onSignatureFile(f);
+                }}
+              />
+              {signature?.dataUrl ? (
+                <img className="sig-thumb" src={signature.dataUrl} alt="Your signature" />
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => sigInputRef.current?.click()}
+              >
+                {signature ? "Change sign" : "Upload sign"}
+              </button>
+              {signature ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    clearDoctorSignature();
+                    setSignature(null);
+                    toast("Signature cleared", "ok");
+                  }}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -807,6 +1027,7 @@ export function WorkbenchPage() {
             <strong>{patient.name}</strong>
             <span>
               {patient.ageYears != null ? `${patient.ageYears}y` : "—"} · {patient.sex || "—"}
+              {patient.weightKg != null ? ` · ${patient.weightKg} kg` : ""}
             </span>
             <span>{patient.phone || "no phone"}</span>
             {patient.allergies?.length ? (
@@ -818,6 +1039,53 @@ export function WorkbenchPage() {
         ) : (
           <p className="muted empty-hint">Select a patient from the queue (N/J next, P/K prev).</p>
         )}
+
+        {patient && isPediatricAge(patient.ageYears) ? (
+          <div className="ped-dose-row" style={{ marginTop: 8, marginBottom: 10 }}>
+            <div className="chip-row">
+              <span className="chip-label">Ped dose</span>
+              <span className="muted small">
+                {patient.weightKg != null
+                  ? `mg/kg helper · ${patient.weightKg} kg`
+                  : "Add weight on patient chart for mg/kg"}
+              </span>
+            </div>
+            <div className="actions-row">
+              <input
+                className="header-select"
+                style={{ width: 72 }}
+                value={pedMgPerKg}
+                onChange={(e) => setPedMgPerKg(e.target.value)}
+                aria-label="mg per kg"
+                title="mg/kg"
+                placeholder="mg/kg"
+              />
+              <select
+                className="header-select"
+                style={{ minWidth: 160 }}
+                value={pedLiquid}
+                onChange={(e) => setPedLiquid(e.target.value)}
+                aria-label="Liquid strength"
+              >
+                <option value="">Tablet / mg only</option>
+                {PED_LIQUID_STRENGTHS.map((s) => (
+                  <option key={s.label} value={String(s.mgPer5ml)}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={patient.weightKg == null}
+                onClick={() => applyPedDoseToFirstLine()}
+              >
+                Apply to 1st line
+              </button>
+            </div>
+            {pedHint ? <p className="muted small" style={{ margin: "4px 0 0" }}>{pedHint}</p> : null}
+          </div>
+        ) : null}
 
         {patient ? (
           <div className="chip-row" style={{ marginBottom: 10 }}>
@@ -915,12 +1183,38 @@ export function WorkbenchPage() {
                 <span className="mono">{i + 1}</span> {t.label}
               </button>
             ))}
+            {personalTpls.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="chip"
+                title="Personal template (this PC) — right-click to delete"
+                onClick={() => void applyTemplate(t.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (!window.confirm(`Delete template “${t.label}”?`)) return;
+                  setPersonalTpls(deletePersonalTemplate(t.id));
+                  toast("Template deleted", "ok");
+                }}
+              >
+                ★ {t.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="chip"
+              title="Save current complaint/diagnosis/meds as a personal template"
+              onClick={() => onSavePersonalTemplate()}
+            >
+              + Save mine
+            </button>
           </div>
         </div>
 
         <p className="voice-hint">
-          Headset dictation: click <strong>Mic</strong> on a field (or Alt+M), speak — text fills automatically.
-          Works in the desktop app (Electron) and browser; allow microphone once if prompted.
+          Headset dictation: click <strong>Mic</strong> (or Alt+M), speak clearly and pause between phrases —
+          continuous listening keeps the field open until you click Mic again. Low-confidence guesses are
+          rejected; Shift+click toggles EN/বাংলা. Works in desktop app and Chromium.
         </p>
         <div className="rx-grid">
           <label className="field">
@@ -1221,7 +1515,15 @@ export function WorkbenchPage() {
               <strong>CDSS</strong>
               <div>
                 {cdssAll.map((a) => (
-                  <div key={a.id}>{a.message}</div>
+                  <div
+                    key={a.id}
+                    style={{
+                      fontWeight: a.severity === "high" ? 600 : undefined,
+                      opacity: a.severity === "info" ? 0.92 : 1,
+                    }}
+                  >
+                    {a.message}
+                  </div>
                 ))}
               </div>
               {alerts.length ? (
@@ -1242,12 +1544,32 @@ export function WorkbenchPage() {
               <div className="chip-row">
                 <span className="chip-label">Labs</span>
                 <span className="muted small">
-                  {labs.length ? `${labs.length} result(s)` : "No labs yet — attach below (LIS-ready)"}
+                  {labs.length
+                    ? `${labs.length} result(s) · feeds CDSS`
+                    : "No labs yet — attach below (LIS-ready)"}
                 </span>
               </div>
+              {labFlagSuggestions.length ? (
+                <div className="chip-row" style={{ marginBottom: 6 }}>
+                  <span className="chip-label">From labs</span>
+                  <div className="seg-group" role="group" aria-label="Suggested clinical flags">
+                    {labFlagSuggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className="chip"
+                        title="Apply suggested Flags from abnormal labs"
+                        onClick={() => void applySuggestedLabFlag(s)}
+                      >
+                        + {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               {labs.length ? (
                 <ul className="muted small" style={{ margin: "4px 0 8px", paddingLeft: 18 }}>
-                  {labs.slice(0, 6).map((lab) => (
+                  {labs.slice(0, 8).map((lab) => (
                     <li key={lab.id}>
                       <strong>{lab.name}</strong>: {lab.value}
                       {lab.unit ? ` ${lab.unit}` : ""}
@@ -1257,6 +1579,25 @@ export function WorkbenchPage() {
                   ))}
                 </ul>
               ) : null}
+              <div className="chip-row" style={{ marginBottom: 6 }}>
+                <span className="chip-label">Quick</span>
+                <div className="seg-group" role="group" aria-label="Common lab tests">
+                  {LAB_QUICK.map((q) => (
+                    <button
+                      key={q.name}
+                      type="button"
+                      className="chip chip-sm"
+                      title={`${q.name} (${q.unit}) — fills name/unit; enter value then Attach`}
+                      onClick={() => {
+                        setLabName(q.name);
+                        setLabUnit(q.unit);
+                      }}
+                    >
+                      {q.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="actions-row">
                 <input
                   className="header-select"
@@ -1273,6 +1614,12 @@ export function WorkbenchPage() {
                   value={labValue}
                   onChange={(e) => setLabValue(e.target.value)}
                   aria-label="Lab value"
+                />
+                <DictationMic
+                  mode="number"
+                  value={labValue}
+                  onTranscript={setLabValue}
+                  label="Dictate lab value"
                 />
                 <input
                   className="header-select"
@@ -1315,7 +1662,12 @@ export function WorkbenchPage() {
           <label className="field">
             <div className="field-head">
               <span>Advice (EN)</span>
-              <DictationMic value={advice} onTranscript={setAdvice} label="Dictate advice EN" />
+              <DictationMic
+                value={advice}
+                onTranscript={setAdvice}
+                label="Dictate advice EN"
+                preferLang="en-US"
+              />
             </div>
             <textarea
               rows={2}
@@ -1327,7 +1679,12 @@ export function WorkbenchPage() {
           <label className="field">
             <div className="field-head">
               <span>Advice (BN)</span>
-              <DictationMic value={adviceBn} onTranscript={setAdviceBn} label="Dictate advice BN" />
+              <DictationMic
+                value={adviceBn}
+                onTranscript={setAdviceBn}
+                label="Dictate advice BN"
+                preferLang="bn-BD"
+              />
             </div>
             <textarea
               rows={2}
@@ -1356,6 +1713,33 @@ export function WorkbenchPage() {
             <input type="date" value={followUp} onChange={(e) => setFollowUp(e.target.value)} />
           </label>
 
+          <div className="chip-row" style={{ marginBottom: 8 }}>
+            <span className="chip-label">After sign</span>
+            <div className="seg-group" role="group" aria-label="Visit flow after sign">
+              <button
+                type="button"
+                className={`chip ${visitPrefs.autoWhatsApp ? "active" : ""}`}
+                title="Open WhatsApp with Rx link after Sign+print"
+                onClick={() =>
+                  setVisitPrefs(saveVisitFlowPrefs({ autoWhatsApp: !visitPrefs.autoWhatsApp }))
+                }
+              >
+                WhatsApp
+              </button>
+              <button
+                type="button"
+                className={`chip ${visitPrefs.autoNextPatient ? "active" : ""}`}
+                title="Open next waiting patient after Sign+print"
+                onClick={() =>
+                  setVisitPrefs(
+                    saveVisitFlowPrefs({ autoNextPatient: !visitPrefs.autoNextPatient })
+                  )
+                }
+              >
+                Next patient
+              </button>
+            </div>
+          </div>
           <div className="actions-row">
             <button
               className="btn"
@@ -1462,21 +1846,30 @@ export function WorkbenchPage() {
           ) : null}
 
           {history.length ? (
-            <div>
-              <h3 style={{ fontSize: "0.95rem" }}>Recent Rx (local + API)</h3>
-              <ul className="muted small">
-                {history.slice(0, 5).map((rx) => (
-                  <li key={rx.id}>
-                    {String(rx.authoredOn).slice(0, 10)} · {rx.diagnosis || "—"} ·{" "}
-                    {rx.verifyCode || "local"}
+            <div className="visit-timeline">
+              <h3 style={{ fontSize: "0.95rem" }}>Visit timeline</h3>
+              <ol className="timeline-list muted small">
+                {history.slice(0, 8).map((rx) => (
+                  <li key={rx.id} className="timeline-item">
+                    <div>
+                      <strong>{String(rx.authoredOn).slice(0, 10)}</strong>
+                      {" · "}
+                      {rx.diagnosis || rx.chiefComplaint || "—"}
+                      {rx.followUpDate ? ` · FU ${String(rx.followUpDate).slice(0, 10)}` : ""}
+                      {" · "}
+                      {(rx.medications || []).length} med
+                      {(rx.medications || []).length === 1 ? "" : "s"}
+                      {rx.verifyCode ? ` · ${rx.verifyCode}` : ""}
+                    </div>
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn btn-ghost btn-sm"
                       onClick={() => {
                         setComplaint(rx.chiefComplaint || "");
                         setDiagnosis(rx.diagnosis || "");
                         setAdvice(rx.advice || "");
                         setAdviceBn(rx.adviceBn || "");
+                        if (rx.followUpDate) setFollowUp(String(rx.followUpDate).slice(0, 10));
                         setLines(
                           (rx.medications || []).map((m) => ({
                             key: `${m.drugId}-${Math.random().toString(16).slice(2)}`,
@@ -1492,13 +1885,14 @@ export function WorkbenchPage() {
                           }))
                         );
                         metrics.track("rerx", { rxId: rx.id });
+                        toast("Re-Rx loaded — review then Sign + print", "ok");
                       }}
                     >
                       Re-Rx
                     </button>
                   </li>
                 ))}
-              </ul>
+              </ol>
             </div>
           ) : null}
 
@@ -1588,9 +1982,28 @@ export function WorkbenchPage() {
                 <span className="field-check-caption">Open next waiting patient</span>
               </span>
             </label>
+            <label className="field field-check">
+              <span>WhatsApp</span>
+              <span className="field-check-control">
+                <input
+                  type="checkbox"
+                  checked={visitPrefs.whatsAppWithoutPhone}
+                  onChange={(e) =>
+                    setVisitPrefs(
+                      saveVisitFlowPrefs({ whatsAppWithoutPhone: e.target.checked })
+                    )
+                  }
+                />
+                <span className="field-check-caption">
+                  Still open WhatsApp if patient has no phone
+                </span>
+              </span>
+            </label>
             <p className="muted small">
-              Mic: Shift+click toggles English / বাংলা dictation. CDSS includes DDI + pregnancy/renal
-              flags.
+              Mic: continuous listen · confidence gate · clinical pronunciation repair · Shift+click
+              EN/বাংলা. Upload sign (header) prints on the pad. Save mine stores personal templates
+              on this PC. Ped dose shows under age &lt; 12. Visit timeline + follow-ups due are
+              additive. CDSS uses Flags + labs.
             </p>
             <p className="muted small">Phase D metrics (local):</p>
             <pre className="metrics-pre">{metrics.report()}</pre>

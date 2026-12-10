@@ -1,5 +1,6 @@
 /** PadRender print bridge — same contract as clinical-os-doctor/pad-print.js */
 
+import { loadDoctorSignature } from "./doctorSignature";
 import {
   formatDurationDays,
   formatFrequency,
@@ -139,7 +140,7 @@ export function buildPayload(ctx: PadCtx) {
       qualification: String(doctor?.qualification || ""),
       bmdc: String(doctor?.bmdc || doctor?.bmdcNumber || "—"),
       phone: String(doctor?.phone || ""),
-      signatureDataUrl: "",
+      signatureDataUrl: loadDoctorSignature()?.dataUrl || "",
     },
     chamber: {
       name: String(chamber?.name || "Chamber"),

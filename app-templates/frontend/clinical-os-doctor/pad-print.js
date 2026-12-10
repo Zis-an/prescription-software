@@ -102,7 +102,16 @@
         qualification: doctor?.qualification || "",
         bmdc: doctor?.bmdc || doctor?.bmdcNumber || "—",
         phone: doctor?.phone || "",
-        signatureDataUrl: "",
+        signatureDataUrl: (function () {
+          try {
+            const raw = localStorage.getItem("cos.doctor.signature.v1");
+            if (!raw) return "";
+            const parsed = JSON.parse(raw);
+            return parsed && parsed.dataUrl ? String(parsed.dataUrl) : "";
+          } catch (_) {
+            return "";
+          }
+        })(),
       },
       chamber: {
         name: chamber?.name || "Chamber",

@@ -1,4 +1,5 @@
 import type { Patient, RxLineDraft } from "../api/types";
+import { summarizeLabHints, type LabLike } from "./labHints";
 
 export type CdssSeverity = "high" | "medium" | "info";
 
@@ -6,6 +7,10 @@ export type CdssAlert = {
   id: string;
   severity: CdssSeverity;
   message: string;
+};
+
+export type CdssOptions = {
+  labs?: LabLike[];
 };
 
 const PENICILLIN_RE =
@@ -60,9 +65,13 @@ function push(
   out.push({ id, severity, message });
 }
 
-/** Phase 2 CDSS: allergy, duplicates, DDI, pregnancy/lactation, renal/hepatic. */
-export function evaluateCdss(patient: Patient | null, lines: RxLineDraft[]): CdssAlert[] {
-  if (!patient || !lines.length) return [];
+/** Phase 2 CDSS: allergy, duplicates, DDI, pregnancy/lactation, renal/hepatic, labs. */
+export function evaluateCdss(
+  patient: Patient | null,
+  lines: RxLineDraft[],
+  options: CdssOptions = {}
+): CdssAlert[] {
+  if (!patient) return [];
   const out: CdssAlert[] = [];
   const seen = new Set<string>();
   const allergies = (patient.allergies || []).map((a) => a.toLowerCase());
@@ -70,7 +79,50 @@ export function evaluateCdss(patient: Patient | null, lines: RxLineDraft[]): Cds
   const hasNsaidAllergy = allergies.some((a) => /nsaid|ibuprofen|aspirin|asa/.test(a));
   const hasSulfaAllergy = allergies.some((a) => /sulfa|sulfonamide/.test(a));
   const flags = condFlags(patient);
+  const labHints = summarizeLabHints(options.labs || []);
+  // Labs can elevate renal/hepatic caution even before the doctor ticks Flags.
+  const renalActive = flags.renal || labHints.renal;
+  const hepaticActive = flags.hepatic || labHints.hepatic;
   const hayLines = lineHay(lines);
+
+  // Lab-only informational nudges (even with empty Rx)
+  for (const msg of labHints.messages) {
+    push(out, seen, "info", `lab-${msg}`, msg);
+  }
+  if (labHints.renal && !flags.renal) {
+    push(
+      out,
+      seen,
+      "info",
+      "lab-suggest-ckd",
+      "Info · Labs suggest renal impairment — consider ticking CKD under Flags"
+    );
+  }
+  if (labHints.hepatic && !flags.hepatic) {
+    push(
+      out,
+      seen,
+      "info",
+      "lab-suggest-hep",
+      "Info · Labs suggest hepatic signal — consider ticking Hepatic impairment"
+    );
+  }
+  if (labHints.diabetes) {
+    push(
+      out,
+      seen,
+      "info",
+      "lab-glycemic",
+      "Info · Glycemic labs elevated — confirm diabetes plan / metformin renal fit"
+    );
+  }
+
+  if (!lines.length) {
+    const rankEmpty: Record<CdssSeverity, number> = { high: 0, medium: 1, info: 2 };
+    return out.sort(
+      (a, b) => rankEmpty[a.severity] - rankEmpty[b.severity] || a.message.localeCompare(b.message)
+    );
+  }
 
   // Allergy / class
   for (const { line, hay } of hayLines) {
@@ -239,8 +291,8 @@ export function evaluateCdss(patient: Patient | null, lines: RxLineDraft[]): Cds
     }
   }
 
-  // Renal / hepatic
-  if (flags.renal) {
+  // Renal / hepatic (Flags and/or abnormal labs)
+  if (renalActive) {
     for (const { line, hay } of hayLines) {
       if (METFORMIN_RE.test(hay)) {
         push(
@@ -280,7 +332,7 @@ export function evaluateCdss(patient: Patient | null, lines: RxLineDraft[]): Cds
       }
     }
   }
-  if (flags.hepatic) {
+  if (hepaticActive) {
     for (const { line, hay } of hayLines) {
       if (/\b(paracetamol|acetaminophen|napa|statin|atorvastatin|methotrexate|valproate)\b/i.test(hay)) {
         push(
@@ -292,6 +344,38 @@ export function evaluateCdss(patient: Patient | null, lines: RxLineDraft[]): Cds
         );
       }
     }
+  }
+
+  // Extra DDI / class checks
+  if (any(ACEI_RE).length && nsaids.length) {
+    push(
+      out,
+      seen,
+      "medium",
+      "ddi-ace-nsaid",
+      "Medium · ACEI + NSAID — renal / hyperkalemia risk (esp. with diuretic)"
+    );
+  }
+  if (
+    any(/\b(ciprofloxacin|levofloxacin|ofloxacin)\b/i).length &&
+    any(WARFARIN_RE).length
+  ) {
+    push(
+      out,
+      seen,
+      "medium",
+      "ddi-fq-warfarin",
+      "Medium · Fluoroquinolone + warfarin — monitor INR / bleeding"
+    );
+  }
+  if (any(METFORMIN_RE).length && labHints.diabetes && labHints.renal) {
+    push(
+      out,
+      seen,
+      "high",
+      "lab-met-renal",
+      "High · Metformin with glycemic labs + renal signal — confirm eGFR before continue"
+    );
   }
 
   // Pediatric weight hint
@@ -310,14 +394,22 @@ export function evaluateCdss(patient: Patient | null, lines: RxLineDraft[]): Cds
 }
 
 /** String messages for callers that only need text (high/medium block sign). */
-export function cdssAlerts(patient: Patient | null, lines: RxLineDraft[]): string[] {
-  return evaluateCdss(patient, lines)
+export function cdssAlerts(
+  patient: Patient | null,
+  lines: RxLineDraft[],
+  options: CdssOptions = {}
+): string[] {
+  return evaluateCdss(patient, lines, options)
     .filter((a) => a.severity === "high" || a.severity === "medium")
     .map((a) => a.message);
 }
 
-export function cdssBlockingAlerts(patient: Patient | null, lines: RxLineDraft[]): CdssAlert[] {
-  return evaluateCdss(patient, lines).filter(
+export function cdssBlockingAlerts(
+  patient: Patient | null,
+  lines: RxLineDraft[],
+  options: CdssOptions = {}
+): CdssAlert[] {
+  return evaluateCdss(patient, lines, options).filter(
     (a) => a.severity === "high" || a.severity === "medium"
   );
 }

@@ -206,6 +206,7 @@ function mapQueueRow(row: Record<string, unknown>): QueueRow {
 
 function mapPrescription(rx: Record<string, unknown>): Prescription {
   const lines = (rx.lines as Array<Record<string, unknown>>) || [];
+  const patientRaw = rx.patient as Record<string, unknown> | undefined;
   return {
     id: String(rx.id),
     patientId: String(rx.patientId),
@@ -219,6 +220,13 @@ function mapPrescription(rx: Record<string, unknown>): Prescription {
     authoredOn: String(rx.signedAt || rx.createdAt || new Date().toISOString()),
     shareToken: rx.shareToken ? String(rx.shareToken) : undefined,
     verifyCode: rx.verifyCode ? String(rx.verifyCode) : undefined,
+    patient: patientRaw
+      ? {
+          id: String(patientRaw.id || rx.patientId || ""),
+          name: String(patientRaw.name || ""),
+          phone: patientRaw.phone != null ? String(patientRaw.phone) : undefined,
+        }
+      : undefined,
     medications: lines.map((l, i) => ({
       drugId: String(l.medicineId || l.externalId || `line-${i}`),
       medicineId: l.medicineId ? String(l.medicineId) : undefined,
@@ -506,6 +514,15 @@ export async function updateQueueStatus(id: string, status: string) {
 export async function prescriptionsForPatient(patientId: string): Promise<Prescription[]> {
   const rows = await request<Array<Record<string, unknown>>>(
     `/prescriptions?patientId=${encodeURIComponent(patientId)}&take=30`
+  );
+  return rows.map(mapPrescription);
+}
+
+/** Doctor-scoped recent signed Rx (includes patient for follow-up due list). */
+export async function listMyPrescriptions(take = 80): Promise<Prescription[]> {
+  const limit = Math.min(Math.max(Number(take) || 80, 1), 100);
+  const rows = await request<Array<Record<string, unknown>>>(
+    `/prescriptions?take=${limit}`
   );
   return rows.map(mapPrescription);
 }

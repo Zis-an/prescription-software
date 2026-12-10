@@ -219,6 +219,16 @@ table.meds th {
   font-size: 0.9em;
 }
 
+.sign-line .sig-img {
+  display: block;
+  max-height: 42px;
+  max-width: 160px;
+  width: auto;
+  height: auto;
+  margin: 0 auto 2px;
+  object-fit: contain;
+}
+
 .qr-box {
   width: 72px;
   text-align: center;

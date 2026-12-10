@@ -7,11 +7,17 @@ export type VisitFlowPrefs = {
   autoWhatsApp: boolean;
   /** After Sign+print, open the next waiting patient. */
   autoNextPatient: boolean;
+  /**
+   * When WhatsApp auto-open is on but the patient has no phone,
+   * still open wa.me without a prefilled number (doctor picks contact).
+   */
+  whatsAppWithoutPhone: boolean;
 };
 
 const DEFAULTS: VisitFlowPrefs = {
   autoWhatsApp: true,
   autoNextPatient: true,
+  whatsAppWithoutPhone: true,
 };
 
 export function loadVisitFlowPrefs(): VisitFlowPrefs {
@@ -22,6 +28,7 @@ export function loadVisitFlowPrefs(): VisitFlowPrefs {
     return {
       autoWhatsApp: parsed.autoWhatsApp !== false,
       autoNextPatient: parsed.autoNextPatient !== false,
+      whatsAppWithoutPhone: parsed.whatsAppWithoutPhone !== false,
     };
   } catch {
     return { ...DEFAULTS };
