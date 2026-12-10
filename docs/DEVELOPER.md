@@ -134,7 +134,7 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **Rx line controls:** dose Mic sits **inline** with the dose input (not stacked); dose / frequency / days / Remove share one control rhythm so the medicine row stays level (grid columns `minmax(0, …)` so the frequency field cannot overlap days). **Frequency / duration / Instr chips use plain words** (not OD/BID/TID). Prescription **Language** (`en` | `bn`) drives those chip labels, the frequency dropdown, signed line text (`instructions` + `instructionsBn`), and pad print — English **or** Bengali, not both stacked on chips. Advice EN/BN fields stay dual (pad can print both). Old abbreviations still normalize when loading saved lines (`apps/web-doctor/src/lib/frequency.ts`).
 - **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight + search bind** (optional, independent): Admin **Pharma bind** uses catalog **facet comboboxes** (`GET /medicines/facets?field=brand|generic|company`) — brand/generic/company must be picked from DGDA catalog, not free-typed. **`pharmaBindRules[]`** holds many product pins (one doctor can be on Amodis + Seclo + more); search uses `pharmaBindsForDoctor`. Flat `pharmaBind*` fields stay synced to rule `[0]` for older clients. **Spotlight** (`sponsor*` image/title/caption) is a separate screen ad on doctor workbench/login; never printed. Legacy `sponsorCompany` migrates into `pharmaBindCompany`. `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.
 - **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, **upload NSIS + `latest.yml`** onto the API feed (`POST /releases/publish-feed`) or register an external URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
-- **Desktop auto-update feed:** Packaged Electron uses electron-updater against **`GET /updates/desktop`** (files under `apps/api/uploads/desktop-updates/`, override `DESKTOP_UPDATE_DIR`). Feed URL defaults to `{CLINICAL_OS_API_URL}/updates/desktop` (or `CLINICAL_OS_UPDATE_URL` / `PUBLIC_API_URL`). Publish with `scripts/publish-desktop-update.ps1` or Admin → Releases. See [`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md).
+- **Desktop auto-update feed:** Packaged Electron uses electron-updater against **`GET /updates/desktop`** (files under `apps/api/uploads/desktop-updates/`, override `DESKTOP_UPDATE_DIR`). Quiet checks after boot, hourly (`CLINICAL_OS_UPDATE_INTERVAL_MS`), and on wake; downloads in background; toast can restart or update installs on quit (no blocking dialog). Feed URL defaults to `{CLINICAL_OS_API_URL}/updates/desktop` (or `CLINICAL_OS_UPDATE_URL` / `PUBLIC_API_URL`). Publish with `scripts/publish-desktop-update.ps1` or Admin → Releases. See [`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md).
 - **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
 - **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) use Chromium Web Speech — focus/press **Mic** (or **Alt+M**), speak name/age/sex/complaint/dose/etc., transcript is applied to that control. Sex select includes **Others**. Primary path is the **desktop app** (Electron grants `media`/mic in-session; Windows Privacy → Microphone must allow Clinical OS). Browser Chromium also works with a one-time mic prompt.
 - Seed ships sample guidelines / 3D anatomy / case studies / journals / how-tos + support phone numbers.
@@ -446,7 +446,7 @@ Workbench print is wired (`pad-print.js`); patient share view also offers **Down
 | Patient PDF download (share view) | Done — jsPDF on `web-patient` |
 | Doctor React/Vite shell (`apps/web-doctor`) | Done — pad print, Phase A–D speed UI, EHR merge, conflicts; Electron default |
 | Sync conflict board (admin) | Done — cases + ack/close (`GET/PATCH /sync/conflicts`) |
-| Desktop auto-update | Done — electron-updater; API hosts `/updates/desktop`; Admin upload + `scripts/publish-desktop-update.ps1` |
+| Desktop auto-update | Done — API feed + quiet hourly/wake checks; toast restart / install-on-quit; Admin + publish script |
 | Optional PgBouncer | Done — `docker-compose.pgbouncer.yml` + `infra/pgbouncer/` |
 | Doctor Helper (text/voice ask + contacts) | Done — `POST /helper/ask`, Helper dock in web-doctor |
 | Helper system diagnose (plain English) | Done — `POST /helper/diagnose`, migration/API error translation |
@@ -556,6 +556,8 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-10 | Harden quiet desktop updater (double-init, download skip, offline preserve) |
+| 2026-12-10 | Quiet desktop auto-update: hourly/wake checks, toast restart, install-on-quit |
 | 2026-12-10 | Harden API-hosted desktop update feed + smoke verification |
 | 2026-12-10 | API-hosted desktop update feed at /updates/desktop; publish script + Admin upload |
 | 2026-12-10 | Poster spacing: ink-bottom margins after titles; NEST API : 3001 one line; compact route stack |
@@ -574,6 +576,8 @@ Update the **narrative** sections (not only run the script) if you:
 | 2026-12-09 | Non-tech A4 poster with supersampled print-sharp typography |
 | 2026-12-09 | A4 portrait poster: readable fonts, section purpose, share-token behavior |
 | 2026-12-09 | A4 poster fills page; remove blank footer stretch |
+| 2026-12-10 | Fix quiet updater: no double-init, skip while downloading, preserve offline in-flight state |
+| 2026-12-10 | Quiet desktop updates: hourly/wake checks, toast restart, install-on-quit (no blocking dialog) |
 | 2026-12-10 | Harden update feed: Vite-safe feed URL, BOM YAML parse, upsert releases, smoke script |
 | 2026-12-10 | API-hosted desktop update feed (`/updates/desktop`) + publish script/Admin upload |
 | 2026-12-09 | A4 poster: fill-height store column, content-tight |
@@ -711,7 +715,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-10T10:22:26Z`
+- Snapshot time (UTC): `2026-12-10T10:27:49Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

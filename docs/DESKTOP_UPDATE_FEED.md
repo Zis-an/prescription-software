@@ -6,7 +6,8 @@ Feed URL (default): `{PUBLIC_API_URL or CLINICAL_OS_API_URL}/updates/desktop`
 
 ## What is implemented
 
-- Packaged `apps/desktop` checks the feed on launch and via Help → **Check for updates…**
+- Packaged `apps/desktop` checks the feed shortly after launch, **every hour** while open (override `CLINICAL_OS_UPDATE_INTERVAL_MS`), on wake from sleep, and via Help → **Check for updates…**
+- Updates download in the background. **No blocking dialog** — a toast offers optional restart; otherwise the update installs automatically on quit (`autoInstallOnAppQuit`).
 - Feed resolution order:
   1. `CLINICAL_OS_UPDATE_URL` (optional CDN override)
   2. `{CLINICAL_OS_API_URL}/updates/desktop`
@@ -39,7 +40,7 @@ Artifacts required on the feed:
 1. Set `PUBLIC_API_URL` to the HTTPS API doctors reach (used when writing download URLs).
 2. Ensure API process can write `uploads/desktop-updates` (or set `DESKTOP_UPDATE_DIR`).
 3. Docker Compose already mounts `./apps/api/uploads` into the API container.
-4. Ship doctors an installer built against that same API (first install). Later updates pull automatically when online; user restarts to apply.
+4. Ship doctors an installer built against that same API (first install). Later updates pull automatically when online and apply on quit (or toast click / Help → Check for updates).
 
 ## Verify
 
