@@ -138,7 +138,42 @@ export function DictationMic({
     valueRef.current = next;
   }
 
+  async function startDesktopNativeDictation() {
+    const dictate = window.clinicalOSDesktop?.dictateOnce;
+    if (!dictate) return false;
+    stopRequested.current = false;
+    fatalError.current = false;
+    setListening(true);
+    toast(
+      langRef.current.toLowerCase().startsWith("bn")
+        ? "Listening (Windows) — speak now · বাংলা needs Windows language pack if available"
+        : "Listening (Windows) — speak clearly, then pause",
+      "ok"
+    );
+    try {
+      const result = await dictate({ lang: langRef.current, seconds: 10 });
+      if (stopRequested.current) return true;
+      if (!result?.ok || !result.transcript?.trim()) {
+        toast(result?.error || "No speech heard — click Mic and speak again", "err");
+        return true;
+      }
+      // Desktop SAPI often omits confidence — treat as usable.
+      applyFinalUtterance(result.transcript, 0.85);
+      toast("Dictation captured", "ok");
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : "Windows dictation failed", "err");
+    } finally {
+      setListening(false);
+      recRef.current = null;
+    }
+    return true;
+  }
+
   async function startRecognition() {
+    // Electron Chromium Web Speech almost always fails with "network" (Google STT is Chrome-only).
+    // Prefer Windows System.Speech on desktop — works offline.
+    if (await startDesktopNativeDictation()) return;
+
     const SR = getSpeechRecognition();
     if (!SR) {
       toast("Voice dictation needs a microphone (desktop app or Chromium browser)", "err");
@@ -193,7 +228,10 @@ export function DictationMic({
           "err"
         );
       } else if (code === "network") {
-        toast("Speech service needs network — check internet and try again", "err");
+        toast(
+          "Browser speech needs Chrome’s online service. In the desktop app, restart Clinical OS to use Windows offline dictation — or open doctor in Chrome.",
+          "err"
+        );
       } else if (code) {
         toast("Dictation error — click Mic to stop, then try again", "err");
         // Unknown errors: stop the restart loop to avoid toast storms.

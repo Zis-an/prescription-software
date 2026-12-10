@@ -64,6 +64,16 @@ export interface ClinicalOSDesktopApi {
     version?: string;
     progress?: number;
   }>;
+  /**
+   * Desktop-only: Windows SAPI dictation (works offline).
+   * Prefer this over Chromium Web Speech, which often errors with "network" in Electron.
+   */
+  dictateOnce?: (opts?: { lang?: string; seconds?: number }) => Promise<{
+    ok: boolean;
+    transcript: string;
+    error?: string;
+    engine: string;
+  }>;
 }
 
 declare global {

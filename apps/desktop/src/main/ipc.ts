@@ -12,6 +12,7 @@ import {
   localDbSetOutbox,
 } from "./local-db";
 import { ensureDataDirs, resolveUiRoot } from "./paths";
+import { dictateOnceWindows } from "./speech-win";
 import { checkForUpdates, getUpdateState } from "./updater";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
@@ -126,6 +127,15 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
 
   ipcMain.handle(IpcChannels.UPDATE_STATUS, async () => getUpdateState());
   ipcMain.handle(IpcChannels.UPDATE_CHECK, async () => checkForUpdates(true));
+
+  ipcMain.handle(
+    IpcChannels.DICTATE_ONCE,
+    async (_event, opts?: { lang?: string; seconds?: number }) =>
+      dictateOnceWindows({
+        lang: opts?.lang ? String(opts.lang) : undefined,
+        seconds: opts?.seconds != null ? Number(opts.seconds) : 10,
+      })
+  );
 }
 
 /** Allow main-process code to update sync indicator later */
