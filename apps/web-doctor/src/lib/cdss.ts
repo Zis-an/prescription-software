@@ -124,7 +124,7 @@ export function evaluateCdss(
     );
   }
 
-  // Allergy / class
+  // Allergy / class (quick chips) + free-text allergies (substring / class hints)
   for (const { line, hay } of hayLines) {
     if (hasPenAllergy && PENICILLIN_RE.test(hay)) {
       push(
@@ -147,6 +147,59 @@ export function evaluateCdss(
     if (hasSulfaAllergy && SULFA_RE.test(hay)) {
       push(out, seen, "high", `all-sulfa-${line.key}`, `High · Sulfa allergy risk: ${line.brand}`);
     }
+  }
+  for (const allergy of allergies) {
+    if (!allergy || allergy === "nkda" || allergy.length < 3) continue;
+    const isChipClass =
+      /penicillin|beta-?lactam|nsaid|ibuprofen|aspirin|asa|sulfa|sulfonamide/.test(allergy);
+    for (const { line, hay } of hayLines) {
+      const hayL = hay.toLowerCase();
+      // Free-text: "cephalexin", "metformin", brand names, etc.
+      if (hayL.includes(allergy)) {
+        push(
+          out,
+          seen,
+          "high",
+          `all-text-${allergy}-${line.key}`,
+          `High · Allergy “${allergy}” matches this line: ${line.brand}`
+        );
+        continue;
+      }
+      // Common rare-class wording doctors type by hand
+      if (/cephalo|cefurox|ceftriax|cefixix|cephalex/.test(allergy) && /cef|cephalo/.test(hayL)) {
+        push(
+          out,
+          seen,
+          "high",
+          `all-ceph-${line.key}`,
+          `High · Cephalosporin allergy risk: ${line.brand}`
+        );
+      }
+      if (!isChipClass && /quinolone|cipro|levoflox/.test(allergy) && /floxacin|cipro/.test(hayL)) {
+        push(
+          out,
+          seen,
+          "high",
+          `all-fq-${line.key}`,
+          `High · Quinolone allergy risk: ${line.brand}`
+        );
+      }
+    }
+  }
+  // Document-only custom flags (not pregnancy/renal/hepatic patterns) → info reminder
+  for (const cond of patient.conditions || []) {
+    const c = cond.trim();
+    if (!c) continue;
+    if (/pregnan|gestation|antenatal|lactat|breast\s*feed|nursing|ckd|chronic kidney|renal|dialysis|egfr|creatinine|hepat|cirrhosis|liver|hepatic/i.test(c)) {
+      continue;
+    }
+    push(
+      out,
+      seen,
+      "info",
+      `flag-custom-${c.toLowerCase()}`,
+      `Info · Custom flag on chart: “${c}” — review manually (not in standard CDSS rules)`
+    );
   }
 
   // Duplicate ingredient / brand

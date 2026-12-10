@@ -153,6 +153,8 @@ export function WorkbenchPage() {
   const [pedLiquid, setPedLiquid] = useState("");
   const [pedHint, setPedHint] = useState("");
   const [otherChamberHint, setOtherChamberHint] = useState("");
+  const [customAllergy, setCustomAllergy] = useState("");
+  const [customFlag, setCustomFlag] = useState("");
   const sigInputRef = useRef<HTMLInputElement | null>(null);
   const selectGenRef = useRef(0);
   const selectedRef = useRef(selected);
@@ -361,6 +363,45 @@ export function WorkbenchPage() {
     if (idx >= 0) cur.splice(idx, 1);
     else cur.push(label);
     void applyConditions(cur);
+  }
+
+  function addCustomAllergy() {
+    if (!patient) return;
+    const label = customAllergy.trim();
+    if (!label) {
+      toast("Type a rare allergy name first", "err");
+      return;
+    }
+    if (label.toUpperCase() === "NKDA") {
+      void applyAllergies(["NKDA"]);
+      setCustomAllergy("");
+      return;
+    }
+    const cur = (patient.allergies || []).filter((a) => a.toUpperCase() !== "NKDA");
+    if (cur.some((a) => a.toLowerCase() === label.toLowerCase())) {
+      toast("Allergy already on chart", "info");
+      setCustomAllergy("");
+      return;
+    }
+    void applyAllergies([...cur, label]);
+    setCustomAllergy("");
+  }
+
+  function addCustomFlag() {
+    if (!patient) return;
+    const label = customFlag.trim();
+    if (!label) {
+      toast("Type a flag name first", "err");
+      return;
+    }
+    const cur = [...(patient.conditions || [])];
+    if (cur.some((a) => a.toLowerCase() === label.toLowerCase())) {
+      toast("Flag already on chart", "info");
+      setCustomFlag("");
+      return;
+    }
+    void applyConditions([...cur, label]);
+    setCustomFlag("");
   }
 
   async function refreshLabs(patientId: string) {
@@ -1158,6 +1199,49 @@ export function WorkbenchPage() {
                 </button>
               ) : null}
             </div>
+            <div className="actions-row" style={{ marginTop: 6 }}>
+              <input
+                className="header-select"
+                style={{ minWidth: 140 }}
+                placeholder="Rare allergy (e.g. Cephalexin)"
+                value={customAllergy}
+                onChange={(e) => setCustomAllergy(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustomAllergy();
+                  }
+                }}
+                aria-label="Add custom allergy"
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => addCustomAllergy()}>
+                Add allergy
+              </button>
+            </div>
+            {(patient.allergies || []).filter((a) => a.toUpperCase() !== "NKDA").length ? (
+              <div className="chip-row" style={{ marginTop: 6 }}>
+                <span className="chip-label">On chart</span>
+                <div className="seg-group" role="group" aria-label="Saved allergies">
+                  {(patient.allergies || [])
+                    .filter((a) => a.toUpperCase() !== "NKDA")
+                    .map((a) => (
+                      <button
+                        key={a}
+                        type="button"
+                        className="chip active"
+                        title="Click to remove"
+                        onClick={() =>
+                          void applyAllergies(
+                            (patient.allergies || []).filter((x) => x.toLowerCase() !== a.toLowerCase())
+                          )
+                        }
+                      >
+                        {a} ×
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -1182,6 +1266,43 @@ export function WorkbenchPage() {
                 );
               })}
             </div>
+            <div className="actions-row" style={{ marginTop: 6, width: "100%" }}>
+              <input
+                className="header-select"
+                style={{ minWidth: 140 }}
+                placeholder="Custom flag (e.g. G6PD)"
+                value={customFlag}
+                onChange={(e) => setCustomFlag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustomFlag();
+                  }
+                }}
+                aria-label="Add custom clinical flag"
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => addCustomFlag()}>
+                Add flag
+              </button>
+            </div>
+            {(patient.conditions || []).length ? (
+              <div className="chip-row" style={{ marginTop: 6, width: "100%" }}>
+                <span className="chip-label">On chart</span>
+                <div className="seg-group" role="group" aria-label="Saved clinical flags">
+                  {(patient.conditions || []).map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      className="chip active"
+                      title="Click to remove"
+                      onClick={() => toggleConditionChip(a)}
+                    >
+                      {a} ×
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

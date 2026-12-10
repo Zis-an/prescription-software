@@ -7,6 +7,11 @@ import { initAutoUpdater } from "./updater";
 import { createMainWindow } from "./window";
 
 app.setName("Clinical OS");
+// Helps Windows Privacy → Microphone list this app (packaged builds show "Clinical OS";
+// unpackaged `electron .` often still appears as "Electron").
+if (process.platform === "win32") {
+  app.setAppUserModelId("bd.clinicalos.desktop");
+}
 
 // Single instance — important for offline DB / sync locks later
 const gotLock = app.requestSingleInstanceLock();
@@ -52,7 +57,7 @@ function installMediaPermissions(): void {
       const status = systemPreferences.getMediaAccessStatus("microphone");
       if (status !== "granted") {
         console.warn(
-          `[permissions] Microphone is "${status}" — enable Clinical OS under Windows Settings → Privacy → Microphone for headset dictation.`
+          `[permissions] Microphone is "${status}". Windows Settings → Privacy → Microphone: enable desktop apps, then allow “Clinical OS” (installer) or “Electron” (dev npm start). Browser Mic uses Chrome/Edge in that list.`
         );
       }
     } catch {
