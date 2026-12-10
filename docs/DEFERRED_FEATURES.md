@@ -28,8 +28,8 @@ See also: [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md), [`PHASE1_ONE_MONTH_DELIV
 | Per-doctor / discipline favorites | Done (foundation) | `doctor_medicine_prefs` + `GET/PUT /medicines/prefs`; search boosts favorites by specialty |
 | Full FHIR Bundle export | Done (foundation) | `GET /prescriptions/:id/fhir` R4 Bundle (Patient + Practitioner + MedicationRequest) |
 | CI/CD + staging | Done (foundation) | GitHub Actions CI (API + web-doctor + web-admin + doc sync check); staging env still ops |
-| Advanced CDSS depth | Phase 2 | DDI severity, ped dosing, pregnancy/renal/hepatic |
-| Lab partner / LIS attach | Phase 2+ | Report push into timeline |
+| Advanced CDSS depth | Done (foundation) | Doctor workbench: DDI + pregnancy/lactation + renal/hepatic + duplicates; flags chips; ped weight hint |
+| Lab partner / LIS attach | Done (foundation) | `lab_observations` + `GET/POST /patients/:id/labs` + `POST /labs/lis-ingest`; workbench attach UI |
 | National ID / DGHS pack | Phase 4 | National alignment |
 
 ## Explicitly out of Phase 1 product scope

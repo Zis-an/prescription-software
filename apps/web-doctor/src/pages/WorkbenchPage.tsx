@@ -5,7 +5,7 @@ import { ConflictPanel } from "../components/ConflictPanel";
 import { DictationMic } from "../components/DictationMic";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
-import { cdssAlerts } from "../lib/cdss";
+import { cdssBlockingAlerts, evaluateCdss } from "../lib/cdss";
 import { localRxForPatient, upsertLocalPatient, upsertLocalRx } from "../lib/ehr";
 import { openExternal } from "../lib/desktop";
 import * as metrics from "../lib/metrics";
@@ -35,7 +35,7 @@ import {
 } from "../lib/rxTemplates";
 import { getOrgPublicCached, loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
-import { loadVisitFlowPrefs } from "../lib/visitFlow";
+import { loadVisitFlowPrefs, saveVisitFlowPrefs } from "../lib/visitFlow";
 import { buildWhatsAppShareUrl } from "../lib/whatsappShare";
 import {
   enqueue,
@@ -47,6 +47,7 @@ import {
 } from "../sync/engine";
 
 const ALLERGY_QUICK = ["NKDA", "Penicillin", "Sulfa", "NSAID", "Aspirin"] as const;
+const CONDITION_QUICK = ["Pregnancy", "Lactation", "CKD", "Hepatic impairment"] as const;
 
 function newLine(hit?: MedicineHit): RxLineDraft {
   let line: RxLineDraft = {
@@ -113,9 +114,16 @@ export function WorkbenchPage() {
   const [prefsTick, setPrefsTick] = useState(0);
   const [orgTick, setOrgTick] = useState(0);
   const [history, setHistory] = useState<ReturnType<typeof localRxForPatient>>([]);
+  const [labs, setLabs] = useState<api.LabObservation[]>([]);
+  const [labName, setLabName] = useState("");
+  const [labValue, setLabValue] = useState("");
+  const [labUnit, setLabUnit] = useState("");
+  const [labBusy, setLabBusy] = useState(false);
+  const [visitPrefs, setVisitPrefs] = useState(() => loadVisitFlowPrefs());
   const selectGenRef = useRef(0);
 
-  const alerts = useMemo(() => cdssAlerts(patient, lines), [patient, lines]);
+  const cdssAll = useMemo(() => evaluateCdss(patient, lines), [patient, lines]);
+  const alerts = useMemo(() => cdssBlockingAlerts(patient, lines), [patient, lines]);
   const prefs = useMemo(() => loadPrefs(), [prefsTick]);
 
   const refreshQueue = useCallback(async (): Promise<QueueRow[]> => {
@@ -239,6 +247,64 @@ export function WorkbenchPage() {
     void applyAllergies(withoutNkda);
   }
 
+  async function applyConditions(next: string[]) {
+    if (!patient) return;
+    const cleaned = next.map((a) => a.trim()).filter(Boolean);
+    const unique = [...new Set(cleaned)];
+    try {
+      const updated = await api.updatePatient(patient.id, { conditions: unique });
+      if (updated) {
+        setPatient(updated);
+        upsertLocalPatient(updated);
+        toast(unique.length ? `Flags: ${unique.join(", ")}` : "Clinical flags cleared", "ok");
+      }
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : "Could not save flags", "err");
+    }
+  }
+
+  function toggleConditionChip(label: string) {
+    if (!patient) return;
+    const cur = [...(patient.conditions || [])];
+    const idx = cur.findIndex((a) => a.toLowerCase() === label.toLowerCase());
+    if (idx >= 0) cur.splice(idx, 1);
+    else cur.push(label);
+    void applyConditions(cur);
+  }
+
+  async function refreshLabs(patientId: string) {
+    try {
+      setLabs(await api.listPatientLabs(patientId));
+    } catch {
+      setLabs([]);
+    }
+  }
+
+  async function addLabRow() {
+    if (!patient) return;
+    if (!labName.trim() || !labValue.trim()) {
+      toast("Lab name and value required", "err");
+      return;
+    }
+    setLabBusy(true);
+    try {
+      const row = await api.createPatientLab(patient.id, {
+        name: labName.trim(),
+        value: labValue.trim(),
+        unit: labUnit.trim() || undefined,
+      });
+      setLabs((prev) => [row, ...prev]);
+      setLabName("");
+      setLabValue("");
+      setLabUnit("");
+      toast("Lab result attached", "ok");
+    } catch (ex) {
+      toast(ex instanceof Error ? ex.message : "Lab save failed", "err");
+    } finally {
+      setLabBusy(false);
+    }
+  }
+
   async function afterSignShareAndNext(share: {
     url: string;
     code?: string;
@@ -285,6 +351,7 @@ export function WorkbenchPage() {
     const gen = ++selectGenRef.current;
     setSelected(target);
     setPatient(null);
+    setLabs([]);
     setLastShare(null);
     setForceCdss(false);
     setComplaint("");
@@ -321,6 +388,7 @@ export function WorkbenchPage() {
         upsertLocalPatient(p);
         metrics.startVisit(p.id);
         setHistory(localRxForPatient(p.id));
+        void refreshLabs(p.id);
         try {
           const remote = await api.prescriptionsForPatient(p.id);
           if (gen !== selectGenRef.current) return;
@@ -788,6 +856,30 @@ export function WorkbenchPage() {
           </div>
         ) : null}
 
+        {patient ? (
+          <div className="chip-row" style={{ marginBottom: 10 }}>
+            <span className="chip-label">Flags</span>
+            <div className="seg-group" role="group" aria-label="Clinical flags for CDSS">
+              {CONDITION_QUICK.map((label) => {
+                const active = (patient.conditions || []).some(
+                  (a) => a.toLowerCase() === label.toLowerCase()
+                );
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`chip ${active ? "active" : ""}`}
+                    title="Doctor-only clinical flags (pregnancy / renal / hepatic)"
+                    onClick={() => toggleConditionChip(label)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
         {patient?.chronicMeds?.length ? (
           <div className="chip-row" style={{ marginBottom: 10 }}>
             <span className="chip-label">Chronic</span>
@@ -1124,18 +1216,81 @@ export function WorkbenchPage() {
             ))}
           </div>
 
-          {alerts.length ? (
+          {cdssAll.length ? (
             <div className="banner" role="alert">
               <strong>CDSS</strong>
-              <div>{alerts.map((a) => <div key={a}>{a}</div>)}</div>
-              <label className="small">
+              <div>
+                {cdssAll.map((a) => (
+                  <div key={a.id}>{a.message}</div>
+                ))}
+              </div>
+              {alerts.length ? (
+                <label className="small">
+                  <input
+                    type="checkbox"
+                    checked={forceCdss}
+                    onChange={(e) => setForceCdss(e.target.checked)}
+                  />{" "}
+                  Override high/medium alerts (Y)
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+
+          {patient ? (
+            <div style={{ marginBottom: 12 }}>
+              <div className="chip-row">
+                <span className="chip-label">Labs</span>
+                <span className="muted small">
+                  {labs.length ? `${labs.length} result(s)` : "No labs yet — attach below (LIS-ready)"}
+                </span>
+              </div>
+              {labs.length ? (
+                <ul className="muted small" style={{ margin: "4px 0 8px", paddingLeft: 18 }}>
+                  {labs.slice(0, 6).map((lab) => (
+                    <li key={lab.id}>
+                      <strong>{lab.name}</strong>: {lab.value}
+                      {lab.unit ? ` ${lab.unit}` : ""}
+                      {lab.flag ? ` · ${lab.flag}` : ""}
+                      <span className="muted"> · {String(lab.observedAt).slice(0, 10)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="actions-row">
                 <input
-                  type="checkbox"
-                  checked={forceCdss}
-                  onChange={(e) => setForceCdss(e.target.checked)}
-                />{" "}
-                Override (Y)
-              </label>
+                  className="header-select"
+                  style={{ minWidth: 120 }}
+                  placeholder="Test name"
+                  value={labName}
+                  onChange={(e) => setLabName(e.target.value)}
+                  aria-label="Lab test name"
+                />
+                <input
+                  className="header-select"
+                  style={{ minWidth: 80 }}
+                  placeholder="Value"
+                  value={labValue}
+                  onChange={(e) => setLabValue(e.target.value)}
+                  aria-label="Lab value"
+                />
+                <input
+                  className="header-select"
+                  style={{ minWidth: 64 }}
+                  placeholder="Unit"
+                  value={labUnit}
+                  onChange={(e) => setLabUnit(e.target.value)}
+                  aria-label="Lab unit"
+                />
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  disabled={labBusy}
+                  onClick={() => void addLabRow()}
+                >
+                  {labBusy ? "Saving…" : "Attach lab"}
+                </button>
+              </div>
             </div>
           ) : null}
 
@@ -1406,9 +1561,36 @@ export function WorkbenchPage() {
                 </tr>
               </tbody>
             </table>
+            <p className="muted small">Visit flow (this PC only):</p>
+            <label className="field field-check">
+              <span>After sign</span>
+              <span className="field-check-control">
+                <input
+                  type="checkbox"
+                  checked={visitPrefs.autoWhatsApp}
+                  onChange={(e) =>
+                    setVisitPrefs(saveVisitFlowPrefs({ autoWhatsApp: e.target.checked }))
+                  }
+                />
+                <span className="field-check-caption">Open WhatsApp with Rx link</span>
+              </span>
+            </label>
+            <label className="field field-check">
+              <span>After sign</span>
+              <span className="field-check-control">
+                <input
+                  type="checkbox"
+                  checked={visitPrefs.autoNextPatient}
+                  onChange={(e) =>
+                    setVisitPrefs(saveVisitFlowPrefs({ autoNextPatient: e.target.checked }))
+                  }
+                />
+                <span className="field-check-caption">Open next waiting patient</span>
+              </span>
+            </label>
             <p className="muted small">
-              After sign: WhatsApp share + next waiting patient run automatically (local prefs). Existing
-              buttons are unchanged.
+              Mic: Shift+click toggles English / বাংলা dictation. CDSS includes DDI + pregnancy/renal
+              flags.
             </p>
             <p className="muted small">Phase D metrics (local):</p>
             <pre className="metrics-pre">{metrics.report()}</pre>

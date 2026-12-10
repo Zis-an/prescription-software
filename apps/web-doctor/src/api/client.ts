@@ -434,6 +434,60 @@ export async function updatePatient(id: string, fields: PatientUpdateFields): Pr
   );
 }
 
+export type LabObservation = {
+  id: string;
+  patientId: string;
+  code: string | null;
+  name: string;
+  value: string;
+  unit: string | null;
+  flag: string | null;
+  observedAt: string;
+  source: string;
+  notes: string | null;
+};
+
+function mapLab(row: Record<string, unknown>): LabObservation {
+  return {
+    id: String(row.id),
+    patientId: String(row.patientId),
+    code: row.code != null ? String(row.code) : null,
+    name: String(row.name || ""),
+    value: String(row.value || ""),
+    unit: row.unit != null ? String(row.unit) : null,
+    flag: row.flag != null ? String(row.flag) : null,
+    observedAt: String(row.observedAt || ""),
+    source: String(row.source || "manual"),
+    notes: row.notes != null ? String(row.notes) : null,
+  };
+}
+
+export async function listPatientLabs(patientId: string): Promise<LabObservation[]> {
+  const rows = await request<Array<Record<string, unknown>>>(
+    `/patients/${encodeURIComponent(patientId)}/labs`
+  );
+  return (rows || []).map(mapLab);
+}
+
+export async function createPatientLab(
+  patientId: string,
+  body: {
+    name: string;
+    value: string;
+    unit?: string;
+    flag?: string;
+    code?: string;
+    notes?: string;
+    observedAt?: string;
+  }
+): Promise<LabObservation> {
+  const row = await request<Record<string, unknown>>(
+    `/patients/${encodeURIComponent(patientId)}/labs`,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return mapLab(row);
+}
+
 export async function listQueue(chamberId: string): Promise<QueueRow[]> {
   if (!chamberId) return [];
   const rows = await request<Array<Record<string, unknown>>>(

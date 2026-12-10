@@ -517,6 +517,51 @@ async function main() {
     allergies: ["Penicillin", "Sulfa drugs"],
     conditions: ["Type 2 Diabetes Mellitus", "Hypertension"],
   });
+
+  // Phase 2 lab/LIS sample rows (idempotent by name+patient)
+  async function ensureLab(
+    patientId: string,
+    row: { name: string; value: string; unit?: string; flag?: string; source?: string }
+  ) {
+    const existing = await prisma.labObservation.findFirst({
+      where: { patientId, name: row.name },
+    });
+    if (existing) {
+      return prisma.labObservation.update({
+        where: { id: existing.id },
+        data: {
+          value: row.value,
+          unit: row.unit || null,
+          flag: row.flag || null,
+          source: row.source || "manual",
+        },
+      });
+    }
+    return prisma.labObservation.create({
+      data: {
+        patientId,
+        name: row.name,
+        value: row.value,
+        unit: row.unit || null,
+        flag: row.flag || null,
+        source: row.source || "manual",
+      },
+    });
+  }
+  await ensureLab(patient.id, {
+    name: "HbA1c",
+    value: "7.8",
+    unit: "%",
+    flag: "H",
+    source: "lis",
+  });
+  await ensureLab(patient.id, {
+    name: "Creatinine",
+    value: "1.1",
+    unit: "mg/dL",
+    flag: "N",
+    source: "lis",
+  });
   const patientAsthma = await upsertPatient({
     name: "Nusrat Jahan",
     nameBn: "নুসরাত জাহান",

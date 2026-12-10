@@ -216,10 +216,36 @@ model Patient {
   ownerDoctor   User?          @relation("PatientOwnerDoctor", fields: [ownerDoctorId], references: [id])
   prescriptions Prescription[]
   queueItems    QueueItem[]
+  labResults    LabObservation[]
 
   @@index([phone])
   @@index([name])
   @@map("patients")
+}
+
+/// Phase 2 foundation — lab / LIS attach (manual doctor entry or partner push).
+model LabObservation {
+  id          String   @id @default(uuid())
+  patientId   String   @map("patient_id")
+  /// Free-text / LOINC-ish code (optional)
+  code        String?
+  name        String
+  value       String
+  unit        String?
+  /// N | H | L | critical | unknown
+  flag        String?
+  observedAt  DateTime @default(now()) @map("observed_at")
+  /// manual | lis | import
+  source      String   @default("manual")
+  notes       String?
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, observedAt])
+  @@map("lab_observations")
 }
 
 model Medicine {
