@@ -30,11 +30,14 @@ This guide covers **how to use** Clinical OS day to day. For the end-to-end proc
 
 | You are… | Use |
 |---|---|
-| Prescribing doctor | **Doctor app** — Workbench, Patients, Queue (desktop or browser) |
-| Reception / assistant | **Assistant portal** *(planned)* — serial, fee, vitals only |
-| Patient | **Share link / QR / paper pad** — no install |
-| Pharmacist | **Verify QR / URL** on the Rx |
-| Clinic / platform ops | **Admin pages** — doctors, chambers, drug KB, audit, settings |
+| Prescribing doctor | **`web-doctor` / Desktop** — Workbench, Patients, Queue, Library |
+| Reception / assistant | **`web-assistant`** — serial, fee, vitals only |
+| Patient | **Share link / `web-patient`** — no install; PDF download |
+| Pharmacist | **`web-pharmacy`** — verify code (no login) |
+| Clinic / platform ops | **`web-admin`** — users, chambers, Drug KB, library, audit (+ plans for Super Admin) |
+| New clinic / staff | **`web-store`** — download, register clinic, join via invite |
+
+Role flow diagrams: [`ENTRY_POINTS.md`](./ENTRY_POINTS.md).
 
 ### 1.2 Launch the doctor demo (today)
 
@@ -97,8 +100,10 @@ Header (always available after login):
 1. Confirm **active chamber** on the header pill (pad branding and fees follow this chamber).
 2. Open **Queue** — see Waiting / Current / Done.
 3. Select the current patient → **Prescribe** / open chart on **Workbench**.
-4. Complete Rx → **Sign & print** and/or **Share SMS / QR**.
-5. Move to next serial.
+4. Complete Rx → **Sign + print** (also **Ctrl+Enter**). Optional doctor-only allergy chips (NKDA / Penicillin / …).
+5. After sign, WhatsApp can open with the share link and the next waiting patient can load automatically. **Share / open link** and **WhatsApp** stay available until you open another patient.
+6. Sign-in: **Remember phone & BMDC** on this PC; after one OTP, unlock with password for 30 days on that device.
+7. **Flags** chips (Pregnancy / Lactation / CKD / Hepatic) feed Phase 2 CDSS. **Labs** can be attached on the workbench; Mic **Shift+click** toggles EN/বাংলা. Shortcuts (?) toggles auto-WhatsApp / auto-next.
 
 ### 2.3 Patient registry
 

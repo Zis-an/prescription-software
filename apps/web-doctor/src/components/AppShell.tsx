@@ -1,10 +1,16 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
+import {
+  clearGeoChamberManualPause,
+  isGeoChamberAutoEnabled,
+  setGeoChamberAutoEnabled,
+} from "../lib/chamberGeo";
 import { isDesktop } from "../lib/desktop";
 import { getOrgPublicCached, loadOrgPublic, type OrgPublic } from "../lib/orgControls";
 import { hydratePrefsFromServer } from "../lib/prefs";
 import { useToast } from "../lib/toast";
+import { useChamberGeoAuto } from "../lib/useChamberGeoAuto";
 import {
   flush,
   getStatus,
@@ -20,6 +26,18 @@ export function AppShell() {
   const { toast } = useToast();
   const [sync, setSync] = useState<SyncStatus>(() => getStatus());
   const [org, setOrg] = useState<OrgPublic>(() => getOrgPublicCached());
+  const [geoOn, setGeoOn] = useState(() => isGeoChamberAutoEnabled());
+
+  const geo = useChamberGeoAuto({
+    chambers: session?.chambers || [],
+    activeChamberId: session?.activeChamberId || null,
+    setChamber,
+    enabled: Boolean(session),
+    onAutoSwitch: (chamber, distanceM) => {
+      const km = distanceM < 1000 ? `${Math.round(distanceM)} m` : `${(distanceM / 1000).toFixed(1)} km`;
+      toast(`Chamber · ${chamber.name} (${km})`, "ok");
+    },
+  });
 
   useEffect(() => {
     const stop = startSync(8000);
@@ -39,14 +57,19 @@ export function AppShell() {
     };
     pull();
     void hydratePrefsFromServer();
-    // Super Admin can flip banners / feature locks while the desktop stays open.
-    const timer = window.setInterval(pull, 15000);
+    // Super Admin can flip spotlight / banners / locks while the desktop stays open.
+    const timer = window.setInterval(pull, 2000);
     const onFocus = () => pull();
+    const onVis = () => {
+      if (document.visibilityState === "visible") pull();
+    };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
 
@@ -132,7 +155,31 @@ export function AppShell() {
               className="header-select"
               aria-label="Active chamber"
               value={session.activeChamberId || ""}
-              onChange={(e) => setChamber(e.target.value)}
+              disabled={geo.chamberSelectLocked}
+              title={
+                geo.chamberSelectLocked
+                  ? "Location has you at this chamber. Turn off auto chamber to pick a different one."
+                  : "Active chamber"
+              }
+              onChange={(e) => {
+                const id = e.target.value;
+                if (geo.chamberSelectLocked) {
+                  toast(
+                    "Auto chamber is on and you are at this location’s chamber. Turn auto off to choose another.",
+                    "err"
+                  );
+                  return;
+                }
+                setChamber(id);
+                const name =
+                  session.chambers.find((c) => c.id === id)?.name || "Chamber";
+                toast(
+                  geoOn
+                    ? `${name} selected (auto will update when your location matches another chamber)`
+                    : `Chamber · ${name}`,
+                  "ok"
+                );
+              }}
             >
               {session.chambers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -141,6 +188,30 @@ export function AppShell() {
               ))}
             </select>
           )}
+          <button
+            className={`btn btn-header geo-chamber-chip${geoOn ? " is-on" : ""}`}
+            type="button"
+            title={
+              geoOn
+                ? "Location picks your chamber when you are inside its area. Click to turn off so you can choose freely."
+                : "Turn on automatic chamber from device location (needs internet)."
+            }
+            onClick={() => {
+              const next = !geoOn;
+              setGeoChamberAutoEnabled(next);
+              setGeoOn(next);
+              clearGeoChamberManualPause();
+              window.dispatchEvent(new Event("cos:geo-chamber-pref"));
+              toast(
+                next
+                  ? "Auto chamber on — location sets your chamber when you are on site"
+                  : "Auto chamber off — your chamber choice stays until you change it",
+                "ok"
+              );
+            }}
+          >
+            {geo.label}
+          </button>
           <span className="header-doctor">
             {session.doctor.name}
             <em>{session.doctor.bmdc}</em>

@@ -140,6 +140,10 @@ function mapChambers(user: Record<string, unknown>): Chamber[] {
   const links = (user.chambers as Array<Record<string, unknown>>) || [];
   return links.map((uc, i) => {
     const c = (uc.chamber as Record<string, unknown>) || uc;
+    const lat = c.latitude == null || c.latitude === "" ? null : Number(c.latitude);
+    const lon = c.longitude == null || c.longitude === "" ? null : Number(c.longitude);
+    const radius =
+      c.geoRadiusM == null || c.geoRadiusM === "" ? null : Number(c.geoRadiusM);
     return {
       id: String(c.id),
       name: String(c.name || ""),
@@ -151,6 +155,9 @@ function mapChambers(user: Record<string, unknown>): Chamber[] {
       logoUrl: String(c.logoUrl || ""),
       padAccent: String(c.padAccent || "#0b5f4b"),
       paperDefault: String(c.paperDefault || "a5"),
+      latitude: lat != null && Number.isFinite(lat) ? lat : null,
+      longitude: lon != null && Number.isFinite(lon) ? lon : null,
+      geoRadiusM: radius != null && Number.isFinite(radius) ? radius : null,
       active: i === 0 || !!c.isActive,
       isActive: c.isActive !== false,
     };
@@ -199,6 +206,7 @@ function mapQueueRow(row: Record<string, unknown>): QueueRow {
 
 function mapPrescription(rx: Record<string, unknown>): Prescription {
   const lines = (rx.lines as Array<Record<string, unknown>>) || [];
+  const patientRaw = rx.patient as Record<string, unknown> | undefined;
   return {
     id: String(rx.id),
     patientId: String(rx.patientId),
@@ -212,6 +220,13 @@ function mapPrescription(rx: Record<string, unknown>): Prescription {
     authoredOn: String(rx.signedAt || rx.createdAt || new Date().toISOString()),
     shareToken: rx.shareToken ? String(rx.shareToken) : undefined,
     verifyCode: rx.verifyCode ? String(rx.verifyCode) : undefined,
+    patient: patientRaw
+      ? {
+          id: String(patientRaw.id || rx.patientId || ""),
+          name: String(patientRaw.name || ""),
+          phone: patientRaw.phone != null ? String(patientRaw.phone) : undefined,
+        }
+      : undefined,
     medications: lines.map((l, i) => ({
       drugId: String(l.medicineId || l.externalId || `line-${i}`),
       medicineId: l.medicineId ? String(l.medicineId) : undefined,
@@ -222,6 +237,7 @@ function mapPrescription(rx: Record<string, unknown>): Prescription {
       frequency: String(l.frequency || "Once daily"),
       durationDays: parseInt(String(l.duration || "").replace(/\D/g, ""), 10) || 5,
       instruction: String(l.instructions || ""),
+      instructionBn: String(l.instructionsBn || ""),
     })),
   };
 }
@@ -252,14 +268,21 @@ export async function verifyBmdc(bmdc: string, phone: string) {
 
 export async function login(credentials: {
   phone: string;
-  otp: string;
   bmdc: string;
+  otp?: string;
+  password?: string;
 }): Promise<DoctorSession> {
+  const body: Record<string, string> = {
+    phone: credentials.phone,
+    bmdc: credentials.bmdc,
+  };
+  if (credentials.password?.trim()) body.password = credentials.password.trim();
+  else if (credentials.otp?.trim()) body.otp = credentials.otp.trim();
   const data = await request<{ accessToken: string; auth?: Record<string, unknown> }>(
     "/auth/login",
     {
       method: "POST",
-      body: JSON.stringify(credentials),
+      body: JSON.stringify(body),
     }
   );
   setToken(data.accessToken);
@@ -338,15 +361,139 @@ export async function searchMedicines(query: string, limit = 12): Promise<Medici
   }));
 }
 
-export async function searchPatients(q: string): Promise<Patient[]> {
+export type PatientSearchPage = {
+  items: Patient[];
+  total: number;
+  page: number;
+  take: number;
+  pageCount: number;
+};
+
+export async function searchPatients(
+  q: string,
+  opts: { page?: number; take?: number } = {}
+): Promise<PatientSearchPage> {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
-  const rows = await request<Array<Record<string, unknown>>>(`/patients?${params}`);
-  return rows.map((p) => mapPatient(p)!).filter(Boolean);
+  params.set("page", String(opts.page || 1));
+  params.set("take", String(opts.take || 25));
+  const raw = await request<Record<string, unknown> | Array<Record<string, unknown>>>(
+    `/patients?${params}`
+  );
+  const rows = Array.isArray(raw)
+    ? raw
+    : Array.isArray((raw as { items?: unknown }).items)
+      ? ((raw as { items: Array<Record<string, unknown>> }).items)
+      : [];
+  const items = rows.map((p) => mapPatient(p)!).filter(Boolean) as Patient[];
+  if (Array.isArray(raw)) {
+    return {
+      items,
+      total: items.length,
+      page: 1,
+      take: items.length || opts.take || 25,
+      pageCount: 1,
+    };
+  }
+  const take = Number((raw as { take?: number }).take) || opts.take || 25;
+  const total = Number((raw as { total?: number }).total) || items.length;
+  const page = Number((raw as { page?: number }).page) || opts.page || 1;
+  return {
+    items,
+    total,
+    page,
+    take,
+    pageCount:
+      Number((raw as { pageCount?: number }).pageCount) ||
+      Math.max(1, Math.ceil(total / take)),
+  };
 }
 
 export async function getPatient(id: string): Promise<Patient | null> {
   return mapPatient(await request<Record<string, unknown>>(`/patients/${id}`));
+}
+
+export type PatientUpdateFields = Partial<{
+  name: string;
+  nameBn: string;
+  phone: string;
+  ageYears: number | null;
+  sex: string;
+  weightKg: number | null;
+  heightCm: number | null;
+  bloodGroup: string;
+  address: string;
+  chronicMeds: string[];
+  allergies: string[];
+  conditions: string[];
+}>;
+
+/** PATCH clinical / demographic fields. Assistants cannot send allergies/conditions/chronicMeds. */
+export async function updatePatient(id: string, fields: PatientUpdateFields): Promise<Patient | null> {
+  const body: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined) body[k] = v;
+  }
+  return mapPatient(
+    await request<Record<string, unknown>>(`/patients/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+export type LabObservation = {
+  id: string;
+  patientId: string;
+  code: string | null;
+  name: string;
+  value: string;
+  unit: string | null;
+  flag: string | null;
+  observedAt: string;
+  source: string;
+  notes: string | null;
+};
+
+function mapLab(row: Record<string, unknown>): LabObservation {
+  return {
+    id: String(row.id),
+    patientId: String(row.patientId),
+    code: row.code != null ? String(row.code) : null,
+    name: String(row.name || ""),
+    value: String(row.value || ""),
+    unit: row.unit != null ? String(row.unit) : null,
+    flag: row.flag != null ? String(row.flag) : null,
+    observedAt: String(row.observedAt || ""),
+    source: String(row.source || "manual"),
+    notes: row.notes != null ? String(row.notes) : null,
+  };
+}
+
+export async function listPatientLabs(patientId: string): Promise<LabObservation[]> {
+  const rows = await request<Array<Record<string, unknown>>>(
+    `/patients/${encodeURIComponent(patientId)}/labs`
+  );
+  return (rows || []).map(mapLab);
+}
+
+export async function createPatientLab(
+  patientId: string,
+  body: {
+    name: string;
+    value: string;
+    unit?: string;
+    flag?: string;
+    code?: string;
+    notes?: string;
+    observedAt?: string;
+  }
+): Promise<LabObservation> {
+  const row = await request<Record<string, unknown>>(
+    `/patients/${encodeURIComponent(patientId)}/labs`,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return mapLab(row);
 }
 
 export async function listQueue(chamberId: string): Promise<QueueRow[]> {
@@ -367,6 +514,15 @@ export async function updateQueueStatus(id: string, status: string) {
 export async function prescriptionsForPatient(patientId: string): Promise<Prescription[]> {
   const rows = await request<Array<Record<string, unknown>>>(
     `/prescriptions?patientId=${encodeURIComponent(patientId)}&take=30`
+  );
+  return rows.map(mapPrescription);
+}
+
+/** Doctor-scoped recent signed Rx (includes patient for follow-up due list). */
+export async function listMyPrescriptions(take = 80): Promise<Prescription[]> {
+  const limit = Math.min(Math.max(Number(take) || 80, 1), 100);
+  const rows = await request<Array<Record<string, unknown>>>(
+    `/prescriptions?take=${limit}`
   );
   return rows.map(mapPrescription);
 }

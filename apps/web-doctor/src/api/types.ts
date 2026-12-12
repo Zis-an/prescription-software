@@ -20,6 +20,11 @@ export interface Chamber {
   logoUrl: string;
   padAccent: string;
   paperDefault: string;
+  /** WGS84 — used for online auto chamber select */
+  latitude: number | null;
+  longitude: number | null;
+  /** Metres; default 2000 when unset on server */
+  geoRadiusM: number | null;
   active: boolean;
   isActive: boolean;
 }
@@ -79,6 +84,12 @@ export interface MedicineHit {
 
 export type LibraryKind = "GUIDELINE" | "ANATOMY" | "JOURNAL" | "HOWTO" | "CASE_STUDY";
 
+export type LibraryFigure = {
+  src: string;
+  caption?: string;
+  credit?: string;
+};
+
 export type LibraryMeta = {
   author?: string;
   source?: string;
@@ -89,6 +100,14 @@ export type LibraryMeta = {
   /** Interactive 3D kit id: heart | lungs | abdomen | brain | coronary */
   modelKit?: string;
   embedUrl?: string;
+  /** Magazine-style cover / hero image (path or URL). */
+  heroImage?: string;
+  /** Optional gallery shown in the in-app reader. */
+  figures?: LibraryFigure[];
+  /** Short clinical takeaways rail. */
+  keyPoints?: string[];
+  /** Estimated minutes to read. */
+  readingMinutes?: number;
   [key: string]: unknown;
 };
 
@@ -155,6 +174,8 @@ export interface RxLineDraft {
   frequency: string;
   durationDays: number;
   instruction: string;
+  /** Bengali instruction for pad/print when Language = বাংলা. */
+  instructionBn?: string;
 }
 
 export interface Prescription {
@@ -170,6 +191,7 @@ export interface Prescription {
   authoredOn: string;
   shareToken?: string;
   verifyCode?: string;
+  patient?: { id: string; name: string; phone?: string };
   medications: Array<{
     drugId: string;
     medicineId?: string;
@@ -180,5 +202,6 @@ export interface Prescription {
     frequency: string;
     durationDays: number;
     instruction: string;
+    instructionBn?: string;
   }>;
 }

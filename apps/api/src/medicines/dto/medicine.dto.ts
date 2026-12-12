@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -98,4 +99,31 @@ export class DgdaSyncQueryDto {
   @IsInt()
   @Min(1)
   limit?: number;
+}
+
+export class FacetsQueryDto {
+  @IsIn(["brand", "generic", "company"])
+  field!: "brand" | "generic" | "company";
+
+  @IsOptional()
+  @IsString()
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  brand?: string;
+
+  @IsOptional()
+  @IsString()
+  generic?: string;
+
+  @IsOptional()
+  @IsString()
+  company?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  take?: number;
 }

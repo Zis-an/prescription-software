@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -25,10 +26,21 @@ let nextId = 1;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const lastKeyRef = useRef("");
+  const lastAtRef = useRef(0);
 
   const toast = useCallback((message: string, kind: ToastKind = "info") => {
+    const key = `${kind}:${message}`;
+    const now = Date.now();
+    // Dedupe identical toasts (mic permission loops used to stack dozens).
+    if (key === lastKeyRef.current && now - lastAtRef.current < 2500) return;
+    lastKeyRef.current = key;
+    lastAtRef.current = now;
     const id = nextId++;
-    setItems((prev) => [...prev, { id, message, kind }]);
+    setItems((prev) => {
+      const next = [...prev, { id, message, kind }];
+      return next.length > 4 ? next.slice(-4) : next;
+    });
     window.setTimeout(() => {
       setItems((prev) => prev.filter((t) => t.id !== id));
     }, 4200);

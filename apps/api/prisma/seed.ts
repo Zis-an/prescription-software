@@ -86,6 +86,9 @@ async function upsertChamber(data: {
   feeBdt: number;
   padAccent: string;
   paperDefault: string;
+  latitude?: number;
+  longitude?: number;
+  geoRadiusM?: number;
 }) {
   const existing = await prisma.chamber.findFirst({ where: { name: data.name } });
   if (existing) {
@@ -368,6 +371,9 @@ async function main() {
     feeBdt: 800,
     padAccent: "#0b5f4b",
     paperDefault: "a5",
+    latitude: 23.7461,
+    longitude: 90.3742,
+    geoRadiusM: 2000,
   });
   const chamberUttara = await upsertChamber({
     name: "Uttara Evening Clinic",
@@ -377,6 +383,9 @@ async function main() {
     feeBdt: 600,
     padAccent: "#0b4f6c",
     paperDefault: "a4",
+    latitude: 23.8759,
+    longitude: 90.3795,
+    geoRadiusM: 2500,
   });
   const chamberMirpur = await upsertChamber({
     name: "Mirpur Family Care",
@@ -386,6 +395,9 @@ async function main() {
     feeBdt: 500,
     padAccent: "#5b2c6f",
     paperDefault: "a5",
+    latitude: 23.8069,
+    longitude: 90.3686,
+    geoRadiusM: 2000,
   });
   const chamberGulshan = await upsertChamber({
     name: "Gulshan Specialty Desk",
@@ -395,6 +407,9 @@ async function main() {
     feeBdt: 1200,
     padAccent: "#1a5276",
     paperDefault: "a4",
+    latitude: 23.7925,
+    longitude: 90.4078,
+    geoRadiusM: 2000,
   });
   const chamberMotijheel = await upsertChamber({
     name: "Motijheel Corporate Clinic",
@@ -404,6 +419,9 @@ async function main() {
     feeBdt: 700,
     padAccent: "#117a65",
     paperDefault: "a5",
+    latitude: 23.733,
+    longitude: 90.4172,
+    geoRadiusM: 2000,
   });
   const chambers = [
     primaryChamber,
@@ -435,6 +453,11 @@ async function main() {
     phone: string;
     ageYears?: number;
     sex?: string;
+    weightKg?: number;
+    heightCm?: number;
+    bloodGroup?: string;
+    address?: string;
+    chronicMeds?: string[];
     allergies?: string[];
     conditions?: string[];
     ownerDoctorId?: string;
@@ -449,6 +472,11 @@ async function main() {
           nameBn: data.nameBn ?? existing.nameBn,
           ageYears: data.ageYears ?? existing.ageYears,
           sex: data.sex ?? existing.sex,
+          weightKg: data.weightKg ?? existing.weightKg,
+          heightCm: data.heightCm ?? existing.heightCm,
+          bloodGroup: data.bloodGroup ?? existing.bloodGroup,
+          address: data.address ?? existing.address,
+          chronicMeds: data.chronicMeds ?? existing.chronicMeds,
           allergies: data.allergies ?? existing.allergies,
           conditions: data.conditions ?? existing.conditions,
           ownerDoctorId: ownerId,
@@ -462,6 +490,11 @@ async function main() {
         phone: data.phone,
         ageYears: data.ageYears,
         sex: data.sex,
+        weightKg: data.weightKg,
+        heightCm: data.heightCm,
+        bloodGroup: data.bloodGroup,
+        address: data.address,
+        chronicMeds: data.chronicMeds || [],
         allergies: data.allergies || [],
         conditions: data.conditions || [],
         ownerDoctorId: ownerId,
@@ -469,15 +502,65 @@ async function main() {
     });
   }
 
-  // Diverse clinic-day patients (always refresh allergies/conditions on re-seed).
+  // Diverse clinic-day patients (always refresh clinical chart fields on re-seed).
   const patient = await upsertPatient({
     name: "Karim Hossain",
     nameBn: "করিম হোসেন",
     phone: "+8801811000001",
     ageYears: 42,
     sex: "male",
+    weightKg: 72,
+    heightCm: 168,
+    bloodGroup: "B+",
+    address: "Mirpur-10, Dhaka",
+    chronicMeds: ["Metformin 500 mg BID", "Amlodipine 5 mg OD"],
     allergies: ["Penicillin", "Sulfa drugs"],
     conditions: ["Type 2 Diabetes Mellitus", "Hypertension"],
+  });
+
+  // Phase 2 lab/LIS sample rows (idempotent by name+patient)
+  async function ensureLab(
+    patientId: string,
+    row: { name: string; value: string; unit?: string; flag?: string; source?: string }
+  ) {
+    const existing = await prisma.labObservation.findFirst({
+      where: { patientId, name: row.name },
+    });
+    if (existing) {
+      return prisma.labObservation.update({
+        where: { id: existing.id },
+        data: {
+          value: row.value,
+          unit: row.unit || null,
+          flag: row.flag || null,
+          source: row.source || "manual",
+        },
+      });
+    }
+    return prisma.labObservation.create({
+      data: {
+        patientId,
+        name: row.name,
+        value: row.value,
+        unit: row.unit || null,
+        flag: row.flag || null,
+        source: row.source || "manual",
+      },
+    });
+  }
+  await ensureLab(patient.id, {
+    name: "HbA1c",
+    value: "7.8",
+    unit: "%",
+    flag: "H",
+    source: "lis",
+  });
+  await ensureLab(patient.id, {
+    name: "Creatinine",
+    value: "1.1",
+    unit: "mg/dL",
+    flag: "N",
+    source: "lis",
   });
   const patientAsthma = await upsertPatient({
     name: "Nusrat Jahan",
@@ -485,6 +568,11 @@ async function main() {
     phone: "+8801811000002",
     ageYears: 28,
     sex: "female",
+    weightKg: 61,
+    heightCm: 158,
+    bloodGroup: "O+",
+    address: "Banani, Dhaka",
+    chronicMeds: ["Salbutamol inhaler PRN", "Budesonide inhaler BID"],
     allergies: ["NSAID", "Aspirin", "Ibuprofen"],
     conditions: ["Bronchial asthma", "Allergic rhinitis"],
   });
@@ -494,6 +582,11 @@ async function main() {
     phone: "+8801811000003",
     ageYears: 6,
     sex: "male",
+    weightKg: 18,
+    heightCm: 112,
+    bloodGroup: "A+",
+    address: "Uttara, Dhaka",
+    chronicMeds: [],
     allergies: ["Egg protein"],
     conditions: ["Recurrent viral URTI"],
   });
@@ -503,6 +596,11 @@ async function main() {
     phone: "+8801811000004",
     ageYears: 74,
     sex: "male",
+    weightKg: 55,
+    heightCm: 162,
+    bloodGroup: "AB+",
+    address: "Old Dhaka",
+    chronicMeds: ["Furosemide 40 mg OD", "Bisoprolol 2.5 mg OD", "Iron sucrose protocol"],
     allergies: ["Codeine", "Morphine"],
     conditions: ["CKD stage 3", "IHD", "BPH"],
   });
@@ -512,6 +610,11 @@ async function main() {
     phone: "+8801811000005",
     ageYears: 35,
     sex: "female",
+    weightKg: 58,
+    heightCm: 156,
+    bloodGroup: "B+",
+    address: "Mohammadpur, Dhaka",
+    chronicMeds: ["Iron + Folic acid OD", "Calcium OD"],
     allergies: [],
     conditions: ["Pregnancy — 24 weeks", "Anemia"],
   });
@@ -521,6 +624,11 @@ async function main() {
     phone: "+8801811000006",
     ageYears: 51,
     sex: "male",
+    weightKg: 78,
+    heightCm: 170,
+    bloodGroup: "A+",
+    address: "Mirpur, Dhaka",
+    chronicMeds: ["Tiotropium inhaler OD", "Aspirin 75 mg OD", "Atorvastatin 20 mg OD"],
     allergies: ["Penicillin", "Cephalosporin", "Quinolone"],
     conditions: ["COPD", "GERD", "Osteoarthritis"],
   });
@@ -530,6 +638,11 @@ async function main() {
     phone: "+8801811000007",
     ageYears: 31,
     sex: "Others",
+    weightKg: 64,
+    heightCm: 165,
+    bloodGroup: "O-",
+    address: "Dhanmondi, Dhaka",
+    chronicMeds: ["Sertraline 50 mg OD"],
     allergies: ["Latex", "Iodine contrast"],
     conditions: ["Migraine", "Anxiety disorder"],
   });
@@ -539,6 +652,11 @@ async function main() {
     phone: "+8801811000008",
     ageYears: 19,
     sex: "female",
+    weightKg: 52,
+    heightCm: 158,
+    bloodGroup: "B-",
+    address: "Bashundhara, Dhaka",
+    chronicMeds: [],
     allergies: ["Seafood", "Prawn"],
     conditions: ["Atopic dermatitis"],
     ownerDoctorId: doctors[6].id,
@@ -549,6 +667,11 @@ async function main() {
     phone: "+8801811000009",
     ageYears: 58,
     sex: "male",
+    weightKg: 81,
+    heightCm: 172,
+    bloodGroup: "O+",
+    address: "Gulshan, Dhaka",
+    chronicMeds: ["Aspirin 75 mg OD", "Atorvastatin 40 mg OD"],
     allergies: ["ACE inhibitor cough (history)"],
     conditions: ["Ischemic heart disease", "Dyslipidemia"],
     ownerDoctorId: doctors[1].id,
@@ -1067,7 +1190,7 @@ async function main() {
     });
   }
 
-  // Org controls sample (keep existing flags; ensure banner + pharma demo text present)
+  // Dec 31 client package: Ayesha ↔ Square (spotlight + search bind); Imran unbound.
   await prisma.orgSetting.upsert({
     where: { key: "org.controls.v1" },
     create: {
@@ -1089,16 +1212,18 @@ async function main() {
         printEnabled: true,
         syncPushEnabled: true,
         maintenanceMode: false,
-        bannerMessage: "Seed clinic: demo patients include allergies (Penicillin, NSAID, seafood…).",
+        // Keep empty — doctor panels show this to every clinician; never put bind/ops notes here.
+        bannerMessage: "",
         maxRxLines: 20,
-        sponsorEnabled: false,
+        sponsorEnabled: true,
         sponsorEyebrow: "Partner product",
-        sponsorTitle: "",
-        sponsorCaption: "",
-        sponsorImageUrl: "",
+        sponsorTitle: "Seclo 20 mg",
+        sponsorCaption: "Square Pharmaceuticals — paid chamber placement",
+        sponsorImageUrl: "/sponsor-demo.svg",
         sponsorLinkUrl: "",
-        sponsorTargetMode: "all",
-        sponsorDoctorIds: [],
+        sponsorTargetMode: "selected",
+        sponsorDoctorIds: [doctor.id],
+        sponsorCompany: "Square",
         searchBlocklist: [],
       },
     },
@@ -1120,16 +1245,17 @@ async function main() {
         printEnabled: true,
         syncPushEnabled: true,
         maintenanceMode: false,
-        bannerMessage: "Seed clinic: demo patients include allergies (Penicillin, NSAID, seafood…).",
+        bannerMessage: "",
         maxRxLines: 20,
-        sponsorEnabled: false,
+        sponsorEnabled: true,
         sponsorEyebrow: "Partner product",
-        sponsorTitle: "",
-        sponsorCaption: "",
-        sponsorImageUrl: "",
+        sponsorTitle: "Seclo 20 mg",
+        sponsorCaption: "Square Pharmaceuticals — paid chamber placement",
+        sponsorImageUrl: "/sponsor-demo.svg",
         sponsorLinkUrl: "",
-        sponsorTargetMode: "all",
-        sponsorDoctorIds: [],
+        sponsorTargetMode: "selected",
+        sponsorDoctorIds: [doctor.id],
+        sponsorCompany: "Square",
         searchBlocklist: [],
       },
     },
@@ -1179,9 +1305,13 @@ async function main() {
       summary: "BP staging, first-line drugs, and when to escalate in outpatient chambers.",
       body: `# Hypertension quick start
 
+> Treat the patient in front of you — not only the sheet of numbers. Confirm technique before escalating drugs.
+
 ## Measure
 - Seated, 5 minutes rest, both arms once per new patient.
 - Confirm elevated readings on a second visit unless hypertensive urgency.
+
+![Confirm cuff size and seated posture before charting stage](/library/figure-bp-cuff.svg)
 
 ## First-line (uncomplicated)
 - Lifestyle: salt, weight, activity, smoking.
@@ -1195,6 +1325,26 @@ async function main() {
 - Chest pain, neuro deficit, pregnancy, creatinine rise → urgent referral.`,
       tags: ["hypertension", "guideline", "bp", "cardio"],
       coverAccent: "#0b5f4b",
+      meta: {
+        author: "Clinical OS editorial",
+        source: "Chamber guideline pack",
+        specialty: "cardiology",
+        heroImage: "/library/cover-hypertension.svg",
+        readingMinutes: 4,
+        keyPoints: [
+          "Confirm technique before staging or starting drugs",
+          "Match first-line choice to comorbidity (DM → ACEI/ARB)",
+          "Recheck 2–4 weeks after start or dose change",
+          "Escalate urgently for chest pain, neuro deficit, pregnancy, or rising creatinine",
+        ],
+        figures: [
+          {
+            src: "/library/figure-bp-cuff.svg",
+            caption: "Seated BP check — confirm cuff and posture",
+            credit: "Clinical OS illustration",
+          },
+        ],
+      },
       sortOrder: 10,
     },
     {
@@ -1292,13 +1442,17 @@ Useful for relating focal deficits to approximate regions in OPD neuro screening
       kind: "CASE_STUDY",
       title: "Chest pain in a 54-year-old smoker",
       summary: "OPD → ECG territories → when to refer. Teaching case with discussion points.",
-      body: `# Case
+      body: `# Presentation
 
 **HPI:** 54M smoker, 40 min exertional central chest pressure, relieved by rest. No syncope.
 
 **Exam:** BP 148/92, HR 88, SpO2 98% RA. Heart sounds normal. No crackles.
 
 **ECG:** Subtle ST depression V4–V6.
+
+> This is a teaching narrative — open the Coronary 3D studio when you want wall territories, not a PDF flip.
+
+![Schematic ECG strip highlighting lateral leads](/library/figure-ecg.svg)
 
 ## Discussion
 1. Risk stratify (HEART / clinical gestalt).
@@ -1309,13 +1463,25 @@ Useful for relating focal deficits to approximate regions in OPD neuro screening
 Document time of onset, risk factors, and ECG changes clearly on the Rx advice line.`,
       tags: ["case", "chest-pain", "cardio", "ecg"],
       coverAccent: "#8a2f2f",
-      sourceUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
       meta: {
         author: "Dr. Ayesha Rahman",
         source: "Clinical OS teaching pack",
         specialty: "cardiology",
-        previewUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
-        downloadUrl: "https://example.clinicalos.local/cases/chest-pain-54m.pdf",
+        heroImage: "/library/cover-chest-pain.svg",
+        readingMinutes: 5,
+        keyPoints: [
+          "Exertional pressure + smoking = assume ACS until proven otherwise",
+          "Map ECG changes to coronary territories in 3D studio",
+          "Document onset time and ECG leads on the advice line",
+          "Escalate if pain persists or troponin rises",
+        ],
+        figures: [
+          {
+            src: "/library/figure-ecg.svg",
+            caption: "Schematic lateral-lead ST depression for teaching",
+            credit: "Clinical OS illustration",
+          },
+        ],
       },
       sortOrder: 25,
     },
@@ -1323,11 +1489,13 @@ Document time of onset, risk factors, and ECG changes clearly on the Rx advice l
       kind: "CASE_STUDY",
       title: "Fever and RUQ pain — outpatient triage",
       summary: "Charcot triad thinking in chamber practice; what not to miss before referral.",
-      body: `# Case
+      body: `# Presentation
 
 **HPI:** 42F, 2 days fever, RUQ pain after fatty meal. Nausea.
 
 **Exam:** Temp 38.4°C, tender RUQ, Murphy positive.
+
+> Do not wait for a perfect photo of Charcot triad — early labs and ultrasound beat delayed reassurance.
 
 ## Discussion
 1. Differential: cholangitis vs cholecystitis vs hepatitis.
@@ -1342,7 +1510,14 @@ Record Murphy sign and fever onset; escalate early if jaundice + hypotension.`,
         author: "Platform Admin",
         source: "Green Life Chamber M&M",
         specialty: "gastroenterology",
-        previewUrl: "https://example.clinicalos.local/cases/ruq-fever.pdf",
+        heroImage: "/library/cover-ruq.svg",
+        readingMinutes: 4,
+        keyPoints: [
+          "Fever + RUQ pain after fatty meal → biliary first",
+          "Document Murphy sign and fever onset",
+          "Ultrasound early; do not delay if septic features appear",
+          "Use abdomen 3D studio for landmark teaching",
+        ],
       },
       sortOrder: 26,
     },
@@ -1376,14 +1551,34 @@ Never skip feet on “routine” DM visits.`,
       kind: "JOURNAL",
       title: "SGLT2 inhibitors in clinic practice — digest",
       summary: "Practical takeaways on heart-kidney benefit, genital infection counseling, and sick days.",
-      body: `# Digest
+      body: `# Clinic digest
+
+> Heart–kidney benefit is the story patients remember — glucose is only part of the pitch.
 
 Recent clinic-facing summaries emphasize CV and renal benefit beyond glucose lowering.
-Counsel genital hygiene; pause in severe dehydration / acute illness.
-Not a substitute for reading full papers — use as a prompt for shared decision-making.`,
+
+## Counseling that sticks
+- Genital hygiene and mycotic infection risk — say it plainly.
+- Pause in severe dehydration / acute illness; restart when eating and drinking.
+- Sick-day plan belongs on the advice line, not only in conversation.
+
+## Shared decision prompt
+Not a substitute for reading full papers — use this illustrated digest to frame the visit, then offer the source for deeper reading.`,
       tags: ["journal", "sglt2", "diabetes", "cardio"],
       coverAccent: "#0b5f4b",
-      sourceUrl: "https://example.clinicalos.local/journals/sglt2-digest",
+      meta: {
+        author: "Clinical OS journal desk",
+        source: "Practice digest",
+        specialty: "endocrinology",
+        heroImage: "/library/cover-sglt2.svg",
+        readingMinutes: 3,
+        keyPoints: [
+          "Frame CV/renal benefit beyond glucose",
+          "Counsel genital infection risk explicitly",
+          "Pause during dehydration / acute illness",
+          "Write the sick-day plan on the advice line",
+        ],
+      },
       sortOrder: 70,
     },
     {
@@ -1615,7 +1810,7 @@ Numbers are also in Helper → Contacts.`,
 
   const downloadUrl =
     process.env.DESKTOP_DOWNLOAD_URL ||
-    "https://updates.clinicalos.local/desktop/ClinicalOS-Setup-0.1.0.exe";
+    `${(process.env.PUBLIC_API_URL || "http://127.0.0.1:3001").replace(/\/$/, "")}/updates/desktop/ClinicalOS-Setup-0.1.0.exe`;
   await prisma.desktopRelease.updateMany({
     where: { platform: "win", isLatest: true },
     data: { isLatest: false },

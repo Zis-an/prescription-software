@@ -7,6 +7,11 @@ import { initAutoUpdater } from "./updater";
 import { createMainWindow } from "./window";
 
 app.setName("Clinical OS");
+// Helps Windows Privacy → Microphone list this app (packaged builds show "Clinical OS";
+// unpackaged `electron .` often still appears as "Electron").
+if (process.platform === "win32") {
+  app.setAppUserModelId("bd.clinicalos.desktop");
+}
 
 // Single instance — important for offline DB / sync locks later
 const gotLock = app.requestSingleInstanceLock();
@@ -23,17 +28,18 @@ function getWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
-/** Headset / Mic dictation uses Chromium Web Speech — grant media in-app. */
+/** Headset mic + device location (auto chamber) — grant in-app for Chromium APIs. */
 function installMediaPermissions(): void {
-  const allowMedia = (permission: string) =>
+  const allow = (permission: string) =>
     permission === "media" ||
     permission === "microphone" ||
     permission === "audioCapture" ||
-    permission === "mediaKeySystem";
+    permission === "mediaKeySystem" ||
+    permission === "geolocation";
 
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowMedia(permission));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allow(permission));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(allowMedia(permission));
+    callback(allow(permission));
   });
 
   if (process.platform === "darwin") {
@@ -51,7 +57,7 @@ function installMediaPermissions(): void {
       const status = systemPreferences.getMediaAccessStatus("microphone");
       if (status !== "granted") {
         console.warn(
-          `[permissions] Microphone is "${status}" — enable Clinical OS under Windows Settings → Privacy → Microphone for headset dictation.`
+          `[permissions] Microphone is "${status}". Windows Settings → Privacy → Microphone: enable desktop apps, then allow “Clinical OS” (installer) or “Electron” (dev npm start). Browser Mic uses Chrome/Edge in that list.`
         );
       }
     } catch {
@@ -78,6 +84,12 @@ async function boot(): Promise<void> {
     mainWindow = null;
   });
 }
+
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("preload-error", (_e, preloadPath, error) => {
+    console.error("[preload-error]", preloadPath, error);
+  });
+});
 
 app.whenReady().then(() => void boot());
 

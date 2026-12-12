@@ -21,6 +21,7 @@ const api: ClinicalOSDesktopApi = {
   localDbInfo: () => ipcRenderer.invoke(IpcChannels.LOCAL_DB_INFO),
   getUpdateStatus: () => ipcRenderer.invoke(IpcChannels.UPDATE_STATUS),
   checkForUpdates: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK),
+  dictateOnce: (opts) => ipcRenderer.invoke(IpcChannels.DICTATE_ONCE, opts),
 };
 
 contextBridge.exposeInMainWorld("clinicalOSDesktop", api);

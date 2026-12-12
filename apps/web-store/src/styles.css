@@ -104,7 +104,7 @@ body {
   justify-content: center;
   min-height: 48px;
   padding: 0 22px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-weight: 700;
   text-decoration: none;
   border: 0;
@@ -256,7 +256,7 @@ body {
   color: var(--muted);
   min-width: 0;
 }
-.form-card input,
+.form-card input:not([type="checkbox"]):not([type="radio"]),
 .form-card select {
   height: 42px;
   width: 100%;
@@ -268,6 +268,14 @@ body {
   font-weight: 500;
   color: var(--ink);
   background: #fff;
+}
+.form-card input[type="checkbox"],
+.form-card input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
 }
 .form-card button {
   height: 46px;

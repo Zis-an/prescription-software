@@ -4,49 +4,86 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Role, User } from "@prisma/client";
+import { Prisma, Role, User } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateUserDto, UpdateUserDto } from "./dto/create-user.dto";
+import { ListUsersDto } from "./dto/list-users.dto";
+
+const userSelect = {
+  id: true,
+  email: true,
+  phone: true,
+  fullName: true,
+  role: true,
+  bmdcNumber: true,
+  specialty: true,
+  isActive: true,
+  createdAt: true,
+  updatedAt: true,
+  chambers: {
+    select: {
+      chamber: { select: { id: true, name: true } },
+    },
+  },
+} satisfies Prisma.UserSelect;
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(actor: User) {
-    const where =
-      actor.role === Role.SUPER_ADMIN
-        ? {}
-        : { role: { not: Role.SUPER_ADMIN } };
+  async list(actor: User, query: ListUsersDto = {}) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const take = Math.min(100, Math.max(1, Number(query.take) || 25));
+    const skip = (page - 1) * take;
+    const q = String(query.q || "").trim();
+    const status = query.status || "all";
 
-    return this.prisma.user
-      .findMany({
+    const where: Prisma.UserWhereInput = {
+      ...(actor.role === Role.SUPER_ADMIN
+        ? {}
+        : { role: { not: Role.SUPER_ADMIN } }),
+      ...(query.role ? { role: query.role } : {}),
+      ...(status === "active"
+        ? { isActive: true }
+        : status === "locked"
+          ? { isActive: false }
+          : {}),
+      ...(q
+        ? {
+            OR: [
+              { fullName: { contains: q, mode: "insensitive" } },
+              { email: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+              { bmdcNumber: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
         where,
         orderBy: [{ role: "asc" }, { fullName: "asc" }],
-        select: {
-          id: true,
-          email: true,
-          phone: true,
-          fullName: true,
-          role: true,
-          bmdcNumber: true,
-          specialty: true,
-          isActive: true,
-          createdAt: true,
-          updatedAt: true,
-          chambers: {
-            select: {
-              chamber: { select: { id: true, name: true } },
-            },
-          },
-        },
-      })
-      .then((rows) =>
-        rows.map((u) => ({
-          ...u,
-          chambers: u.chambers.map((c) => c.chamber),
-        }))
-      );
+        skip,
+        take,
+        select: userSelect,
+      }),
+    ]);
+
+    const items = rows.map((u) => ({
+      ...u,
+      chambers: u.chambers.map((c) => c.chamber),
+    }));
+
+    return {
+      items,
+      total,
+      page,
+      take,
+      pageCount: Math.max(1, Math.ceil(total / take)),
+    };
   }
 
   async create(actor: User, dto: CreateUserDto) {

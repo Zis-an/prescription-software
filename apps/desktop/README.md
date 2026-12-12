@@ -86,11 +86,17 @@ npm run build:main && npm start
 
 ## Auto-update
 
-Packaged builds check a generic feed (`electron-updater`). Set `CLINICAL_OS_UPDATE_URL` (or `build.publish.url` in `package.json`) to your hosted `latest.yml` + installers. Help → **Check for updates…**. Dev builds report updates as disabled unless `CLINICAL_OS_UPDATE_FORCE=1`.
+Packaged builds check the API-hosted feed (`electron-updater` → `{API}/updates/desktop`). Publish with:
+
+```powershell
+powershell -File ../../scripts/publish-desktop-update.ps1 -Version 0.1.1
+```
+
+Or Super Admin → Releases → upload `ClinicalOS-Setup-*.exe` + `latest.yml`. Optional override: `CLINICAL_OS_UPDATE_URL`. Quiet background checks (hourly + on wake); toast to restart or install on quit. Help → **Check for updates…** still works. Dev builds disable updates unless `CLINICAL_OS_UPDATE_FORCE=1`. See `docs/DESKTOP_UPDATE_FEED.md`.
 
 ## Next development steps
 
 1. Live SMS/OTP credentials + clinic-day acceptance (deferred human/ops)
-2. Host a real update feed URL for production releases
+2. Production `PUBLIC_API_URL` + ship first field installers
 
 See root `DEVELOPMENT_PLAN.md` for product scope.

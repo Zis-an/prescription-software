@@ -17,6 +17,7 @@ import { PatientsModule } from "./patients/patients.module";
 import { PrescriptionsModule } from "./prescriptions/prescriptions.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { QueueModule } from "./queue/queue.module";
+import { LabsModule } from "./labs/labs.module";
 import { ReleasesModule } from "./releases/releases.module";
 import { SyncModule } from "./sync/sync.module";
 import { UsersModule } from "./users/users.module";
@@ -30,6 +31,7 @@ import { UsersModule } from "./users/users.module";
     MedicinesModule,
     ChambersModule,
     PatientsModule,
+    LabsModule,
     NotifyModule,
     PrescriptionsModule,
     QueueModule,

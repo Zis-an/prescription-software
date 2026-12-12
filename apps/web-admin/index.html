@@ -81,6 +81,7 @@
       <nav>
         <button class="active" type="button" data-panel="home">Home</button>
         <button type="button" data-panel="clinics">Clinics</button>
+        <button type="button" id="open-pharma-bind">Pharma bind</button>
         <button class="soon" type="button">Users</button>
         <button class="soon" type="button">Settings</button>
       </nav>
@@ -88,13 +89,20 @@
     <main>
       <p class="eyebrow">Super Admin panel</p>
       <h1>Admin starter</h1>
-      <p class="lede">Small step today — clinic name draft list on this machine only.</p>
-      <span class="badge">v0.1 draft · 6 Dec</span>
+      <p class="lede">
+        Client package — clinics draft + <strong>Part B</strong> Pharma bind (doctors ↔ company /
+        spotlight). Super Controls / plans stay hidden.
+      </p>
+      <span class="badge">Parts A+B draft · 12 Dec</span>
 
       <section id="panel-home" class="card panel">
         <h2>Home</h2>
-        <p class="hint">Overview only. Real accounts / billing screens are not built yet.</p>
+        <p class="hint">
+          Soft visit surfaces: clinics list here; open <strong>Pharma bind</strong> for the Part B
+          UI (<code>client.html</code>). Full Super Admin stays locked.
+        </p>
         <span class="stat" id="clinicStat">0 draft clinics</span>
+        <span class="stat">Pharma bind · ready</span>
         <span class="stat">Users · soon</span>
       </section>
 
@@ -142,6 +150,10 @@
         clinics.unshift({ name, at: "just now" });
         document.getElementById("clinicName").value = "";
         render();
+      };
+
+      document.getElementById("open-pharma-bind").onclick = () => {
+        window.location.href = "./client.html";
       };
 
       render();

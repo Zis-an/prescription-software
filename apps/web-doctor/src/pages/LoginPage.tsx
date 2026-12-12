@@ -3,15 +3,31 @@ import { Navigate } from "react-router-dom";
 import * as api from "../api/client";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
-import { loadOrgPublic } from "../lib/orgControls";
+import {
+  isDeviceTrusted,
+  loadLoginRemember,
+  saveLoginRemember,
+  trustDeviceForDays,
+} from "../lib/loginRemember";
+import { loadOrgPublic, subscribeOrgPublic } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
+
+const SEED_PHONE = "+8801711000000";
+const SEED_BMDC = "A-54321";
+
+type SignInMethod = "otp" | "password";
 
 export function LoginPage() {
   const { session, loading, setSession } = useAuth();
   const { toast } = useToast();
-  const [phone, setPhone] = useState("+8801711000000");
-  const [bmdc, setBmdc] = useState("A-54321");
-  const [otp, setOtp] = useState("123456");
+  const remembered = loadLoginRemember();
+  const trusted = isDeviceTrusted(remembered);
+  const [phone, setPhone] = useState(remembered?.phone || SEED_PHONE);
+  const [bmdc, setBmdc] = useState(remembered?.bmdc || SEED_BMDC);
+  const [otp, setOtp] = useState(trusted ? "" : "123456");
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(remembered?.remember === true || trusted);
+  const [method, setMethod] = useState<SignInMethod>(trusted ? "password" : "otp");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
@@ -29,7 +45,13 @@ export function LoginPage() {
 
   useEffect(() => {
     void loadOrgPublic().then(() => setOrgReady((n) => n + 1));
+    return subscribeOrgPublic(() => setOrgReady((n) => n + 1));
   }, []);
+
+  // Trusted PC can use password; otherwise force OTP path.
+  useEffect(() => {
+    if (!trusted && method === "password") setMethod("otp");
+  }, [trusted, method]);
 
   if (!loading && session) {
     return <Navigate to="/workbench" replace />;
@@ -60,17 +82,39 @@ export function LoginPage() {
     setError("");
     setBusy(true);
     try {
-      const pre = await api.verifyBmdc(bmdc.trim(), phone.trim()).catch(() => null);
-      if (pre && pre.ok === false) {
-        throw new Error(pre.reason || "BMDC check failed");
+      const usePassword = method === "password";
+      if (!usePassword) {
+        const pre = await api.verifyBmdc(bmdc.trim(), phone.trim()).catch(() => null);
+        if (pre && pre.ok === false) {
+          throw new Error(pre.reason || "BMDC check failed");
+        }
       }
       const next = await api.login({
         phone: phone.trim(),
-        otp: otp.trim(),
         bmdc: bmdc.trim(),
+        ...(usePassword ? { password: password.trim() } : { otp: otp.trim() }),
       });
       setSession(next);
-      toast(`Signed in as ${next.doctor.name}`, "ok");
+      if (remember) {
+        saveLoginRemember({
+          phone: phone.trim(),
+          bmdc: bmdc.trim(),
+          remember: true,
+          trustedUntil: usePassword
+            ? remembered?.trustedUntil && isDeviceTrusted(remembered)
+              ? remembered.trustedUntil
+              : trustDeviceForDays(30)
+            : trustDeviceForDays(30),
+        });
+      } else {
+        saveLoginRemember({ phone: "", bmdc: "", remember: false });
+      }
+      toast(
+        usePassword
+          ? `Signed in as ${next.doctor.name}`
+          : `Signed in as ${next.doctor.name}${remember ? " · this PC remembered" : ""}`,
+        "ok"
+      );
     } catch (ex) {
       const msg = ex instanceof Error ? ex.message : "Sign-in failed";
       setError(msg);
@@ -95,8 +139,8 @@ export function LoginPage() {
           </div>
           <h1>One doctor. One record. Every chamber.</h1>
           <p>
-            React/Vite doctor shell with the same JWT + BM&amp;DC OTP path as the HTML prototype.
-            Electron keeps the IPC bridge via <code>window.clinicalOSDesktop</code>.
+            Doctors sign in with mobile number + BMDC + OTP. On a remembered PC you can unlock with
+            password instead. Assistants use a separate email login on the assistant panel.
           </p>
           <div className="hero-badges">
             <span className="hero-badge">ISO-aligned access control</span>
@@ -115,48 +159,152 @@ export function LoginPage() {
         <form className="login-card" onSubmit={onSubmit} autoComplete="on">
           <h2>Doctor sign-in</h2>
           <p className="lede">
-            JWT login with BM&amp;DC check + SMS/email OTP. Demo mode still accepts <kbd>123456</kbd>.
+            Choose one method below. This is not email login — use your clinic mobile and BMDC
+            number.
           </p>
+
+          <div className="login-method" role="tablist" aria-label="Sign-in method">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === "otp"}
+              className={`login-method-btn ${method === "otp" ? "active" : ""}`}
+              onClick={() => {
+                setMethod("otp");
+                setPassword("");
+                setError("");
+              }}
+            >
+              Phone + OTP
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === "password"}
+              className={`login-method-btn ${method === "password" ? "active" : ""}`}
+              disabled={!trusted}
+              title={
+                trusted
+                  ? "Unlock this remembered PC with your account password"
+                  : "Available after a successful OTP on this PC with “Remember” checked"
+              }
+              onClick={() => {
+                if (!trusted) return;
+                setMethod("password");
+                setOtp("");
+                setError("");
+              }}
+            >
+              Password unlock
+            </button>
+          </div>
+
+          {method === "otp" ? (
+            <p className="login-method-hint">
+              Step 1: enter phone + BMDC → <strong>Send OTP</strong>. Step 2: enter the code →{" "}
+              <strong>Continue</strong>. Demo code: <kbd>123456</kbd>.
+            </p>
+          ) : (
+            <p className="login-method-hint">
+              This PC is trusted. Enter your account password to unlock (no OTP needed).
+            </p>
+          )}
+
           <div className="stack">
             <label className="field">
               <span>Mobile number</span>
               <input
                 type="tel"
                 inputMode="tel"
+                autoComplete="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 required
               />
             </label>
             <label className="field">
-              <span>BM&amp;DC registration</span>
-              <input value={bmdc} onChange={(e) => setBmdc(e.target.value)} required />
-            </label>
-            <label className="field">
-              <span>One-time password</span>
+              <span>BMDC registration</span>
               <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
+                value={bmdc}
+                onChange={(e) => setBmdc(e.target.value)}
                 required
+                autoComplete="off"
               />
             </label>
-            <button
-              className="btn btn-secondary btn-block"
-              type="button"
-              disabled={otpBusy}
-              onClick={() => void onSendOtp()}
-            >
-              {otpBusy ? "Sending…" : "Send OTP"}
-            </button>
+
+            {method === "otp" ? (
+              <label className="field">
+                <span>OTP code</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  required
+                  autoComplete="one-time-code"
+                  placeholder="6-digit code"
+                />
+              </label>
+            ) : (
+              <label className="field">
+                <span>Account password</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  placeholder="Doctor account password"
+                />
+              </label>
+            )}
+
+            {method === "otp" ? (
+              <label className="field field-check">
+                <span>This PC</span>
+                <span className="field-check-control">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                  />
+                  <span className="field-check-caption">
+                    Remember this PC — after OTP, allow password unlock for 30 days
+                  </span>
+                </span>
+              </label>
+            ) : null}
+
+            {method === "otp" ? (
+              <button
+                className="btn btn-secondary btn-block"
+                type="button"
+                disabled={otpBusy}
+                onClick={() => void onSendOtp()}
+              >
+                {otpBusy ? "Sending…" : "Send OTP"}
+              </button>
+            ) : null}
+
             <button className="btn btn-block" type="submit" disabled={busy}>
-              {busy ? "Signing in…" : "Continue to workbench"}
+              {busy
+                ? "Signing in…"
+                : method === "otp"
+                  ? "Continue with OTP"
+                  : "Unlock with password"}
             </button>
           </div>
+
           <p className="muted small" style={{ margin: "16px 0 0" }}>
-            Seed: <kbd>+8801711000000</kbd> · BMDC <kbd>A-54321</kbd> · demo OTP <kbd>123456</kbd> ·
+            Demo doctor: phone <kbd>{SEED_PHONE}</kbd> · BMDC <kbd>{SEED_BMDC}</kbd> · OTP{" "}
+            <kbd>123456</kbd>
+            {trusted ? " · this PC can use Password unlock" : ""}
+          </p>
+          <p className="muted small" style={{ margin: "6px 0 0" }}>
+            Assistants: open the assistant panel and sign in with email + password (not this page).
+          </p>
+          <p className="muted small" style={{ margin: "6px 0 0" }}>
             API {api.apiBase()} · auth {modeLabel}
           </p>
           {error ? (
@@ -164,10 +312,6 @@ export function LoginPage() {
               {error}
             </p>
           ) : null}
-          <p className="muted small" style={{ margin: "12px 0 0" }}>
-            Full offline demo + Phase A–D speed UI still lives in the HTML prototype until the React
-            port is complete.
-          </p>
         </form>
         {/* orgReady forces re-render after /org/public loads sponsor config */}
         <div key={orgReady} className="login-sponsor">

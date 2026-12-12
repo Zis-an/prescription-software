@@ -20,6 +20,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { allocateQueueSerial, withSerialRetry } from "../common/queue-serial";
+import { todayVisitDate, todayVisitDateCandidates } from "../common/visit-date";
 import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -60,6 +61,11 @@ const PATIENT_QUEUE_SELECT = {
   phone: true,
   ageYears: true,
   sex: true,
+  weightKg: true,
+  heightCm: true,
+  bloodGroup: true,
+  address: true,
+  chronicMeds: true,
   allergies: true,
   conditions: true,
 } as const;
@@ -86,10 +92,9 @@ class QueueController {
       throw new BadRequestException("chamberId query parameter is required");
     }
     await this.assertChamberAccess(req.user, chamberId);
-    const visitDate = new Date();
-    visitDate.setHours(0, 0, 0, 0);
+    const visitDates = todayVisitDateCandidates();
     return this.prisma.queueItem.findMany({
-      where: { chamberId, visitDate },
+      where: { chamberId, visitDate: { in: visitDates } },
       orderBy: { serial: "asc" },
       include: { patient: { select: PATIENT_QUEUE_SELECT } },
     });
@@ -105,8 +110,7 @@ class QueueController {
       );
     }
     await this.assertChamberAccess(req.user, dto.chamberId);
-    const visitDate = new Date();
-    visitDate.setHours(0, 0, 0, 0);
+    const visitDate = todayVisitDate();
     return withSerialRetry(() =>
       this.prisma.$transaction(async (tx) => {
         const serial = await allocateQueueSerial(tx, dto.chamberId, visitDate);
@@ -142,13 +146,62 @@ class QueueController {
     const existing = await this.prisma.queueItem.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Queue item not found");
     await this.assertChamberAccess(req.user, existing.chamberId);
-    return this.prisma.queueItem.update({
-      where: { id },
-      data: {
-        status: body.status !== undefined ? normalizeQueueStatus(body.status) : undefined,
-        feeBdt: body.feeBdt,
-        vitalsJson: body.vitalsJson,
-      },
+
+    const nextStatus =
+      body.status !== undefined ? normalizeQueueStatus(body.status) : undefined;
+
+    return this.prisma.$transaction(async (tx) => {
+      if (nextStatus === "current") {
+        // Only one "current" per chamber/day.
+        await tx.queueItem.updateMany({
+          where: {
+            chamberId: existing.chamberId,
+            visitDate: existing.visitDate,
+            status: "current",
+            NOT: { id },
+          },
+          data: { status: "waiting" },
+        });
+      }
+
+      const updated = await tx.queueItem.update({
+        where: { id },
+        data: {
+          status: nextStatus,
+          feeBdt: body.feeBdt,
+          vitalsJson: body.vitalsJson,
+        },
+        include: { patient: { select: PATIENT_QUEUE_SELECT } },
+      });
+
+      // Marking done promotes the next waiting serial to current (local demo parity).
+      if (nextStatus === "done") {
+        const stillCurrent = await tx.queueItem.findFirst({
+          where: {
+            chamberId: existing.chamberId,
+            visitDate: existing.visitDate,
+            status: "current",
+          },
+        });
+        if (!stillCurrent) {
+          const nextWaiting = await tx.queueItem.findFirst({
+            where: {
+              chamberId: existing.chamberId,
+              visitDate: existing.visitDate,
+              status: "waiting",
+            },
+            orderBy: { serial: "asc" },
+          });
+          if (nextWaiting) {
+            await tx.queueItem.update({
+              where: { id: nextWaiting.id },
+              data: { status: "current" },
+            });
+          }
+        }
+      }
+
+      return updated;
     });
   }
 }

@@ -403,7 +403,7 @@ async function pull(depth = 0): Promise<{
     status.state = status.apiReachable ? "online" : "offline";
     status.message = `Pull failed · ${status.lastError}`;
     emit();
-    return { pulled: false, error: status.lastError };
+    return { pulled: false, error: status.lastError ?? undefined };
   }
 }
 
@@ -446,7 +446,7 @@ export async function flush(): Promise<{
       status.message = `Online · ${items.length} pending (sign in to sync)`;
       status.lastError = "JWT required for sync push";
       emit();
-      return { flushed: 0, remaining: items.length, error: status.lastError };
+      return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
     }
 
     if (getOrgPublicCached().features.syncPush === false) {
@@ -454,7 +454,7 @@ export async function flush(): Promise<{
       status.message = `Online · push locked · ${items.length} pending`;
       status.lastError = "Sync push locked by Super Admin";
       emit();
-      return { flushed: 0, remaining: items.length, error: status.lastError };
+      return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
     }
 
     status.state = "syncing";
@@ -486,7 +486,7 @@ export async function flush(): Promise<{
       status.message = `Online · push locked · ${items.length} pending`;
       status.lastError = err.message || "Sync push locked";
       emit();
-      return { flushed: 0, remaining: items.length, error: status.lastError };
+      return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ message: res.statusText }));
@@ -572,7 +572,7 @@ export async function flush(): Promise<{
       path: "/sync/push",
     });
     emit();
-    return { flushed: 0, remaining: items.length, error: status.lastError };
+    return { flushed: 0, remaining: items.length, error: status.lastError ?? undefined };
   } finally {
     flushing = false;
   }
@@ -594,12 +594,14 @@ export function acknowledgeConflict(opId: string) {
 
 export function labelForChip(s?: SyncStatus): string {
   const st = s || getStatus();
-  if (st.state === "syncing") return `Syncing · ${st.pendingOps}`;
+  if (st.state === "syncing") return `Saving… · ${st.pendingOps}`;
   if (st.state === "online" && st.pendingOps === 0) {
-    return st.lastConflicts ? `Online · ${st.lastConflicts} conflict(s)` : "Online · synced";
+    return st.lastConflicts
+      ? `Online · ${st.lastConflicts} need review`
+      : "Online · all saved";
   }
-  if (st.state === "online") return `Online · ${st.pendingOps} pending`;
-  return st.pendingOps ? `Offline · ${st.pendingOps} pending` : "Offline";
+  if (st.state === "online") return `Online · ${st.pendingOps} waiting to sync`;
+  return st.pendingOps ? `Offline · ${st.pendingOps} waiting to sync` : "Offline";
 }
 
 export function start(intervalMs = 8000): () => void {

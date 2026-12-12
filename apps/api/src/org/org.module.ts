@@ -1,12 +1,20 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  Header,
   Module,
+  NotFoundException,
+  Post,
   Put,
   Req,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { Type } from "class-transformer";
 import {
   IsArray,
@@ -21,7 +29,10 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from "class-validator";
+import { memoryStorage } from "multer";
+import type { Response } from "express";
 import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { OptionalJwtAuthGuard } from "../auth/optional-jwt.guard";
@@ -36,8 +47,45 @@ import {
 } from "../billing/plan-features";
 import { getActiveClinicSubscription } from "../billing/billing.module";
 import { PrismaService } from "../prisma/prisma.service";
+import {
+  isAllowedSponsorMime,
+  publicSponsorImagePath,
+  readSponsorImageBytes,
+  saveSponsorImageOriginal,
+} from "./sponsor-image.store";
 
 const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+class PharmaBindRuleDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  brand?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  generic?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  company?: string;
+
+  @IsOptional()
+  @IsIn(["all", "selected"])
+  targetMode?: "all" | "selected";
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID("4", { each: true })
+  doctorIds?: string[];
+}
 
 class OrgControlsDto {
   @IsOptional()
@@ -159,6 +207,53 @@ class OrgControlsDto {
   @IsUUID("4", { each: true })
   sponsorDoctorIds?: string[];
 
+  /** @deprecated Prefer pharmaBindCompany — kept for one-release migration. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  sponsorCompany?: string;
+
+  /** Product search-bind (separate from spotlight marketing). */
+  @IsOptional()
+  @IsBoolean()
+  pharmaBindEnabled?: boolean;
+
+  /** @deprecated Prefer pharmaBindRules — kept for migration / one-slot clients. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  pharmaBindBrand?: string;
+
+  /** @deprecated Prefer pharmaBindRules */
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  pharmaBindGeneric?: string;
+
+  /** @deprecated Prefer pharmaBindRules */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  pharmaBindCompany?: string;
+
+  /** @deprecated Prefer pharmaBindRules */
+  @IsOptional()
+  @IsIn(["all", "selected"])
+  pharmaBindTargetMode?: "all" | "selected";
+
+  /** @deprecated Prefer pharmaBindRules */
+  @IsOptional()
+  @IsArray()
+  @IsUUID("4", { each: true })
+  pharmaBindDoctorIds?: string[];
+
+  /** Many product pins — a doctor may appear on several rules (e.g. Amodis + Seclo). */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PharmaBindRuleDto)
+  pharmaBindRules?: PharmaBindRuleDto[];
+
   /** Substrings blocked in doctor medicine search (case-insensitive). */
   @IsOptional()
   @IsObject()
@@ -192,7 +287,28 @@ export type OrgControls = {
   sponsorLinkUrl: string;
   sponsorTargetMode: "all" | "selected";
   sponsorDoctorIds: string[];
+  /** @deprecated Migrates into pharmaBind* when empty. */
+  sponsorCompany: string;
+  /** Search bind master switch. */
+  pharmaBindEnabled: boolean;
+  /** @deprecated Prefer pharmaBindRules[0] — kept in sync for older clients. */
+  pharmaBindBrand: string;
+  pharmaBindGeneric: string;
+  pharmaBindCompany: string;
+  pharmaBindTargetMode: "all" | "selected";
+  pharmaBindDoctorIds: string[];
+  /** Multiple product pins; one doctor can be listed on many rules. */
+  pharmaBindRules: PharmaBindRule[];
   searchBlocklist: string[];
+};
+
+export type PharmaBindRule = {
+  id: string;
+  brand: string;
+  generic: string;
+  company: string;
+  targetMode: "all" | "selected";
+  doctorIds: string[];
 };
 
 const DEFAULTS: OrgControls = {
@@ -222,6 +338,14 @@ const DEFAULTS: OrgControls = {
   sponsorLinkUrl: "",
   sponsorTargetMode: "all",
   sponsorDoctorIds: [],
+  sponsorCompany: "",
+  pharmaBindEnabled: false,
+  pharmaBindBrand: "",
+  pharmaBindGeneric: "",
+  pharmaBindCompany: "",
+  pharmaBindTargetMode: "all",
+  pharmaBindDoctorIds: [],
+  pharmaBindRules: [],
   searchBlocklist: [],
 };
 
@@ -236,21 +360,155 @@ function asDoctorIds(raw: unknown): string[] {
   );
 }
 
+/** Image bytes live on disk (`uploads/sponsor`); DB only stores enable/targeting (+ legacy path). */
+function resolveSponsorImageUrl(controls: OrgControls): string {
+  const fromDisk = publicSponsorImagePath();
+  if (fromDisk) return fromDisk;
+  return safeMediaUrl(controls.sponsorImageUrl);
+}
+
 function sponsorVisibleTo(controls: OrgControls, doctorId?: string | null): boolean {
-  if (!controls.sponsorEnabled || !controls.sponsorImageUrl) return false;
+  if (!controls.sponsorEnabled) return false;
+  if (!resolveSponsorImageUrl(controls)) return false;
   if (controls.sponsorTargetMode === "all") return true;
-  if (!doctorId) return false;
+  // No doctor session (starter / unsigned): still show the chamber creative.
+  if (!doctorId) return true;
   return controls.sponsorDoctorIds.includes(doctorId);
 }
 
+export type PharmaBind = {
+  brand: string;
+  generic: string;
+  company: string;
+};
+
+function newBindRuleId(): string {
+  return `bind_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function asPharmaBindRules(raw: unknown, legacy: {
+  brand: string;
+  generic: string;
+  company: string;
+  targetMode: "all" | "selected";
+  doctorIds: string[];
+}): PharmaBindRule[] {
+  const out: PharmaBindRule[] = [];
+  if (Array.isArray(raw)) {
+    for (const row of raw.slice(0, 40)) {
+      if (!row || typeof row !== "object") continue;
+      const r = row as Partial<PharmaBindRule>;
+      const brand = typeof r.brand === "string" ? r.brand.trim().slice(0, 120) : "";
+      const generic = typeof r.generic === "string" ? r.generic.trim().slice(0, 160) : "";
+      const company = typeof r.company === "string" ? r.company.trim().slice(0, 120) : "";
+      if (!brand && !generic) continue;
+      out.push({
+        id:
+          typeof r.id === "string" && r.id.trim()
+            ? r.id.trim().slice(0, 64)
+            : newBindRuleId(),
+        brand,
+        generic,
+        company,
+        targetMode: r.targetMode === "selected" ? "selected" : "all",
+        doctorIds: asDoctorIds(r.doctorIds),
+      });
+    }
+  }
+  if (out.length) return out;
+  // Migrate legacy single-slot bind into one rule.
+  if (legacy.brand || legacy.generic) {
+    return [
+      {
+        id: "legacy-primary",
+        brand: legacy.brand,
+        generic: legacy.generic,
+        company: legacy.company,
+        targetMode: legacy.targetMode,
+        doctorIds: legacy.doctorIds,
+      },
+    ];
+  }
+  return [];
+}
+
+function syncLegacyBindFields(rules: PharmaBindRule[]): {
+  brand: string;
+  generic: string;
+  company: string;
+  targetMode: "all" | "selected";
+  doctorIds: string[];
+} {
+  const first = rules[0];
+  if (!first) {
+    return { brand: "", generic: "", company: "", targetMode: "all", doctorIds: [] };
+  }
+  return {
+    brand: first.brand,
+    generic: first.generic,
+    company: first.company,
+    targetMode: first.targetMode,
+    doctorIds: first.doctorIds,
+  };
+}
+
+/** All product binds that apply to this doctor (may be many). */
+export function pharmaBindsForDoctor(
+  controls: OrgControls,
+  doctorId?: string | null
+): PharmaBind[] {
+  if (!controls.pharmaBindEnabled || !doctorId) return [];
+  const rules =
+    controls.pharmaBindRules?.length > 0
+      ? controls.pharmaBindRules
+      : asPharmaBindRules(null, {
+          brand: controls.pharmaBindBrand,
+          generic: controls.pharmaBindGeneric,
+          company: controls.pharmaBindCompany,
+          targetMode: controls.pharmaBindTargetMode,
+          doctorIds: controls.pharmaBindDoctorIds,
+        });
+  return rules
+    .filter((rule) => {
+      if (rule.targetMode === "selected") {
+        return rule.doctorIds.includes(doctorId);
+      }
+      return true;
+    })
+    .map((rule) => ({
+      brand: rule.brand,
+      generic: rule.generic,
+      company: rule.company,
+    }))
+    .filter((b) => b.brand || b.generic);
+}
+
+/** @deprecated Prefer pharmaBindsForDoctor — returns the first matching bind only. */
+export function pharmaBindForDoctor(
+  controls: OrgControls,
+  doctorId?: string | null
+): PharmaBind | null {
+  return pharmaBindsForDoctor(controls, doctorId)[0] || null;
+}
+
+/** @deprecated Use pharmaBindForDoctor — legacy company-only boost. */
+export function sponsorCompanyForDoctor(
+  controls: OrgControls,
+  doctorId?: string | null
+): string {
+  return pharmaBindForDoctor(controls, doctorId)?.company || "";
+}
+
+/** Marketing spotlight payload only — never includes search-bind fields. */
 function sponsorPayload(controls: OrgControls, doctorId?: string | null) {
   const visible = sponsorVisibleTo(controls, doctorId);
+  const imageUrl = resolveSponsorImageUrl(controls);
   return {
     enabled: visible,
     eyebrow: controls.sponsorEyebrow,
     title: controls.sponsorTitle,
     caption: controls.sponsorCaption,
-    imageUrl: visible ? controls.sponsorImageUrl : "",
+    imageUrl: visible ? imageUrl : "",
     linkUrl: visible ? controls.sponsorLinkUrl : "",
     targetMode: controls.sponsorTargetMode,
     doctorCount: controls.sponsorDoctorIds.length,
@@ -261,6 +519,8 @@ function safeMediaUrl(v: unknown, max = 500): string {
   if (typeof v !== "string") return "";
   const s = v.trim().slice(0, max);
   if (!s) return "";
+  // Spotlight creatives are uploaded originals served from /org/sponsor-image.
+  if (s.startsWith("/org/sponsor-image")) return s;
   if (s.startsWith("/") || /^https?:\/\//i.test(s) || s.startsWith("data:image/")) return s;
   return "";
 }
@@ -289,7 +549,7 @@ function asControls(raw: unknown): OrgControls {
     typeof v.bannerMessage === "string"
       ? v.bannerMessage.trim().slice(0, 240)
       : DEFAULTS.bannerMessage;
-  return {
+  const base: OrgControls = {
     brandColor:
       typeof v.brandColor === "string" && HEX.test(v.brandColor)
         ? v.brandColor
@@ -334,8 +594,64 @@ function asControls(raw: unknown): OrgControls {
     sponsorLinkUrl: safeMediaUrl(v.sponsorLinkUrl),
     sponsorTargetMode: v.sponsorTargetMode === "selected" ? "selected" : "all",
     sponsorDoctorIds: asDoctorIds(v.sponsorDoctorIds),
+    sponsorCompany:
+      typeof v.sponsorCompany === "string"
+        ? v.sponsorCompany.trim().slice(0, 120)
+        : DEFAULTS.sponsorCompany,
+    // Never infer bind enablement from spotlight ad copy (sponsorTitle/Company).
+    pharmaBindEnabled:
+      v.pharmaBindEnabled === true ||
+      (v.pharmaBindEnabled == null &&
+        (Boolean(String(v.pharmaBindBrand || "").trim()) ||
+          Boolean(String(v.pharmaBindGeneric || "").trim()) ||
+          (Array.isArray((v as { pharmaBindRules?: unknown }).pharmaBindRules) &&
+            (v as { pharmaBindRules: unknown[] }).pharmaBindRules.length > 0))),
+    pharmaBindBrand:
+      typeof v.pharmaBindBrand === "string"
+        ? v.pharmaBindBrand.trim().slice(0, 120)
+        : DEFAULTS.pharmaBindBrand,
+    pharmaBindGeneric:
+      typeof v.pharmaBindGeneric === "string"
+        ? v.pharmaBindGeneric.trim().slice(0, 160)
+        : DEFAULTS.pharmaBindGeneric,
+    pharmaBindCompany:
+      typeof v.pharmaBindCompany === "string"
+        ? v.pharmaBindCompany.trim().slice(0, 120)
+        : DEFAULTS.pharmaBindCompany,
+    pharmaBindTargetMode:
+      v.pharmaBindTargetMode === "selected" || v.pharmaBindTargetMode === "all"
+        ? v.pharmaBindTargetMode
+        : DEFAULTS.pharmaBindTargetMode,
+    pharmaBindDoctorIds: asDoctorIds(v.pharmaBindDoctorIds),
+    pharmaBindRules: [] as PharmaBindRule[],
     searchBlocklist: list.map((t) => t.trim()).filter(Boolean).slice(0, 40),
   };
+
+  // Only borrow spotlight doctor list when migrating a real legacy single-slot bind.
+  const hasLegacyBindSlot = Boolean(base.pharmaBindBrand || base.pharmaBindGeneric);
+  const legacyDoctors =
+    base.pharmaBindDoctorIds.length > 0
+      ? base.pharmaBindDoctorIds
+      : hasLegacyBindSlot
+        ? asDoctorIds(v.sponsorDoctorIds)
+        : [];
+  base.pharmaBindRules = asPharmaBindRules(
+    (v as { pharmaBindRules?: unknown }).pharmaBindRules,
+    {
+      brand: base.pharmaBindBrand,
+      generic: base.pharmaBindGeneric,
+      company: base.pharmaBindCompany,
+      targetMode: base.pharmaBindTargetMode,
+      doctorIds: legacyDoctors,
+    }
+  );
+  const synced = syncLegacyBindFields(base.pharmaBindRules);
+  base.pharmaBindBrand = synced.brand;
+  base.pharmaBindGeneric = synced.generic;
+  base.pharmaBindCompany = synced.company;
+  base.pharmaBindTargetMode = synced.targetMode;
+  base.pharmaBindDoctorIds = synced.doctorIds;
+  return base;
 }
 
 @Controller("org")
@@ -416,7 +732,13 @@ class OrgController {
   @Roles(Role.SUPER_ADMIN)
   async getControls() {
     const row = await this.prisma.orgSetting.findUnique({ where: { key: KEY } });
-    return asControls(row?.value);
+    const controls = asControls(row?.value);
+    const diskImage = publicSponsorImagePath();
+    return {
+      ...controls,
+      // Prefer on-disk creative so Admin preview matches doctor panels.
+      sponsorImageUrl: diskImage || controls.sponsorImageUrl,
+    };
   }
 
   @Put("controls")
@@ -452,7 +774,9 @@ class OrgController {
           ? String(dto.bannerMessage).trim().slice(0, 240)
           : current.bannerMessage,
       maxRxLines: dto.maxRxLines ?? current.maxRxLines,
-      sponsorEnabled: dto.sponsorEnabled ?? current.sponsorEnabled,
+      // Explicit false must win — `??` is fine for booleans, but keep the intent obvious.
+      sponsorEnabled:
+        typeof dto.sponsorEnabled === "boolean" ? dto.sponsorEnabled : current.sponsorEnabled,
       sponsorEyebrow:
         dto.sponsorEyebrow != null
           ? String(dto.sponsorEyebrow).trim().slice(0, 80)
@@ -465,8 +789,10 @@ class OrgController {
         dto.sponsorCaption != null
           ? String(dto.sponsorCaption).trim().slice(0, 200)
           : current.sponsorCaption,
+      // Image path is set only by POST /org/controls/sponsor-image (original upload).
+      // Ignore empty/URL form fields so a Save without re-upload never wipes the file.
       sponsorImageUrl:
-        dto.sponsorImageUrl != null
+        dto.sponsorImageUrl != null && String(dto.sponsorImageUrl).trim()
           ? safeMediaUrl(dto.sponsorImageUrl)
           : current.sponsorImageUrl,
       sponsorLinkUrl:
@@ -481,6 +807,33 @@ class OrgController {
         dto.sponsorDoctorIds != null
           ? asDoctorIds(dto.sponsorDoctorIds)
           : current.sponsorDoctorIds,
+      sponsorCompany:
+        dto.sponsorCompany != null
+          ? String(dto.sponsorCompany).trim().slice(0, 120)
+          : current.sponsorCompany,
+      pharmaBindEnabled: dto.pharmaBindEnabled ?? current.pharmaBindEnabled,
+      pharmaBindBrand:
+        dto.pharmaBindBrand != null
+          ? String(dto.pharmaBindBrand).trim().slice(0, 120)
+          : current.pharmaBindBrand,
+      pharmaBindGeneric:
+        dto.pharmaBindGeneric != null
+          ? String(dto.pharmaBindGeneric).trim().slice(0, 160)
+          : current.pharmaBindGeneric,
+      pharmaBindCompany:
+        dto.pharmaBindCompany != null
+          ? String(dto.pharmaBindCompany).trim().slice(0, 120)
+          : current.pharmaBindCompany,
+      pharmaBindTargetMode:
+        dto.pharmaBindTargetMode === "selected" ||
+        dto.pharmaBindTargetMode === "all"
+          ? dto.pharmaBindTargetMode
+          : current.pharmaBindTargetMode,
+      pharmaBindDoctorIds:
+        dto.pharmaBindDoctorIds != null
+          ? asDoctorIds(dto.pharmaBindDoctorIds)
+          : current.pharmaBindDoctorIds,
+      pharmaBindRules: current.pharmaBindRules,
       searchBlocklist:
         dto.searchBlocklist?.terms != null
           ? dto.searchBlocklist.terms
@@ -490,12 +843,56 @@ class OrgController {
           : current.searchBlocklist,
     };
 
-    if (next.sponsorDoctorIds.length) {
+    if (dto.pharmaBindRules != null) {
+      next.pharmaBindRules = asPharmaBindRules(dto.pharmaBindRules, {
+        brand: "",
+        generic: "",
+        company: "",
+        targetMode: "all",
+        doctorIds: [],
+      });
+    } else if (
+      current.pharmaBindRules.length === 0 &&
+      (dto.pharmaBindBrand != null ||
+        dto.pharmaBindGeneric != null ||
+        dto.pharmaBindCompany != null ||
+        dto.pharmaBindDoctorIds != null ||
+        dto.pharmaBindTargetMode != null)
+    ) {
+      // Legacy single-slot PUT — only when no multi-rule set exists yet.
+      next.pharmaBindRules = asPharmaBindRules(null, {
+        brand: next.pharmaBindBrand,
+        generic: next.pharmaBindGeneric,
+        company: next.pharmaBindCompany,
+        targetMode: next.pharmaBindTargetMode,
+        doctorIds: next.pharmaBindDoctorIds,
+      });
+    }
+
+    const legacySync = syncLegacyBindFields(next.pharmaBindRules);
+    next.pharmaBindBrand = legacySync.brand;
+    next.pharmaBindGeneric = legacySync.generic;
+    next.pharmaBindCompany = legacySync.company;
+    next.pharmaBindTargetMode = legacySync.targetMode;
+    next.pharmaBindDoctorIds = legacySync.doctorIds;
+
+    const doctorIdPool = new Set<string>([
+      ...next.sponsorDoctorIds,
+      ...next.pharmaBindDoctorIds,
+      ...next.pharmaBindRules.flatMap((r) => r.doctorIds),
+    ]);
+    if (doctorIdPool.size) {
       const doctors = await this.prisma.user.findMany({
-        where: { id: { in: next.sponsorDoctorIds }, role: Role.DOCTOR },
+        where: { id: { in: [...doctorIdPool] }, role: Role.DOCTOR },
         select: { id: true },
       });
-      next.sponsorDoctorIds = doctors.map((d) => d.id);
+      const valid = new Set(doctors.map((d) => d.id));
+      next.sponsorDoctorIds = next.sponsorDoctorIds.filter((id) => valid.has(id));
+      next.pharmaBindDoctorIds = next.pharmaBindDoctorIds.filter((id) => valid.has(id));
+      next.pharmaBindRules = next.pharmaBindRules.map((r) => ({
+        ...r,
+        doctorIds: r.doctorIds.filter((id) => valid.has(id)),
+      }));
     }
 
     await this.prisma.orgSetting.upsert({
@@ -515,6 +912,92 @@ class OrgController {
     });
 
     return next;
+  }
+
+  /**
+   * Upload spotlight creative as original bytes (no recompression).
+   * Super Admin only — sets sponsorImageUrl to /org/sponsor-image?v=…
+   */
+  @Post("controls/sponsor-image")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  @UseInterceptors(
+    FileInterceptor("file", {
+      storage: memoryStorage(),
+      limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+    })
+  )
+  async uploadSponsorImage(
+    @Req() req: { user: User },
+    @UploadedFile() file?: { buffer: Buffer; mimetype: string; originalname: string; size: number }
+  ) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException("Choose an image file to upload");
+    }
+    if (!isAllowedSponsorMime(file.mimetype)) {
+      throw new BadRequestException(
+        "Unsupported image type. Use PNG, JPEG, WebP, GIF, or SVG."
+      );
+    }
+    let saved: { publicPath: string; meta: ReturnType<typeof saveSponsorImageOriginal>["meta"] };
+    try {
+      saved = saveSponsorImageOriginal(file);
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : "Upload failed"
+      );
+    }
+
+    const current = asControls(
+      (await this.prisma.orgSetting.findUnique({ where: { key: KEY } }))?.value
+    );
+    const next: OrgControls = {
+      ...current,
+      sponsorImageUrl: saved.publicPath,
+    };
+    await this.prisma.orgSetting.upsert({
+      where: { key: KEY },
+      create: { key: KEY, value: next },
+      update: { value: next },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "org.sponsor_image.upload",
+        entityType: "OrgSetting",
+        entityId: KEY,
+        meta: {
+          mime: saved.meta.mime,
+          size: saved.meta.size,
+          originalName: saved.meta.originalName,
+          sha256: saved.meta.sha256,
+        },
+      },
+    });
+
+    return {
+      sponsorImageUrl: saved.publicPath,
+      mime: saved.meta.mime,
+      size: saved.meta.size,
+      originalName: saved.meta.originalName,
+    };
+  }
+
+  /** Public original bytes for doctor <img src> — no quality transform. */
+  @Get("sponsor-image")
+  @Header("Cache-Control", "public, max-age=31536000, immutable")
+  streamSponsorImage(@Res() res: Response) {
+    const packed = readSponsorImageBytes();
+    if (!packed) {
+      throw new NotFoundException("No spotlight image uploaded");
+    }
+    res.setHeader("Content-Type", packed.meta.mime || "application/octet-stream");
+    res.setHeader("Content-Length", String(packed.buffer.length));
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${packed.meta.originalName.replace(/"/g, "")}"`
+    );
+    res.send(packed.buffer);
   }
 }
 

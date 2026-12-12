@@ -55,6 +55,12 @@ interface ClinicalOSDesktopApi {
     encrypted: true;
     keyFingerprint: string;
   }>;
+  dictateOnce?: (opts?: { lang?: string; seconds?: number }) => Promise<{
+    ok: boolean;
+    transcript: string;
+    error?: string;
+    engine: string;
+  }>;
 }
 
 interface Window {

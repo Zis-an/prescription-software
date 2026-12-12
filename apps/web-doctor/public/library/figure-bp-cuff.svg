@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 360" role="img" aria-label="Blood pressure measurement illustration">
+  <defs>
+    <linearGradient id="arm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f6d0b1"/>
+      <stop offset="100%" stop-color="#e8b892"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="360" fill="#f0fdf9"/>
+  <rect x="180" y="110" width="420" height="130" rx="65" fill="url(#arm)"/>
+  <rect x="250" y="95" width="220" height="160" rx="28" fill="#234e52"/>
+  <rect x="270" y="115" width="180" height="50" rx="10" fill="#f7fafc"/>
+  <text x="360" y="148" text-anchor="middle" fill="#234e52" font-family="Segoe UI, sans-serif" font-size="28" font-weight="700">148/92</text>
+  <text x="360" y="210" text-anchor="middle" fill="#9ae6b4" font-family="Segoe UI, sans-serif" font-size="16">mmHg · seated</text>
+  <circle cx="620" cy="175" r="46" fill="#285e61" stroke="#9ae6b4" stroke-width="6"/>
+  <text x="24" y="40" fill="#234e52" font-family="Segoe UI, sans-serif" font-size="18" font-weight="600">Confirm elevated BP on a second visit when possible</text>
+</svg>

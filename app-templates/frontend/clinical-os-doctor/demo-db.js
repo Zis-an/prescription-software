@@ -520,6 +520,35 @@
     });
   }
 
+  /** Patch demographic / clinical chart fields on a local demo patient. */
+  function updatePatient(id, fields) {
+    const db = ensure();
+    const idx = db.patients.findIndex((p) => p.id === id);
+    if (idx < 0) return null;
+    const keys = [
+      "name",
+      "nameBn",
+      "phone",
+      "ageYears",
+      "sex",
+      "weightKg",
+      "heightCm",
+      "bloodGroup",
+      "address",
+      "chronicMeds",
+      "allergies",
+      "conditions",
+    ];
+    const next = { ...db.patients[idx] };
+    for (const k of keys) {
+      if (fields[k] !== undefined) next[k] = fields[k];
+    }
+    next.lastVisit = new Date().toISOString().slice(0, 10);
+    db.patients[idx] = next;
+    save(db);
+    return next;
+  }
+
   function searchDrugs(query, opts) {
     const options = opts || {};
     if (global.ClinicalOSDrugAPI && global.ClinicalOSDrugAPI.ready()) {
@@ -761,6 +790,7 @@
     save,
     load,
     patientById,
+    updatePatient,
     drugById,
     activeChamber,
     setActiveChamber,

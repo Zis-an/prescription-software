@@ -64,6 +64,17 @@ export interface ClinicalOSDesktopApi {
     version?: string;
     progress?: number;
   }>;
+  /**
+   * Desktop-only dictation: prefers Chrome/Edge Web Speech (same engine as browser
+   * assistant Mic), falls back to Windows SAPI when Chrome/Edge is missing.
+   * Electron's own Chromium Web Speech usually errors with "network".
+   */
+  dictateOnce?: (opts?: { lang?: string; seconds?: number }) => Promise<{
+    ok: boolean;
+    transcript: string;
+    error?: string;
+    engine: string;
+  }>;
 }
 
 declare global {

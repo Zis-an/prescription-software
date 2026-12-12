@@ -49,7 +49,9 @@ body {
   .sheet {
     margin: 0;
     box-shadow: none;
-    page-break-after: always;
+    /* Single Rx pad — avoid forcing an extra blank page after the sheet */
+    page-break-after: avoid;
+    break-after: avoid-page;
   }
   .sheet.a4 { width: 210mm; min-height: auto; }
   .sheet.a5 { width: 148mm; min-height: auto; }
@@ -217,6 +219,16 @@ table.meds th {
   padding-top: 4px;
   text-align: center;
   font-size: 0.9em;
+}
+
+.sign-line .sig-img {
+  display: block;
+  max-height: 42px;
+  max-width: 160px;
+  width: auto;
+  height: auto;
+  margin: 0 auto 2px;
+  object-fit: contain;
 }
 
 .qr-box {

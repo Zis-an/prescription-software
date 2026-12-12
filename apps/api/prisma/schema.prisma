@@ -166,6 +166,12 @@ model Chamber {
   padAccent    String?  @default("#0b5f4b") @map("pad_accent")
   /// Default print paper: a4 | a5
   paperDefault String   @default("a5") @map("paper_default")
+  /// WGS84 latitude for doctor auto chamber select (online + device location)
+  latitude     Float?
+  /// WGS84 longitude for doctor auto chamber select
+  longitude    Float?
+  /// Geofence radius in metres (default 2000) — doctor must be within this to auto-switch
+  geoRadiusM   Int?     @default(2000) @map("geo_radius_m")
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -195,6 +201,12 @@ model Patient {
   phone           String?
   ageYears        Int?     @map("age_years")
   sex             String?
+  weightKg        Float?   @map("weight_kg")
+  heightCm        Float?   @map("height_cm")
+  bloodGroup      String?  @map("blood_group")
+  address         String?
+  /// Doctor-maintained chronic / ongoing meds (chip strip); GET also merges recent Rx brands.
+  chronicMeds     String[] @default([]) @map("chronic_meds")
   allergies       String[] @default([])
   conditions      String[] @default([])
   ownerDoctorId   String?  @map("owner_doctor_id")
@@ -204,10 +216,36 @@ model Patient {
   ownerDoctor   User?          @relation("PatientOwnerDoctor", fields: [ownerDoctorId], references: [id])
   prescriptions Prescription[]
   queueItems    QueueItem[]
+  labResults    LabObservation[]
 
   @@index([phone])
   @@index([name])
   @@map("patients")
+}
+
+/// Phase 2 foundation — lab / LIS attach (manual doctor entry or partner push).
+model LabObservation {
+  id          String   @id @default(uuid())
+  patientId   String   @map("patient_id")
+  /// Free-text / LOINC-ish code (optional)
+  code        String?
+  name        String
+  value       String
+  unit        String?
+  /// N | H | L | critical | unknown
+  flag        String?
+  observedAt  DateTime @default(now()) @map("observed_at")
+  /// manual | lis | import
+  source      String   @default("manual")
+  notes       String?
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, observedAt])
+  @@map("lab_observations")
 }
 
 model Medicine {

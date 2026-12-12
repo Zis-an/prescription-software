@@ -4,6 +4,11 @@ import { getLibraryItem, listLibrary } from "../api/client";
 import type { LibraryItem, LibraryKind, LibraryMeta } from "../api/types";
 import { AnatomyStudio } from "../components/anatomy/AnatomyStudio";
 import { isAnatomyKitId } from "../components/anatomy/kits";
+import {
+  asLibraryFigures,
+  asStringList,
+  renderLibraryBody,
+} from "../lib/libraryProse";
 import { getOrgPublicCached } from "../lib/orgControls";
 import { useToast } from "../lib/toast";
 
@@ -28,52 +33,8 @@ function asMeta(raw: LibraryItem["meta"]): LibraryMeta {
   return raw && typeof raw === "object" ? raw : {};
 }
 
-function inlineFormat(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    return <span key={i}>{part}</span>;
-  });
-}
-
-function renderBody(body: string) {
-  return body.split(/\n{2,}/).map((block, i) => {
-    const lines = block.split("\n");
-    const first = lines[0] || "";
-    if (first.startsWith("## ")) {
-      return (
-        <div key={i} className="lib-prose-block">
-          <h4>{first.replace(/^##\s+/, "")}</h4>
-          {lines.slice(1).map((line, j) => (
-            <p key={j}>{inlineFormat(line.replace(/^[-*]\s+/, "• "))}</p>
-          ))}
-        </div>
-      );
-    }
-    if (first.startsWith("# ")) {
-      return (
-        <div key={i} className="lib-prose-block">
-          <h3>{first.replace(/^#\s+/, "")}</h3>
-          {lines.slice(1).map((line, j) => (
-            <p key={j}>{inlineFormat(line.replace(/^[-*]\s+/, "• ").replace(/^\d+\.\s+/, (m) => m))}</p>
-          ))}
-        </div>
-      );
-    }
-    return (
-      <div key={i} className="lib-prose-block">
-        {lines.map((line, j) => (
-          <p key={j}>{inlineFormat(line.replace(/^[-*]\s+/, "• "))}</p>
-        ))}
-      </div>
-    );
-  });
-}
-
 function linkLabel(url: string) {
-  if (/\.pdf(\?|$)/i.test(url)) return "View PDF";
+  if (/\.pdf(\?|$)/i.test(url)) return "Optional PDF";
   return "Open source";
 }
 
@@ -89,6 +50,7 @@ export function LibraryPage() {
   const [listError, setListError] = useState(false);
   const [active, setActive] = useState<LibraryItem | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{ src: string; caption?: string } | null>(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => setQDebounced(q.trim()), 250);
@@ -158,9 +120,13 @@ export function LibraryPage() {
   }, [searchParams, setSearchParams, toast]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active && !lightbox) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (lightbox) {
+        setLightbox(null);
+        return;
+      }
       if (studioOpen) {
         setStudioOpen(false);
         return;
@@ -169,7 +135,7 @@ export function LibraryPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, studioOpen]);
+  }, [active, studioOpen, lightbox]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -178,15 +144,24 @@ export function LibraryPage() {
   }, [catalog]);
 
   const activeMeta = active ? asMeta(active.meta) : {};
+  const figures = asLibraryFigures(activeMeta.figures);
+  const keyPoints = asStringList(activeMeta.keyPoints);
+  const heroImage = typeof activeMeta.heroImage === "string" ? activeMeta.heroImage : "";
+  const readingMinutes =
+    typeof activeMeta.readingMinutes === "number" && activeMeta.readingMinutes > 0
+      ? activeMeta.readingMinutes
+      : null;
   const kitOk = isAnatomyKitId(activeMeta.modelKit);
   const anatomyAllowed = getOrgPublicCached().features.anatomy3d;
   const canStudio = !!active && active.kind === "ANATOMY" && kitOk && anatomyAllowed;
+  const pdfUrl = activeMeta.previewUrl || active?.sourceUrl || null;
 
   async function openItem(item: LibraryItem) {
     try {
       const full = await getLibraryItem(item.id);
       setActive(full);
       setStudioOpen(false);
+      setLightbox(null);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Open failed", "err");
     }
@@ -197,10 +172,9 @@ export function LibraryPage() {
       <header className="lib-hero">
         <div>
           <p className="lib-kicker">Doctor library</p>
-          <h1>Guidelines, 3D anatomy, cases & journals</h1>
+          <h1>Guidelines, cases & journals — photo articles</h1>
           <p className="muted">
-            Curated shelf — interactive teaching models plus short OPD case studies, not just PDF
-            dumps.
+            Read in-app with figures and takeaways. PDFs stay optional when a source file exists.
           </p>
         </div>
         <div className="lib-hero-stats">
@@ -245,33 +219,45 @@ export function LibraryPage() {
         <div className="lib-grid">
           {items.map((item) => {
             const meta = asMeta(item.meta);
+            const cover = typeof meta.heroImage === "string" ? meta.heroImage : "";
             return (
               <button
                 key={item.id}
                 type="button"
-                className={`lib-card ${item.kind === "CASE_STUDY" ? "lib-card-case" : ""}`}
+                className={`lib-card ${cover ? "lib-card-photo" : ""} ${
+                  item.kind === "CASE_STUDY" ? "lib-card-case" : ""
+                }`}
                 style={{ ["--lib-accent" as string]: item.coverAccent || "#0b5f4b" }}
                 onClick={() => void openItem(item)}
               >
-                <span className="lib-card-kind">{KIND_LABEL[item.kind]}</span>
-                <strong>{item.title}</strong>
-                <span className="muted">{item.summary}</span>
-                {(meta.author || meta.source) && (
-                  <span className="lib-meta-line">
-                    {[meta.author, meta.source].filter(Boolean).join(" · ")}
+                {cover ? (
+                  <span className="lib-card-cover">
+                    <img src={cover} alt="" loading="lazy" />
                   </span>
-                )}
-                {item.kind === "ANATOMY" && isAnatomyKitId(meta.modelKit) && (
-                  <span className="lib-badge-3d">3D studio</span>
-                )}
-                {item.kind === "CASE_STUDY" && <span className="lib-badge-case">Teaching case</span>}
-                {item.tags?.length > 0 && (
-                  <span className="lib-tags">
-                    {item.tags.slice(0, 4).map((t) => (
-                      <em key={t}>{t}</em>
-                    ))}
-                  </span>
-                )}
+                ) : null}
+                <span className="lib-card-body">
+                  <span className="lib-card-kind">{KIND_LABEL[item.kind]}</span>
+                  <strong>{item.title}</strong>
+                  <span className="muted">{item.summary}</span>
+                  {(meta.author || meta.source) && (
+                    <span className="lib-meta-line">
+                      {[meta.author, meta.source].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
+                  {item.kind === "ANATOMY" && isAnatomyKitId(meta.modelKit) && (
+                    <span className="lib-badge-3d">3D studio</span>
+                  )}
+                  {item.kind === "CASE_STUDY" && (
+                    <span className="lib-badge-case">Teaching case</span>
+                  )}
+                  {item.tags?.length > 0 && (
+                    <span className="lib-tags">
+                      {item.tags.slice(0, 4).map((t) => (
+                        <em key={t}>{t}</em>
+                      ))}
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}
@@ -284,13 +270,13 @@ export function LibraryPage() {
           role="dialog"
           aria-modal="true"
           onClick={() => {
-            if (studioOpen) return;
+            if (studioOpen || lightbox) return;
             setActive(null);
             setStudioOpen(false);
           }}
         >
           <article
-            className={`wb-overlay-card lib-article ${studioOpen ? "lib-article-wide" : ""}`}
+            className={`wb-overlay-card lib-article lib-magazine ${studioOpen ? "lib-article-wide" : ""}`}
             onClick={(e) => e.stopPropagation()}
             style={{ ["--lib-accent" as string]: active.coverAccent || "#0b5f4b" }}
           >
@@ -299,13 +285,16 @@ export function LibraryPage() {
                 <span className="lib-card-kind">{KIND_LABEL[active.kind]}</span>
                 <h2>{active.title}</h2>
                 <p className="muted">{active.summary}</p>
-                {(activeMeta.author || activeMeta.source || activeMeta.doi) && (
-                  <p className="lib-meta-line">
-                    {[activeMeta.author, activeMeta.source, activeMeta.doi]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                )}
+                <p className="lib-meta-line">
+                  {[
+                    activeMeta.author,
+                    activeMeta.source,
+                    activeMeta.doi,
+                    readingMinutes ? `${readingMinutes} min read` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
               <div className="lib-article-actions">
                 {active.kind === "ANATOMY" && kitOk && anatomyAllowed && (
@@ -323,17 +312,17 @@ export function LibraryPage() {
                 {active.kind === "ANATOMY" && !kitOk && (
                   <span className="muted small">No 3D kit linked — ask Admin to set modelKit.</span>
                 )}
-                {(activeMeta.previewUrl || active.sourceUrl) && (
+                {pdfUrl && (
                   <a
                     className="btn btn-secondary btn-sm"
-                    href={String(activeMeta.previewUrl || active.sourceUrl)}
+                    href={String(pdfUrl)}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {linkLabel(String(activeMeta.previewUrl || active.sourceUrl))}
+                    {linkLabel(String(pdfUrl))}
                   </a>
                 )}
-                {activeMeta.downloadUrl && (
+                {activeMeta.downloadUrl && activeMeta.downloadUrl !== pdfUrl && (
                   <a
                     className="btn btn-secondary btn-sm"
                     href={String(activeMeta.downloadUrl)}
@@ -349,6 +338,7 @@ export function LibraryPage() {
                   onClick={() => {
                     setActive(null);
                     setStudioOpen(false);
+                    setLightbox(null);
                   }}
                 >
                   Close
@@ -363,9 +353,88 @@ export function LibraryPage() {
                 onClose={() => setStudioOpen(false)}
               />
             ) : (
-              <div className="lib-prose">{renderBody(active.body)}</div>
+              <div className="lib-magazine-layout">
+                <div className="lib-magazine-main">
+                  {heroImage ? (
+                    <figure className="lib-hero-figure">
+                      <button
+                        type="button"
+                        className="lib-hero-figure-btn"
+                        onClick={() =>
+                          setLightbox({
+                            src: heroImage,
+                            caption: active.title,
+                          })
+                        }
+                      >
+                        <img src={heroImage} alt="" />
+                      </button>
+                      <figcaption>Featured visual · tap to enlarge</figcaption>
+                    </figure>
+                  ) : null}
+
+                  <div className="lib-prose">{renderLibraryBody(active.body)}</div>
+
+                  {figures.length > 0 ? (
+                    <section className="lib-gallery" aria-label="Figures">
+                      <h3>Figures</h3>
+                      <div className="lib-gallery-grid">
+                        {figures.map((fig) => (
+                          <figure key={fig.src} className="lib-gallery-item">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({ src: fig.src, caption: fig.caption })
+                              }
+                            >
+                              <img src={fig.src} alt={fig.caption || "Figure"} loading="lazy" />
+                            </button>
+                            {(fig.caption || fig.credit) && (
+                              <figcaption>
+                                {fig.caption}
+                                {fig.credit ? (
+                                  <span className="lib-credit"> · {fig.credit}</span>
+                                ) : null}
+                              </figcaption>
+                            )}
+                          </figure>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                </div>
+
+                {keyPoints.length > 0 ? (
+                  <aside className="lib-keypoints" aria-label="Key points">
+                    <h3>Key points</h3>
+                    <ol>
+                      {keyPoints.map((point) => (
+                        <li key={point}>{point}</li>
+                      ))}
+                    </ol>
+                  </aside>
+                ) : null}
+              </div>
             )}
           </article>
+        </div>
+      )}
+
+      {lightbox && (
+        <div
+          className="lib-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enlarged figure"
+          onClick={() => setLightbox(null)}
+        >
+          <figure onClick={(e) => e.stopPropagation()}>
+            <img src={lightbox.src} alt={lightbox.caption || "Figure"} />
+            {lightbox.caption ? <figcaption>{lightbox.caption}</figcaption> : null}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLightbox(null)}>
+              Close
+            </button>
+          </figure>
         </div>
       )}
     </div>

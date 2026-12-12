@@ -30,7 +30,7 @@ export class AuthService {
     return this.otp.requestOtp(phone, { purpose: "login", emailHint });
   }
 
-  listOtpLogs(opts: { take?: number; phone?: string; q?: string }) {
+  listOtpLogs(opts: { take?: number; page?: number; phone?: string; q?: string }) {
     return this.otp.listLogs(opts);
   }
 
@@ -100,6 +100,16 @@ export class AuthService {
     } else if (dto.password) {
       if (!user.passwordHash || !(await bcrypt.compare(dto.password, user.passwordHash))) {
         throw new UnauthorizedException("Invalid credentials");
+      }
+      // Trusted-PC password unlock still binds BMDC when the client sends it.
+      if (user.role === Role.DOCTOR) {
+        const bmdcInput = dto.bmdc || user.bmdcNumber || "";
+        if (bmdcInput) {
+          const check = await this.bmdc.verify(bmdcInput, user.bmdcNumber);
+          if (!check.ok) {
+            throw new UnauthorizedException(check.reason || "BMDC verification failed");
+          }
+        }
       }
     } else {
       throw new UnauthorizedException("Password or OTP required");

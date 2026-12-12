@@ -241,42 +241,58 @@ export class OtpService {
     }
   }
 
-  async listLogs(opts: { take?: number; phone?: string; q?: string } = {}) {
-    const take = Math.min(Math.max(opts.take || 50, 1), 200);
+  async listLogs(opts: { take?: number; page?: number; phone?: string; q?: string } = {}) {
+    const take = Math.min(Math.max(opts.take || 25, 1), 100);
+    const page = Math.max(1, Number(opts.page) || 1);
+    const skip = (page - 1) * take;
     const phone = opts.phone ? this.normalizePhone(opts.phone) : undefined;
     const q = (opts.q || "").trim();
+    const where = {
+      ...(phone ? { phone } : {}),
+      ...(q
+        ? {
+            OR: [
+              { phone: { contains: q } },
+              { email: { contains: q, mode: "insensitive" as const } },
+              { recipientName: { contains: q, mode: "insensitive" as const } },
+              { code: { contains: q } },
+            ],
+          }
+        : {}),
+    };
 
-    const rows = await this.prisma.otpDeliveryLog.findMany({
-      where: {
-        ...(phone ? { phone } : {}),
-        ...(q
-          ? {
-              OR: [
-                { phone: { contains: q } },
-                { email: { contains: q, mode: "insensitive" } },
-                { recipientName: { contains: q, mode: "insensitive" } },
-                { code: { contains: q } },
-              ],
-            }
-          : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      take,
-    });
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.otpDeliveryLog.count({ where }),
+      this.prisma.otpDeliveryLog.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take,
+        skip,
+      }),
+    ]);
 
     const now = Date.now();
-    return rows.map((r) => {
+    // Full code for SUPER_ADMIN/ADMIN only — this endpoint is the support help desk.
+    // Masking here made the log useless when a recipient never got the message.
+    const items = rows.map((r) => {
       const code = String(r.code || "");
-      const redacted =
-        code.length <= 2 ? "**" : `${"*".repeat(Math.max(0, code.length - 2))}${code.slice(-2)}`;
+      const expired = r.expiresAt.getTime() < now;
+      const active = !r.consumedAt && !expired;
       return {
         ...r,
-        code: redacted,
-        codeHint: redacted,
-        expired: r.expiresAt.getTime() < now,
-        active: !r.consumedAt && r.expiresAt.getTime() >= now,
+        code,
+        codeHint: code,
+        expired,
+        active,
       };
     });
+    return {
+      items,
+      total,
+      page,
+      take,
+      pageCount: Math.max(1, Math.ceil(total / take)),
+    };
   }
 
   status() {

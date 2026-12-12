@@ -10,7 +10,13 @@ export type DoctorPrefs = {
   recent: string[];
   lastUsed: Record<
     string,
-    { dose?: string; frequency?: string; durationDays?: number; instruction?: string }
+    {
+      dose?: string;
+      frequency?: string;
+      durationDays?: number;
+      instruction?: string;
+      instructionBn?: string;
+    }
   >;
   complaints: string[];
   diagnoses: string[];
@@ -130,6 +136,7 @@ export function rememberLastUsed(medicineId: string, line: RxLineDraft) {
     frequency: line.frequency,
     durationDays: line.durationDays,
     instruction: line.instruction,
+    instructionBn: line.instructionBn,
   };
   savePrefs(prefs);
 }
@@ -143,6 +150,7 @@ export function applyLastUsed(medicineId: string, line: RxLineDraft): RxLineDraf
     frequency: normalizeFrequency(last.frequency || line.frequency),
     durationDays: last.durationDays || line.durationDays,
     instruction: last.instruction || line.instruction,
+    instructionBn: last.instructionBn || line.instructionBn,
   };
 }
 

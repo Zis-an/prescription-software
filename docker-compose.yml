@@ -52,6 +52,8 @@ services:
     volumes:
       # DGDA formulary for first-boot seed (optional; seed falls back to samples)
       - ./app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js:/app/app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js:ro
+      # Desktop auto-update feed (latest.yml + NSIS) — GET /updates/desktop
+      - ./apps/api/uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy

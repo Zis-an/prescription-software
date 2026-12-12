@@ -65,9 +65,26 @@ const DEFAULTS: OrgPublic = {
 };
 
 let cached: OrgPublic | null = null;
+const listeners = new Set<() => void>();
 
 export function getOrgPublicCached(): OrgPublic {
   return cached || DEFAULTS;
+}
+
+/** Re-render doctor panels when Super Admin flips spotlight / locks / banner. */
+export function subscribeOrgPublic(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function notifyOrgPublic() {
+  listeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* ignore subscriber errors */
+    }
+  });
 }
 
 export function applyOrgBrand(brand: OrgPublic["brand"]) {
@@ -80,6 +97,7 @@ export function applyOrgBrand(brand: OrgPublic["brand"]) {
 /** Drop in-memory org cache (call on logout / doctor switch). */
 export function clearOrgPublicCache() {
   cached = null;
+  notifyOrgPublic();
 }
 
 function asSponsor(raw: unknown): OrgSponsor {
@@ -104,15 +122,33 @@ function resolveOrgApiBases(): string[] {
   return bases;
 }
 
+function sponsorSignature(s: OrgSponsor): string {
+  return [s.enabled ? "1" : "0", s.imageUrl, s.title, s.caption, s.eyebrow, s.linkUrl].join("|");
+}
+
+function orgSignature(o: OrgPublic): string {
+  return [
+    sponsorSignature(o.sponsor),
+    o.maintenanceMode ? "1" : "0",
+    o.bannerMessage,
+    o.maxRxLines,
+    JSON.stringify(o.features),
+    o.brand.color,
+    o.brand.soft,
+    o.brand.hover,
+  ].join("::");
+}
+
 export async function loadOrgPublic(): Promise<OrgPublic> {
   const bases = resolveOrgApiBases();
   let lastErr: unknown;
+  const prevSig = cached ? orgSignature(cached) : "";
   for (const base of bases) {
     try {
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`${base}/org/public`, {
+      const res = await fetch(`${base}/org/public?_=${Date.now()}`, {
         signal: AbortSignal.timeout(4000),
         cache: "no-store",
         headers,
@@ -153,6 +189,7 @@ export async function loadOrgPublic(): Promise<OrgPublic> {
         searchBlocklist: Array.isArray(body.searchBlocklist) ? body.searchBlocklist : [],
       };
       applyOrgBrand(cached.brand);
+      if (orgSignature(cached) !== prevSig) notifyOrgPublic();
       return cached;
     } catch (err) {
       lastErr = err;
@@ -163,5 +200,6 @@ export async function loadOrgPublic(): Promise<OrgPublic> {
   void lastErr;
   cached = DEFAULTS;
   applyOrgBrand(DEFAULTS.brand);
+  notifyOrgPublic();
   return cached;
 }

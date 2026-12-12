@@ -101,25 +101,36 @@ class SyncController {
   @Get("conflicts")
   async conflicts(
     @Query("take") take?: string,
+    @Query("page") page?: string,
     @Query("status") status?: string
   ) {
-    const limit = Math.min(Math.max(Number(take) || 50, 1), 200);
+    const limit = Math.min(Math.max(Number(take) || 25, 1), 100);
+    const pageN = Math.max(1, Number(page) || 1);
+    const skip = (pageN - 1) * limit;
     const st = (status || "open").toLowerCase();
     const where =
       st === "all"
         ? {}
         : { status: st === "acknowledged" || st === "closed" ? st : "open" };
 
-    const cases = await this.prisma.syncConflictCase.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: limit,
-      include: {
-        resolvedBy: { select: { id: true, fullName: true, role: true } },
-      },
-    });
+    const [total, cases] = await this.prisma.$transaction([
+      this.prisma.syncConflictCase.count({ where }),
+      this.prisma.syncConflictCase.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        skip,
+        include: {
+          resolvedBy: { select: { id: true, fullName: true, role: true } },
+        },
+      }),
+    ]);
 
     return {
+      total,
+      page: pageN,
+      take: limit,
+      pageCount: Math.max(1, Math.ceil(total / limit)),
       conflicts: cases.map((c) => ({
         id: c.id,
         createdAt: c.createdAt,
@@ -355,6 +366,11 @@ class SyncController {
                   phone: true,
                   ageYears: true,
                   sex: true,
+                  weightKg: true,
+                  heightCm: true,
+                  bloodGroup: true,
+                  address: true,
+                  chronicMeds: true,
                   allergies: true,
                   conditions: true,
                 },
@@ -413,23 +429,30 @@ class SyncController {
         // a partial upsert must not wipe allergies/conditions to [].
         const allergies = Array.isArray(p.allergies) ? (p.allergies as string[]) : undefined;
         const conditions = Array.isArray(p.conditions) ? (p.conditions as string[]) : undefined;
+        const chronicMeds = Array.isArray(p.chronicMeds) ? (p.chronicMeds as string[]) : undefined;
         const base = {
           name: String(p.name || "Unknown"),
           nameBn: p.nameBn ? String(p.nameBn) : undefined,
           phone: p.phone ? String(p.phone) : undefined,
           ageYears: typeof p.ageYears === "number" ? p.ageYears : undefined,
           sex: p.sex ? String(p.sex) : undefined,
+          weightKg: typeof p.weightKg === "number" ? p.weightKg : undefined,
+          heightCm: typeof p.heightCm === "number" ? p.heightCm : undefined,
+          bloodGroup: p.bloodGroup ? String(p.bloodGroup) : undefined,
+          address: p.address ? String(p.address) : undefined,
           ownerDoctorId,
         };
         const createData = {
           ...base,
           allergies: allergies ?? [],
           conditions: conditions ?? [],
+          chronicMeds: chronicMeds ?? [],
         };
         const updateData = {
           ...base,
           ...(allergies !== undefined ? { allergies } : {}),
           ...(conditions !== undefined ? { conditions } : {}),
+          ...(chronicMeds !== undefined ? { chronicMeds } : {}),
         };
         if (id) {
           const existing = await this.prisma.patient.findUnique({ where: { id } });
@@ -489,13 +512,51 @@ class SyncController {
             }
           }
           if (existing) {
-            await this.prisma.queueItem.update({
-              where: { id: existingId },
-              data: {
-                status,
-                feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
-                ...(vitalsJson !== undefined ? { vitalsJson } : {}),
-              },
+            await this.prisma.$transaction(async (tx) => {
+              if (status === "current") {
+                await tx.queueItem.updateMany({
+                  where: {
+                    chamberId: existing.chamberId,
+                    visitDate: existing.visitDate,
+                    status: "current",
+                    NOT: { id: existingId },
+                  },
+                  data: { status: "waiting" },
+                });
+              }
+              await tx.queueItem.update({
+                where: { id: existingId },
+                data: {
+                  status,
+                  feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
+                  ...(vitalsJson !== undefined ? { vitalsJson } : {}),
+                },
+              });
+              if (status === "done") {
+                const stillCurrent = await tx.queueItem.findFirst({
+                  where: {
+                    chamberId: existing.chamberId,
+                    visitDate: existing.visitDate,
+                    status: "current",
+                  },
+                });
+                if (!stillCurrent) {
+                  const nextWaiting = await tx.queueItem.findFirst({
+                    where: {
+                      chamberId: existing.chamberId,
+                      visitDate: existing.visitDate,
+                      status: "waiting",
+                    },
+                    orderBy: { serial: "asc" },
+                  });
+                  if (nextWaiting) {
+                    await tx.queueItem.update({
+                      where: { id: nextWaiting.id },
+                      data: { status: "current" },
+                    });
+                  }
+                }
+              }
             });
           } else {
             await withSerialRetry(async () => {

@@ -147,6 +147,7 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
         {
           label: "Check for updates…",
           click: () => {
+            // If an update is already downloaded, this restarts to install.
             void checkForUpdates(true);
           },
         },

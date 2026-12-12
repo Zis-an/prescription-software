@@ -52,13 +52,20 @@
         color: var(--muted);
         text-transform: uppercase;
       }
-      input {
+      input:not([type="checkbox"]):not([type="radio"]) {
         width: 100%;
         height: var(--control-h);
         padding: 0 12px;
         border: 1px solid #c9d5cf;
         border-radius: 8px;
         font: inherit;
+      }
+      input[type="checkbox"],
+      input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--accent);
       }
       button {
         height: var(--control-h);
