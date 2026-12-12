@@ -10,7 +10,7 @@
       "properties": {
         "templateId": { "type": "string" },
         "paper": { "type": "string", "enum": ["a4", "a5"] },
-        "locale": { "type": "string", "enum": ["en", "bn"] }
+        "locale": { "type": "string", "enum": ["en", "bn", "both"] }
       }
     },
     "rx": {

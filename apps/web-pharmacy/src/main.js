@@ -1,7 +1,7 @@
 const API =
   (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
   import.meta.env.VITE_API_URL ||
-  "http://localhost:3001";
+  "http://127.0.0.1:3001";
 
 (function syncBadge() {
   const el = document.createElement("div");

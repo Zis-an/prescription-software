@@ -1,10 +1,10 @@
-# Clinical OS (BD) — Developer Handbook
+﻿# Clinical OS (BD) — Developer Handbook
 
 **Audience:** Engineers working in this repository  
 **Product:** Unified Clinical Practice Platform for Bangladesh  
 **Tagline:** One Doctor. One Patient Record. Every Chamber.  
-**Status:** Phase 0 foundation — NestJS/PostgreSQL API + multi-role panels + Electron doctor prototype  
-**Last reviewed:** 2026-11-26  
+**Status:** Phase 1 skeleton in progress — doctor JWT shares Postgres with admin/assistant  
+**Last reviewed:** 2026-12-12  
 
 > **Keep this document current.** After any meaningful change (new module, DB wiring, IPC, schema, dependency, or runtime path), update the narrative sections below **and** run `python scripts/sync-developer-doc.py`. Cursor agents are instructed to do this automatically via `.cursor/rules/update-developer-doc.mdc`.
 
@@ -13,10 +13,15 @@ Related docs:
 | Doc | Purpose |
 |---|---|
 | [`DEVELOPMENT_PLAN.md`](../DEVELOPMENT_PLAN.md) | Product SDP — pillars, roadmap, proposed stack |
+| [`PHASE1_ONE_MONTH_DELIVERY_PLAN.md`](./PHASE1_ONE_MONTH_DELIVERY_PLAN.md) / [`.pdf`](./PHASE1_ONE_MONTH_DELIVERY_PLAN.pdf) | Official one-month Phase 1 skeleton plan (sponsor / non-tech) |
+| [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md) | Week 4 acceptance walkthrough + checklist |
 | [`LOCAL_SETUP.md`](./LOCAL_SETUP.md) | Native PostgreSQL setup (Docker not required) |
 | [`BRANCHING.md`](./BRANCHING.md) | Git branches, panel slices, `demo/*` tags |
+| [`bn/README.md`](./bn/README.md) | বাংলা handbook set (মিশ্র বাংলা–ইংরেজি) |
 | [`SCALE.md`](./SCALE.md) | Load-balance readiness (optional Compose) |
 | [`WORKFLOW.md`](./WORKFLOW.md) | Clinical / operational workflows |
+| [`ENTRY_POINTS.md`](./ENTRY_POINTS.md) | Mermaid diagrams — roles, apps, visit flow |
+| [`posters/clinical-os-data-flow-map.png`](./posters/clinical-os-data-flow-map.png) | A2 landscape wiring map (SEND/BACK in cards · API · stores · traces) |
 | [`USAGE_GUIDE.md`](./USAGE_GUIDE.md) | How each user type uses the product |
 | [`apps/api/README.md`](../apps/api/README.md) | API + seed accounts |
 | [`apps/desktop/README.md`](../apps/desktop/README.md) | Desktop app quick start |
@@ -29,7 +34,7 @@ Related docs:
 
 Clinical OS is an **offline-first clinical practice platform** aimed at Bangladeshi private chambers: fast prescribing, multi-chamber patient history, DGDA drug search, CDSS alerts, RBAC for assistants, and print/digital Rx share.
 
-This repository is a **logical multi-folder monorepo** (not a root npm workspace). **PostgreSQL** (native local install by default) is the primary shared database. The **NestJS API** (`apps/api`) provides JWT RBAC for six roles and Super Admin–controlled medicine search ranking. Role-specific Vite panels live under `apps/web-*`. The Electron desktop app still hosts the doctor HTML prototype (localStorage demo EHR) with an **optional** API bridge for ranked drug search. Docker Compose is **optional** and not required for day-to-day work. Full offline SQLite sync and production OTP/BM&DC remain planned.
+This repository is a **logical multi-folder monorepo** (not a root npm workspace). **PostgreSQL** (native local install by default) is the primary shared database. The **NestJS API** (`apps/api`) provides JWT RBAC for six roles and Super Admin–controlled medicine search ranking. Role-specific Vite panels live under `apps/web-*`, including a **React/Vite doctor shell** (`apps/web-doctor`). Electron defaults to the React doctor (`apps/web-doctor`); set `CLINICAL_OS_DOCTOR_UI=html` for the legacy prototype. IPC bridge unchanged. JWT login loads queue/patients and signs via `POST /prescriptions/sign`. Local demo fallback remains on the HTML login page. Docker Compose is **optional**.
 
 ---
 
@@ -57,10 +62,11 @@ prescription/
 ├── apps/
 │   ├── api/                     # ★ NestJS + Prisma API
 │   ├── desktop/                 # Electron doctor shell
-│   ├── web-admin/               # SUPER_ADMIN / ADMIN
+│   ├── web-admin/               # SUPER_ADMIN / ADMIN (+ Plans / Subscriptions / Releases)
 │   ├── web-assistant/           # ASSISTANT panel
 │   ├── web-patient/             # PATIENT share view
-│   └── web-pharmacy/            # PHARMACIST verify
+│   ├── web-pharmacy/            # PHARMACIST verify
+│   └── web-store/               # Public download + clinic register / join (:5180)
 ├── app-templates/               # UI kits + Clinical OS HTML stubs
 ├── templates/                   # Rx print/PDF + form JSON contracts
 ├── loadtest/                    # k6 harness
@@ -103,11 +109,12 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 |---|---|---|
 | API | NestJS 10 + Prisma 6 + PostgreSQL 16 | `apps/api/` |
 | Auth / RBAC | JWT + Passport; roles enum | `apps/api/src/auth/` |
-| Admin / role panels | Vite vanilla JS | `apps/web-*` |
+| Admin / role panels | Vite vanilla JS | `apps/web-admin` … `web-pharmacy` |
+| Doctor UI (React port) | React 19 + Vite 6 + React Router (HashRouter) | `apps/web-doctor/` |
 | Desktop runtime | Electron `^33.2.1` (doctor + role panels in separate windows) | `apps/desktop/package.json` |
 | Main/preload language | TypeScript `^5.7.2` → CommonJS `dist/` | `apps/desktop/tsconfig.json` |
 | Packaging | electron-builder `^25.1.8` (Windows NSIS) | `apps/desktop/package.json` `build` |
-| Doctor UI | Vanilla HTML5 / CSS / IIFE JS | `app-templates/frontend/clinical-os-doctor/` |
+| Doctor UI (HTML prototype) | Vanilla HTML5 / CSS / IIFE JS (default Electron load) | `app-templates/frontend/clinical-os-doctor/` |
 | Demo persistence (doctor) | `localStorage` (`clinicalos.demo.v1`) | `demo-db.js` |
 | Shared clinical DB | PostgreSQL (native local; optional Compose) | `.env` `DATABASE_URL` · [`LOCAL_SETUP.md`](./LOCAL_SETUP.md) |
 | Drug KB (API) | `medicines` table + ranking | Prisma `Medicine` |
@@ -118,9 +125,32 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 | Print kit | JSON Schema + vanilla `PadRender` | `templates/` |
 | Node requirement | `>=20` | api + desktop `engines` |
 
-### 4.2 Still planned
+### 4.2 Doctor helper & library
 
-Encrypted on-device SQLite sync, real OTP + BM&DC verify, SMS/WhatsApp, full FHIR export, Next.js PWA port of doctor UI.
+- **Library** (`LibraryItem`): Super Admin / Admin publish guidelines, anatomy kits, **case studies**, journals, and how-tos (`LibraryKind` includes `CASE_STUDY`). Optional JSON `meta` stores author/source/DOI, magazine **`heroImage` / `figures` / `keyPoints` / `readingMinutes`**, optional PDF preview/download URLs, and anatomy `modelKit` ids. Bodies support markdown-ish headings, lists, callouts (`>`), and `![caption](url)` figures. CRUD: `GET/POST/PATCH/DELETE /library`. Doctors browse under **Library** in `apps/web-doctor` with an in-app **photo magazine reader** (PDF is optional, not the primary format).
+- **3D Anatomy studio** (doctor Library): first-party R3F/drei kits (heart, coronary, lungs, abdomen, brain) with explode, layer toggles, isolate, cross-section clip, x-ray/wireframe, lighting presets, fullscreen, snapshot, and clinical part blurbs — not Sketchfab iframes from the older sibling PHP apps under `D:\zisan`.
+- **UI control system** (doctor + admin): shared clinical tokens (`--control-h` 34px, `--radius` 6/`4`) — segmented nav/tabs/support/workbench shortcuts, equal-height Chat/Contacts, restrained chrome (no mismatched pills).
+- **Typography (EN + BN):** project-wide **Noto Sans** (English/Latin) + **Noto Sans Bengali**, with **Noto Sans Mono** for codes — Google/Unicode Noto family loaded via Google Fonts on all `apps/web-*` panels, doctor HTML prototype, and Rx pad CSS (Nikosh/Kalpurush remain print fallbacks).
+- **Rx line controls:** dose Mic sits **inline** with the dose input (not stacked); dose / frequency / days / Remove share one control rhythm so the medicine row stays level (grid columns `minmax(0, …)` so the frequency field cannot overlap days). **Frequency / duration / Instr chips use plain words** (not OD/BID/TID). Prescription **Language** (`en` | `bn`) drives those chip labels, the frequency dropdown, signed line text (`instructions` + `instructionsBn`), and pad print — English **or** Bengali, not both stacked on chips. Advice EN/BN fields stay dual (pad can print both). Old abbreviations still normalize when loading saved lines (`apps/web-doctor/src/lib/frequency.ts`).
+- **Super Admin micro-controls** (`org_settings` key `org.controls.v1`): Admin **Super controls** page (`GET/PUT /org/controls`, public `GET /org/public`). Compact 2-column admin UI with **EN / বাংলা** language switch (`cos.admin.lang`) and short usage-process blurbs per section. Brand CSS colors push into doctor `--brand` / `--brand-soft` / `--brand-2`. **Pharma product spotlight + search bind** (optional, independent): Admin **Pharma bind** uses catalog **facet comboboxes** (`GET /medicines/facets?field=brand|generic|company`) — brand/generic/company must be picked from DGDA catalog, not free-typed. **`pharmaBindRules[]`** holds many product pins (one doctor can be on Amodis + Seclo + more); search uses `pharmaBindsForDoctor`. Flat `pharmaBind*` fields stay synced to rule `[0]` for older clients. **Spotlight** (`sponsor*` image/title/caption) is a separate screen ad on doctor workbench/login; never printed. Legacy `sponsorCompany` migrates into `pharmaBindCompany`. `GET /org/public` accepts optional Bearer JWT and returns a filtered `sponsor` payload for that doctor. **Maintenance mode** + banner message on doctor/assistant. Feature kill-switches: Helper (+ diagnose), Library, Mic, 3D Anatomy, medicine search, Rx sign, pad print, patient share, patient registration, queue intake, sync push. **Max Rx lines** enforced on sign. **Search blocklist** returns empty doctor results when the query (or hit brand/generic) matches a term. Per-medicine **Lock** (`medicines.isActive=false`) hides that drug from every search; per-user **Lock account** (`users.isActive=false`) blocks JWT/OTP login.
+- **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, **upload NSIS + `latest.yml`** onto the API feed (`POST /releases/publish-feed`) or register an external URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
+- **Desktop auto-update feed:** Packaged Electron uses electron-updater against **`GET /updates/desktop`** (files under `apps/api/uploads/desktop-updates/`, override `DESKTOP_UPDATE_DIR`). Quiet checks after boot, hourly (`CLINICAL_OS_UPDATE_INTERVAL_MS`), and on wake; downloads in background; toast can restart or update installs on quit (no blocking dialog). Feed URL defaults to `{CLINICAL_OS_API_URL}/updates/desktop` (or `CLINICAL_OS_UPDATE_URL` / `PUBLIC_API_URL`). Publish with `scripts/publish-desktop-update.ps1` or Admin → Releases. See [`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md).
+- **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
+- **Doctor UI type size**: one token `--fs-ui` (0.8125rem) for the whole prescription surface — inputs, placeholders, chips, Mic, buttons, and field labels share that size (weight/color may still differ). Print pad templates keep separate typography.
+- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) — focus/press **Mic** (or **Alt+M**), speak, transcript fills the field. **Desktop Electron never uses its own Web Speech** (Google STT returns `network` there). IPC `dictateOnce` prefers a short **headed Chrome/Edge `--app` helper** (same Google cloud STT as the assistant browser Mic — headless Chrome cannot do this). If Chrome/Edge is missing, falls back to Windows **System.Speech** via absolute `powershell.exe` (lower accuracy). BrowserWindow uses `sandbox: false` + `contextIsolation` so preload exposes `window.clinicalOSDesktop`. Override browser binary with `CLINICAL_OS_CHROME`. Doctor mic: clinical scoring, confidence gate, EN/BN repair (Shift+click; Advice BN prefers `bn-BD`). Allow mic under Windows Privacy for **Chrome/Edge** / **Electron** / **Clinical OS**.
+- **Phase 2 clinical assist**: workbench CDSS (`cdss.ts`) covers allergy/class, duplicates, curated DDI, pregnancy/lactation, renal/hepatic — and now **lab-aware** cues from attached `lab_observations` (`labHints.ts` quick picks + H/L/N inference + Flags suggestions). Visit-flow chips near Sign+print (auto WhatsApp / next patient; optional WA without phone).
+- **Doctor help slice**: handwritten **signature upload** (local `cos.doctor.signature.v1` → `prescriber.signatureDataUrl` via pad `data-logo`); demo **Dr. Ayesha Rahman** auto-loads sample sign (`public/demo/ayesha-rahman-signature.svg` / `installSampleAyeshaRahmanSignature`); **personal templates** (`+ Save mine`); **pediatric mg/kg helper** (age &lt; 12); **visit timeline** (Re-Rx); **follow-ups due** list in queue panel (`listMyPrescriptions` + `followUps.ts`). Smoke: `node scripts/smoke-doctor-assist.mjs`.
+- Seed ships sample guidelines / 3D anatomy / case studies / journals / how-tos + support phone numbers.
+
+### 4.3 Still planned / ops
+
+Live SMS credit + `AUTH_OTP_MODE=live`, external BMDC partner URL, and production `PUBLIC_API_URL` / first clinic installers for the API-hosted desktop feed ([`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md)). Clinic-day UI acceptance (`docs/DEMO_CLINIC_DAY.md`) still outstanding (non-tech reviewer). Payment gateway (bKash/Stripe) deferred — subscriptions activate manually. Engineering foundations now include DGDA sync, per-doctor discipline favorites, FHIR Bundle export, clinic billing/store, GitHub Actions CI, and desktop auto-update feed hosting — see [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
+
+**Local networking note:** API listens on `0.0.0.0:3001` (override with `API_HOST`). All Vite panels bind `127.0.0.1` and default API URL is `http://127.0.0.1:3001` so Windows IPv6-only `localhost`/`::1` mismatches do not show false “API unreachable” badges.
+
+**Demo seed:** `npx prisma db seed` (default `MEDICINE_SEED_LIMIT=0` = full DGDA ~50k drugs). Also seeds 8 specialty doctors, 5 assistants, 3 pharmacists, 2 admins + SUPER_ADMIN, 5 chambers with staff links, multi-allergy patients with weight/height/blood group/address/`chronicMeds`, today’s queue (statuses `waiting`/`current`/`done`), signed Rx samples, doctor favorites, library, and org banner. `GET /patients/:id` merges stored `chronicMeds` with brands from recent signed Rx.
+
+**Authz / sync / ops hardening:** Queue requires `chamberId` + membership; serial allocation retries on unique collision; `PATCH /patients/:id` covers demographics + clinical chart (`weightKg`/`heightCm`/`bloodGroup`/`address`/`chronicMeds`/allergies/conditions — assistants cannot change clinical chart arrays); `PATCH /queue/:id` to `done` promotes the next waiting serial to `current` (one `current` per chamber/day); clinicians’ chambers membership-scoped; Rx sign doctor-only; sync allergy-safe upserts (incl. clinical fields) + assistant pull scope; `called`→`current`; maintenanceMode blocks mutating API (Super Admin + auth/health/share exempt); OTP demo cannot bypass without prior `requestOtp`, forced `live` in production; admin Login code help desk shows **full** OTP codes (SUPER_ADMIN/ADMIN only) for non-delivery support; anonymous `GET /medicines/search` rate-limited; JWT refuses `dev-secret` in production. Doctor client: 401 clears session, outbox hydrate gated/merged, `syncPush` lock honored.
 
 ---
 
@@ -131,14 +161,16 @@ _This block is regenerated by `scripts/sync-developer-doc.py`. Do not hand-edit 
 
 | Module | Path | Role | Maturity | Present |
 |---|---|---|---|---|
-| clinical-os-api | `apps/api` | NestJS + Prisma API, RBAC, medicines ranking, PostgreSQL | Implemented (foundation) | yes |
-| clinical-os-desktop | `apps/desktop` | Electron main/preload, IPC, packaging | Implemented (Phase 0) | yes |
-| web-admin | `apps/web-admin` | SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking) | Implemented (foundation) | yes |
+| clinical-os-api | `apps/api` | NestJS + Prisma API, RBAC, medicines, notify SMS/WA, PostgreSQL | Implemented (foundation) | yes |
+| clinical-os-desktop | `apps/desktop` | Electron main/preload, IPC, encrypted SQLite, packaging | Implemented (Phase 0) | yes |
+| web-admin | `apps/web-admin` | SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking, doctor library) | Implemented (foundation) | yes |
 | web-assistant | `apps/web-assistant` | Assistant queue/serial/vitals/fees panel | Implemented (foundation) | yes |
 | web-patient | `apps/web-patient` | Patient Rx share-token view | Implemented (foundation) | yes |
 | web-pharmacy | `apps/web-pharmacy` | Pharmacy verify-code panel | Implemented (foundation) | yes |
-| clinical-os-doctor | `app-templates/frontend/clinical-os-doctor` | Doctor login/workbench/patients/queue (+ optional API search) | Interactive prototype | yes |
-| prescription-template-kit | `templates` | Schemas, forms, A4/A5 pads, preview | Kit implemented; not wired to workbench print | yes |
+| web-doctor | `apps/web-doctor` | Doctor React/Vite shell (JWT login, queue, sign Rx, library, helper dock) | Implemented (foundation port) | yes |
+| web-store | `apps/web-store` | Public store: Windows download, plans, clinic register, staff invite join | Implemented (foundation) | yes |
+| clinical-os-doctor | `app-templates/frontend/clinical-os-doctor` | Doctor HTML prototype (full Phase A–D speed UI; default Electron load) | Interactive prototype | yes |
+| prescription-template-kit | `templates` | Schemas, forms, A4/A5 pads, PadRender (wired to workbench) | Implemented (foundation) | yes |
 | repo-scripts | `scripts` | DGDA import, BN PDF, developer-doc sync | Tooling | yes |
 | loadtest | `loadtest` | k6 smoke + medicine search burst harness | Foundation harness | yes |
 <!-- AUTO:MODULE_INVENTORY:END -->
@@ -160,6 +192,7 @@ flowchart TB
     ASST["web-assistant"]
     PAT["web-patient"]
     PHARM["web-pharmacy"]
+    STORE["web-store"]
   end
 
   subgraph product["Doctor path"]
@@ -179,6 +212,7 @@ flowchart TB
   ASST --> API
   PAT --> API
   PHARM --> API
+  STORE --> API
   NGX --> API
   API --> PG
   API --> REDIS
@@ -193,10 +227,11 @@ flowchart TB
 
 | Role | Panel | Notes |
 |---|---|---|
-| `SUPER_ADMIN` | `apps/web-admin` | Users, chambers, **medicine boost/rank**, audit |
-| `ADMIN` | `apps/web-admin` | Users/chambers/audit; ranking view-only |
-| `DOCTOR` | desktop + doctor HTML | Prescribe; optional API search |
-| `ASSISTANT` | `apps/web-assistant` | Queue/serial/vitals/fees only |
+| `SUPER_ADMIN` | `apps/web-admin` | Users, chambers, **medicine boost/rank**, **plans / subscriptions / releases**, audit |
+| `ADMIN` | `apps/web-admin` | Users/chambers/audit; ranking view-only (no plan pricing) |
+| _(public)_ | `apps/web-store` | Download installer, register clinic, join staff |
+| `DOCTOR` | `apps/web-doctor` (+ Desktop) | JWT prescribe/queue; Library/Helper/Anatomy/Mic when entitled; HTML via `CLINICAL_OS_DOCTOR_UI=html` |
+| `ASSISTANT` | `apps/web-assistant` | Queue/serial/vitals/fees; patient sex includes Others; field headset dictation (Mic / Alt+M); Vite `/api` proxy + dynamic `apiBase()` (desktop inject); Electron Mic uses `dictateOnce` |
 | `PATIENT` | `apps/web-patient` | Share-token Rx view |
 | `PHARMACIST` | `apps/web-pharmacy` | Verify-code check |
 
@@ -204,7 +239,7 @@ flowchart TB
 
 | From → To | Mechanism |
 |---|---|
-| Panels → API | `fetch` + Bearer JWT (`VITE_API_URL`) |
+| Panels → API | `fetch` + Bearer JWT (`VITE_API_URL`; doctor browser/dev prefers Vite `/api` proxy) |
 | API → PostgreSQL | Prisma (`DATABASE_URL`) |
 | Nginx → API | Reverse proxy / least_conn (scale) |
 | Desktop → Doctor UI | `loadFile` / `CLINICAL_OS_URL` |
@@ -223,7 +258,7 @@ Defined in `apps/desktop/src/shared/channels.ts`:
 | `clinical-os:app-info` | App name, version, platform, entry |
 | `clinical-os:data-path` | Offline store root under `userData` |
 | `clinical-os:print` | Native print dialog |
-| `clinical-os:sync-status` | Offline sync stub |
+| `clinical-os:sync-status` | Live status from renderer sync engine |
 | `clinical-os:open-external` | Open http(s) URLs only |
 
 Security defaults: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
@@ -244,9 +279,9 @@ Security defaults: `contextIsolation: true`, `nodeIntegration: false`, `sandbox:
 | Locate locally | `localhost:5432`, DB `clinicalos`, user `clinicalos` (see `.env.example`) |
 | Extensions | `pg_trgm`, `uuid-ossp` (setup script / `infra/postgres/init.sql`) |
 
-**TODO(dgda-auto-import):** Automate DGDA → `medicines` upsert + offline pack refresh when new drugs are published (preserve Super Admin ranking).
+**DGDA sync:** refresh offline pack with `scripts/import-dgda-medicines.py`, then `POST /medicines/dgda-sync` (SUPER_ADMIN) to upsert Postgres while preserving ranking / locks.
 
-**Core tables:** `users`, `chambers`, `user_chambers`, `patients`, `medicines` (`search_rank`, `boost_score`), `prescriptions`, `medication_lines`, `queue_items`, `audit_logs`, `org_settings`.
+**Core tables:** `users`, `chambers`, `user_chambers`, `patients` (incl. `weight_kg`/`height_cm`/`blood_group`/`address`/`chronic_meds`), `medicines` (`search_rank`, `boost_score`), `prescriptions`, `medication_lines`, `queue_items`, `audit_logs`, `org_settings`.
 
 **Medicine search order (Super Admin controllable):**
 
@@ -259,17 +294,27 @@ Security defaults: `contextIsolation: true`, `nodeIntegration: false`, `sandbox:
 | Technology | `localStorage` JSON |
 | Keys | `clinicalos.demo.v1`, `clinicalos.demo.meta` |
 | Code | `demo-db.js` |
-| Purpose | Offline-feeling doctor demo until sync lands |
+| Purpose | Local EHR cache + offline outbox source; sync merges pull into this shape |
 
 ### 7.3 Offline desktop dirs (still empty placeholders)
 
-`%APPDATA%\clinical-os-desktop\clinical-os\{db,cache,outbox}` — future encrypted SQLite + sync outbox. Not the PostgreSQL location.
+`%APPDATA%\clinical-os-desktop\clinical-os\{db,cache,outbox}` — encrypted SQLite (`ehr.sqlite.enc`) + sync outbox via IPC. Not the PostgreSQL location.
 
 ### 7.4 Local DGDA pack (offline formulary file)
 
-`app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js` (~49,826 rows). Seed imports a subset into PostgreSQL (`MEDICINE_SEED_LIMIT`, default 3000). Workbench uses API ranking when `CLINICAL_OS_API_URL` is set; otherwise local fuzzy search.
+`app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js` (~49,826 rows). Seed imports a subset into PostgreSQL (`MEDICINE_SEED_LIMIT`, default 3000). Workbench uses API ranking only when the doctor is **JWT-authed**; local demo (“Local demo only”) uses local fuzzy search.
 
-### 7.5 Contract schemas (print kit)
+### 7.5 Architecture poster
+
+A2 landscape wiring & behavior map:
+
+- File: [`docs/posters/clinical-os-data-flow-map.png`](./posters/clinical-os-data-flow-map.png)
+- Layout: app cards (SEND/BACK/NEED **inside** each card) → Nest API hub → Postgres/local; clean arrows between columns
+- Bottom: expected behaviors + trace recipes A (onboard) · B (clinic day) · C (offline)
+- Regenerate: `python scripts/generate-architecture-poster.py` · print **A2 landscape** @ 100% size
+
+
+### 7.6 Contract schemas (print kit)
 
 | Asset | Role |
 |---|---|
@@ -301,6 +346,8 @@ npm run dev
 | Env var | Effect |
 |---|---|
 | `CLINICAL_OS_ENTRY` | `login` (default) \| `doctor`/`workbench` \| `patients` \| `queue` |
+| `CLINICAL_OS_DOCTOR_UI` | `vite` (default) = `apps/web-doctor` · `html`/`legacy` = HTML prototype |
+| `CLINICAL_OS_URL` | Optional remote UI (e.g. `http://localhost:5177` for React doctor) |
 | `CLINICAL_OS_URL` | Load remote PWA instead of local HTML |
 
 Path resolution (`paths.ts`):
@@ -313,29 +360,34 @@ Path resolution (`paths.ts`):
 | Page | File | Job |
 |---|---|---|
 | Login | `login.html` | Demo OTP gate (`123456`) |
-| Workbench | `workbench.html` | Compose Rx, CDSS banner, sign/print |
-| Patients | `patients.html` | Search / open chart |
+| Workbench | `workbench.html` | Compose Rx + Phase A–D speed UX (chips, templates, overlays, bilingual pad, share, metrics) |
+| Patients | `patients.html` | Search / edit clinical chart / open chart |
 | Queue | `queue.html` | Serial / waiting list |
 
-Shared assets: `app.js`, `demo-db.js`, `drug-kb.js`, `shared.css`, `data/dgda-drugs.js`.
+Shared assets: `app.js`, `demo-db.js`, `drug-kb.js`, `rx-templates.js`, `metrics.js`, `pad-print.js`, `shared.css`, `data/dgda-drugs.js`.
 
 ### 8.3 Prescription compose → print (current)
 
 1. Ensure demo DB; resolve active patient (session or queue “current”).
-2. Fuzzy-search DGDA drugs; add lines to draft Rx.
-3. Demo allergy CDSS (e.g. penicillin class checks in `drug-kb.js`).
-4. **Sign & print** triggers Electron `clinicalOSDesktop.print()` or `window.print()`.
-5. Print uses the **current DOM**, not yet `PadRender` + `templates/print`.
-6. Sync chip reads demo session / IPC stub — sync is **not** implemented.
+2. Seed the visit via **syndrome templates** (`rx-templates.js`) or add meds via favorites/recent/chronic chips / DGDA search; last-used dosing restores per drug (`clinicalos.doctor.prefs.v1`).
+3. Complaint/diagnosis autocomplete from seed corpus + learned phrases; prior Rx uses **partial re-Rx** (checkbox lines).
+4. Demo allergy CDSS is **inline** (override with `Y` / dismiss `Esc`) — no browser `confirm()`.
+5. Advice EN+BN phrase chips and follow-up day chips cut free typing on the action rail.
+6. Keyboard path (Phase C): `Ctrl+K` / `Ctrl+Q` overlays (both always), `N`/`J` next and `P`/`K` prev queue, `1`–`6` templates, `?` cheat sheet — no Patients/Queue page reload for day-to-day flow.
+7. Header **chamber switcher** updates `session.activeChamberId` (demo + API), filters queue by chamber, applies `paperDefault`, then loads that chamber’s current patient. When **auto chamber is on** (online + location allowed), doctor web/desktop selects the nearest assigned chamber whose Admin map pin + `geoRadiusM` contains the device (`useChamberGeoAuto`) and **locks** the chamber dropdown while matched on-site. When auto is **off**, the doctor’s manual chamber choice stays until they change it (no timed resume). Offline keeps the last chamber; desktop Electron grants `geolocation`.
+8. **Sign & print** uses pad locale `en` / `bn` / `both`, then opens **Share** (API: patient link + QR; local: verify-code honesty). Next patient advances only on intentional Share dismiss (Esc / backdrop / Close) — opening Patient/Queue/Help while Share is up advances; re-opening the same overlay does not.
+9. Phase D **metrics** (`metrics.js`) record open→sign duration, keystrokes, and reuse events locally (`clinicalos.metrics.v1`); view via `?` help.
+10. Sync chip uses `sync-engine.js` + `POST /sync/push` when online; API-mode sign writes directly to Postgres.
 
 ### 8.4 Print template kit
 
-1. Build payload conforming to `prescription.schema.json`.
-2. Choose paper (A5 default / A4) and locale (EN / BN).
-3. `PadRender.mount(...)` fills `print/shared/*.body.html`.
-4. Preview at `templates/preview/index.html` (local static server).
+1. Build payload conforming to `prescription.schema.json` (`meta.locale`: `en` | `bn` | `both`).
+2. Choose paper (A5 default / A4) and locale (EN / BN / bilingual).
+3. `PadRender.mount(...)` fills `print/shared/*.body.html` — bilingual skips `hide-en`/`hide-bn` and shows dual advice/instructions.
+4. QR / share URL points at the **patient app** (`CLINICAL_OS_PATIENT_URL`, default `http://localhost:5175/?token=…`), not raw API JSON.
+5. Preview at `templates/preview/index.html` (local static server) includes Bilingual.
 
-Workbench integration with this kit is a **next step**.
+Workbench print is wired (`pad-print.js`); patient share view also offers **Download PDF** via jsPDF.
 
 ### 8.5 Packaging
 
@@ -348,6 +400,13 @@ Workbench integration with this kit is a **next step**.
 ### 8.6 Admin / role panels
 
 - Live ops: `apps/web-admin` (and other `apps/web-*` panels) against the Nest API.
+- **Super controls** (SUPER_ADMIN only): org brand colors, feature locks, medicine search blocklist; Users lock; Drug KB medicine lock/ranking.
+- **Users / Chambers scale:** `GET /users?q&role&status&page&take` returns `{ items, total, page, take, pageCount }`. `GET /chambers` stays a full array when unpaged (compat); pass `page`/`take`/`q` for `{ items, total, … }`. Admin Users uses search + filters + pagination and a chamber **typeahead multi-select** (chips) instead of dumping every chamber as checkboxes. Chambers admin list is likewise paged/searchable.
+- **Medicine catalog + directories:** Admin Drug KB is a dense paged table (`GET /medicines?page&take`). Audit, OTP help desk, and sync issues are paged. Doctor Patients and `GET /patients` return `{ items, total, page, take }`; workbench drug search has **Show more matches**.
+- **Admin plain language:** Chambers / dashboard messaging status never shows `dry-run`, `.env`, or provider `console` labels — practice vs live wording for clinic staff.
+- **Pharma bind (multi-product):** `org.controls.v1.pharmaBindRules[]` — each rule is brand + generic + optional company + doctor targeting. One doctor may appear on many rules (e.g. Ayesha → Amodis + Seclo). Search activates a pin only when the query relates to that brand/generic, or a **rival brand** sharing the bound generic is typed — not from incidental generics in the result page. Spotlight ad fields never auto-create search binds. Flat `pharmaBind*` fields sync from rule `[0]`; legacy flat PUT only applies when no rules exist yet. Admin: compact product table (brand/generic/company/doctors per row) scrolls in a capped region so more products do not grow the page; Spotlight body and chip stacks scroll the same way; **bound doctors** use searchable typeahead chips (`GET /users?role=DOCTOR&q=…`) — never a full clinic card grid; enabled+empty rules / selected+no doctors blocked.
+- **Spotlight image upload:** Super Admin uploads the creative file (`POST /org/controls/sponsor-image`). **Bytes are never stored in the database** — originals live only under `apps/api/uploads/sponsor/` (`current.json` + `spotlight-*.{png,jpg,…}`; override with `SPONSOR_UPLOAD_DIR`). `org.controls.v1` stores enable/targeting flags only; image URL for doctor/admin is **resolved from disk** via `GET /org/sponsor-image`. Same file serves **desktop + web** (no per-panel copy). Admin **Browse folder (thumbnails)** for Downloads-style picks; the enable checkbox **saves immediately**. Doctor panels poll `/org/public` (~2s) so unchecking hides the ad without restarting Electron.
+- **Panel cache busting:** Admin Vite sets `VITE_APP_BUILD`, hashed production assets, `Cache-Control: no-store` in dev/preview, and one hard reload when the build stamp changes. Production hosts must serve `index.html` with `no-cache` and hashed `/assets/*` as immutable.
 - Unused vendor UI kits were removed from `app-templates/` to keep clones lean.
 
 ---
@@ -358,8 +417,11 @@ Workbench integration with this kit is a **next step**.
 |---|---|
 | Electron host + secure preload | Done |
 | Doctor login / workbench / patients / queue (demo) | Done |
+| Doctor JWT login → shared Postgres queue/patients/sign | Done (Phase 1 skeleton) |
+| Admin dashboard recent prescriptions | Done |
+| Assistant register patient + queue | Done — sex Others + Mic field dictation |
 | DGDA drug search (~50k local + PG ranked) | Done |
-| Demo EHR in localStorage | Done |
+| Demo EHR in localStorage | Done (fallback) |
 | Native print IPC | Done |
 | NestJS API + Prisma + PostgreSQL | Done (foundation) |
 | JWT RBAC (6 roles) | Done |
@@ -368,12 +430,50 @@ Workbench integration with this kit is a **next step**.
 | Local Postgres + Nest API (no Docker required) | Done |
 | Optional Compose + Nginx scale profile | Available (optional) |
 | k6 load-test harness | Done |
-| Offline `db/cache/outbox` folders | Dirs only (desktop) + **localStorage sync outbox** |
-| Online/offline sync engine | Done (foundation) — `sync-engine.js` + `POST /sync/push` |
-| Encrypted SQLite local store | Planned |
-| Workbench → PadRender print | Planned |
-| Real OTP + BM&DC auth | Planned |
-| Immutable Rx versions + SMS/WA | Partial stubs / planned |
+| Offline `db/cache/outbox` folders | Done — encrypted SQLite under `userData/clinical-os/db` (+ localStorage fallback) |
+| Online/offline sync engine | Done — JWT push/pull, LWW + idempotent Rx, offline API-sign fallback, flush lock, dead-letter, encrypted outbox (`scripts/smoke-sync.ps1`) |
+| Encrypted SQLite local store | Done — sql.js + AES-256-GCM (`ehr.sqlite.enc`) |
+| Workbench → PadRender print | Done (foundation) — `pad-print.js` + IPC read asset |
+| Chamber pad branding (logo / accent / A4·A5) | Done — chamber fields + admin edit + pad header |
+| SMS/WhatsApp notify gateway | Done (dry-run console; Twilio/MSG91/Meta ready via env) |
+| Workbench speed UI (favorites, chronic chips, last-used, advice/follow-up chips, inline CDSS, next patient) | Done (Phase A) |
+| Specialty / syndrome templates + complaint autocomplete + partial re-Rx | Done (Phase B) |
+| Workbench keyboard path + shortcut help + patient/queue overlays | Done (Phase C) |
+| Bilingual pad (`meta.locale: both`) | Done |
+| Header chamber switcher | Done |
+| Location auto chamber (online geofence) | Done — chamber lat/lng/`geoRadiusM` + doctor `useChamberGeoAuto` + admin pins + Electron geolocation permission |
+| Share modal (patient link + QR + WhatsApp/SMS) | Done — overlay + `POST /prescriptions/:id/share` gateway |
+| Phase D local metrics (open→sign, keystrokes, reuse) | Done |
+| Real OTP + BMDC auth | Done (foundation) — SMS+email OTP, admin OTP support log, BMDC format/external |
+| Immutable Rx versions + SMS/WA | Done foundation — share gateway; buy provider credit to go live |
+| Patient PDF download (share view) | Done — jsPDF on `web-patient` |
+| Doctor React/Vite shell (`apps/web-doctor`) | Done — pad print, Phase A–D speed UI, EHR merge, conflicts; Electron default |
+| Sync conflict board (admin) | Done — cases + ack/close (`GET/PATCH /sync/conflicts`) |
+| Desktop auto-update | Done — API feed + quiet hourly/wake checks; toast restart / install-on-quit; Admin + publish script |
+| Doctor hassle UX | Done (additive) — remember-PC login / password unlock; allergy chips; WhatsApp + auto-next after sign; Ctrl+Enter; friendlier sync chip |
+| Phase 2 CDSS depth | Done — DDI, pregnancy/lactation, renal/hepatic, duplicates; lab-aware renal/hepatic/glycemic; Flags chips |
+| Lab / LIS attach | Done — `lab_observations`, patient labs API, LIS ingest, workbench quick picks + flag inference + CDSS feed |
+| Bangla dictation | Done — continuous Mic·EN/BN, confidence/alternatives, clinical pronunciation repair; Advice BN defaults `bn-BD` |
+| Visit-flow toggles | Done — After-sign chips + Shortcuts (?): WhatsApp / next patient / WA without phone |
+| Doctor signature on pad | Done — Upload sign in workbench header; prints via `signatureDataUrl` |
+| Personal Rx templates | Done — `+ Save mine` / ★ chips (this PC) |
+| Pediatric mg/kg helper | Done — additive row when age &lt; 12 |
+| Visit timeline + follow-ups due | Done — timeline Re-Rx; queue-panel due list |
+| Optional PgBouncer | Done — `docker-compose.pgbouncer.yml` + `infra/pgbouncer/` |
+| Doctor Helper (text/voice ask + contacts) | Done — `POST /helper/ask`, Helper dock in web-doctor |
+| Helper system diagnose (plain English) | Done — `POST /helper/diagnose`, migration/API error translation |
+| Doctor Library (guidelines / anatomy / case studies / journals) | Done — admin CRUD + doctor photo magazine reader + CASE_STUDY + 3D Anatomy studio (PDF optional) |
+| Admin staff ↔ chamber assignment | Done — `chamberIds` on user create/update + admin Users UI |
+| Admin Users/Chambers bulk directory | Done — paginated/searchable `GET /users` + `GET /chambers?page&take&q`; searchable chamber multi-select (chips) |
+| Admin medicine catalog density + paging | Done — dense Drug KB table + page/take; audit/OTP/sync paged; doctor patients paged; Rx search “Show more” |
+| Admin ops summary | Done — `GET /ops/summary` + dashboard signals (conflicts, OTP/notify mode, unassigned staff) |
+| Field headset dictation (assistant + doctor) | Done — Web Speech Mic on fields; desktop Electron media permission; sex “Others”; Alt+M |
+| Super Admin micro-controls (colors, locks, blocklist) | Done — `org.controls.v1` + admin Super controls; doctor/assistant `/org/public`; ops locks, banner, max Rx lines, medicine/user locks; multi-product `pharmaBindRules[]` + spotlight targeting (`sponsorTargetMode` / `sponsorDoctorIds`) |
+| Clinic store + plan subscriptions | Done — `web-store` :5180; billing plans/subs/releases; register clinic/staff; plan ∩ org features; manual activate |
+| DGDA auto-import upsert | Done — `POST /medicines/dgda-sync` + admin Drug KB button; ranking preserved |
+| Per-doctor discipline favorites | Done — `doctor_medicine_prefs` + prefs API; search boost by specialty |
+| FHIR R4 Bundle export | Done — `GET /prescriptions/:id/fhir` |
+| CI pipeline | Done — `.github/workflows/ci.yml` (API, doctor, admin, doc sync) |
 
 ---
 
@@ -390,6 +490,7 @@ cd apps/api && npm install && npx prisma migrate deploy && npx prisma db seed &&
 
 # Panels
 cd apps/web-admin && npm install && npm run dev
+cd apps/web-store && npm install && npm run dev   # public store :5180
 
 # Desktop
 cd apps/desktop && npm install && npm run dev
@@ -417,8 +518,13 @@ VS Code: task `desktop:dev`, `docs:sync-developer`.
 | Preload bridge | `apps/desktop/src/preload/index.ts` |
 | Channel names | `apps/desktop/src/shared/channels.ts` |
 | Demo DB | `app-templates/frontend/clinical-os-doctor/demo-db.js` |
+| Doctor API client (JWT) | `app-templates/frontend/clinical-os-doctor/api-client.js` |
+| PadRender print bridge | `app-templates/frontend/clinical-os-doctor/pad-print.js` |
 | Drug search | `app-templates/frontend/clinical-os-doctor/drug-kb.js` |
 | Workbench UI | `app-templates/frontend/clinical-os-doctor/workbench.html` |
+| Rx templates / phrase corpus | `app-templates/frontend/clinical-os-doctor/rx-templates.js` |
+| Phase D metrics | `app-templates/frontend/clinical-os-doctor/metrics.js` |
+| Clinic-day demo script | `docs/DEMO_CLINIC_DAY.md` · `scripts/demo-clinic-day.ps1` |
 | Rx schema | `templates/schemas/prescription.schema.json` |
 | Pad renderer | `templates/print/shared/render.js` |
 
@@ -431,7 +537,7 @@ VS Code: task `desktop:dev`, `docs:sync-developer`.
 3. Do not put secrets in the repo; `.env*` is gitignored.
 4. Treat `templates/` as the legal pad contract — prefer changing catalog/schema/locales over one-off HTML hacks.
 5. When replacing localStorage, preserve the **shape** of `ClinicalOSDB` entities so UI migration is incremental.
-6. Keep `app-templates/` limited to the live doctor prototype (`clinical-os-doctor`); put new product UIs under `apps/`.
+6. Keep `app-templates/` limited to the live doctor HTML prototype (`clinical-os-doctor`); put new product UIs under `apps/` (React doctor = `apps/web-doctor`).
 7. **Update this handbook** whenever architecture, storage, modules, or tech choices change (see §13).
 
 ---
@@ -462,6 +568,140 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-12 | Assistant logout; doctor login split into Phone+OTP vs Password unlock |
+| 2026-12-12 | Assistant Vite /api proxy + desktop dictateOnce for Mic; fix Failed to fetch |
+| 2026-12-10 | Sample signature for demo doctor Ayesha Rahman |
+| 2026-12-10 | Doctor prescription UI locked to single --fs-ui font size |
+| 2026-12-10 | Desktop Mic uses Chrome/Edge Web Speech helper for accuracy; SAPI fallback |
+| 2026-12-10 | Absolute PowerShell path for Windows dictation; FLAGS custom input inline |
+| 2026-12-10 | Desktop preload: sandbox off so clinicalOSDesktop/dictateOnce exposes; doctor Mic never Web Speech in Electron |
+| 2026-12-10 | Doctor Mic never falls through to Web Speech in Electron; Windows SAPI only |
+| 2026-12-10 | Desktop Windows SAPI dictation for Electron mic |
+| 2026-12-10 | Doctor help: signature, personal templates, ped dose, timeline, follow-ups |
+| 2026-12-10 | Phase 2 polish: dictation accuracy + lab-aware CDSS |
+| 2026-12-10 | Phase 2 CDSS/lab/dictation/visit toggles |
+| 2026-12-10 | Phase 2 foundations: CDSS depth, lab/LIS, BN dictation, visit toggles |
+| 2026-12-10 | Doctor hassle UX additives + docs |
+| 2026-12-10 | Doctor UX: remember login, allergy chips, WhatsApp + auto-next after sign |
+| 2026-12-10 | Harden quiet desktop updater (double-init, download skip, offline preserve) |
+| 2026-12-10 | Quiet desktop auto-update: hourly/wake checks, toast restart, install-on-quit |
+| 2026-12-10 | Harden API-hosted desktop update feed + smoke verification |
+| 2026-12-10 | API-hosted desktop update feed at /updates/desktop; publish script + Admin upload |
+| 2026-12-10 | Poster spacing: ink-bottom margins after titles; NEST API : 3001 one line; compact route stack |
+| 2026-12-09 | A2 wiring poster: SEND/BACK inside cards, measured wrap, no overflow |
+| 2026-12-09 | A3 wiring poster: SEND/BACK inside cards, no mid-pipe overflow |
+| 2026-12-09 | A4 wiring poster: true print-pt fonts for arm-length readability |
+| 2026-12-09 | Restore A4 portrait wiring poster with SEND/BACK pipes and traces |
+| 2026-12-09 | Single A3 architecture poster v6; remove swimlane/BPMN/process multi-sheet set |
+| 2026-12-09 | Poster v5 handbook: fill-page layouts and clipped-footer fix |
+| 2026-12-09 | Poster v5: fill-page layouts, wide API strip, no clipped footers |
+| 2026-12-09 | Poster v4 layout fix: measured text spacing so titles no longer overlap bodies |
+| 2026-12-09 | Poster set v4: five A3 sheets with large readable type plus cover |
+| 2026-12-09 | Poster set v4: three A3 sheets with large print type plus cover index |
+| 2026-12-09 | Poster v3: arrow z-order fix + restore SEND/BACK wiring page |
+| 2026-12-09 | Workflow poster: BPMN swimlane, process map, VSM, PERT, system data flow |
+| 2026-12-09 | Non-tech A4 poster with supersampled print-sharp typography |
+| 2026-12-09 | A4 portrait poster: readable fonts, section purpose, share-token behavior |
+| 2026-12-09 | A4 poster fills page; remove blank footer stretch |
+| 2026-12-10 | Phase 2 foundations: deeper CDSS, lab/LIS attach, BN dictation, visit-flow toggles |
+| 2026-12-10 | Doctor UX: remember-PC login, allergy chips, WhatsApp + auto-next after sign (layout preserved) |
+| 2026-12-10 | Fix quiet updater: no double-init, skip while downloading, preserve offline in-flight state |
+| 2026-12-10 | Quiet desktop updates: hourly/wake checks, toast restart, install-on-quit (no blocking dialog) |
+| 2026-12-10 | Harden update feed: Vite-safe feed URL, BOM YAML parse, upsert releases, smoke script |
+| 2026-12-10 | API-hosted desktop update feed (`/updates/desktop`) + publish script/Admin upload |
+| 2026-12-09 | A4 poster: fill-height store column, content-tight |
+| 2026-12-09 | A4 architecture poster content-tight (no blank bands) |
+| 2026-12-09 | Architecture poster resized to dense A4 landscape |
+| 2026-12-09 | Redraw architecture poster as labeled wiring diagram |
+| 2026-12-09 | Poster local-store keys aligned with full panel inventory |
+| 2026-12-09 | Add wall data-flow architecture poster under docs/posters |
+| 2026-12-08 | Pharma bind product/spotlight sections scroll in-place instead of growing the page |
+| 2026-12-08 | Admin selection chips use rectangular radius tokens (not pills) |
+| 2026-12-08 | Pharma bind: searchable doctor chips + Add-product padding |
+| 2026-12-08 | Compact Pharma bind product table + panel footer spacing |
+| 2026-12-08 | Bugfix: bind activation, spotlight migration, BN instructions, admin save guards |
+| 2026-12-08 | Rx language EN|BN only; fix freq row overlap/spacing |
+| 2026-12-08 | Multi-product pharma bind: pharmaBindRules[] + admin add/remove cards |
+| 2026-12-08 | Plain EN/BN medicine frequency for patients (replace OD/BID chips) |
+| 2026-12-08 | Spotlight image on disk only; enable toggle syncs to desktop via /org/public |
+| 2026-12-08 | Spotlight: disk-only image folder, live enable sync on doctor desktop/web, folder thumbnail picker |
+| 2026-12-08 | Spotlight: original-quality image upload (no URL field) |
+| 2026-12-08 | Dense paging, full OTP codes, auto-chamber lock, clear clinic banner |
+| 2026-12-08 | Auto chamber: no 20-min pause; lock select when on-site match |
+| 2026-12-08 | Admin Login code help desk shows full OTP for support |
+| 2026-12-08 | Dense paginated Drug KB + audit/OTP/sync; doctor patients paging |
+| 2026-12-08 | Admin plain-language Chambers/ops; Pharma catalog dropdowns; panel cache busting |
+| 2026-12-08 | Admin Users/Chambers: paginated search APIs + chamber typeahead multi-select |
+| 2026-12-08 | Port Pharma bind catalog comboboxes + facets/pharmaBind from client-demo to main |
+| 2026-12-08 | Normalize checkbox size/color (exclude from full-width input styles) |
+| 2026-12-08 | Admin form spacing: stack gaps for pharma/super-controls field rows |
+| 2026-12-08 | Location auto chamber select when online (lat/lng geofence) |
+| 2026-12-08 | Part B Admin pharma bind + sponsorCompany search re-rank (pulled to 8 Dec) |
+| 2026-12-08 | Doctor Library photo magazine reader (hero/figures/key points; PDF optional) |
+| 2026-12-06 | Refresh ENTRY_POINTS and workflows for web-doctor, store, entitlements |
+| 2026-12-06 | Patient clinical fields + PATCH, queue promote-on-done, share overlay advance race fix |
+| 2026-12-05 | Fix rx-line Mic/dose alignment to shared control height |
+| 2026-12-05 | Project-wide Noto Sans + Noto Sans Bengali typography |
+| 2026-12-05 | Organize admin billing + store registration screens |
+| 2026-12-05 | Bugfix: clinic plan enforcement, platform ADMIN login, store proxy |
+| 2026-12-05 | Clinic store, plan subscriptions, desktop releases |
+| 2026-12-05 | Patient PATCH, queue serial retry, maintenance gate, OTP redact, search rate-limit |
+| 2026-12-05 | Close remaining bug-hunt items: serial retry, patient PATCH, OTP, maintenance, rate-limit |
+| 2026-12-05 | Bug hunt follow-up: 401 offline false-positive, assistant pull scope, ownerDoctorId |
+| 2026-12-05 | Bug hunt follow-up: 401/session, assistant sync scope, ownerDoctorId, syncPush gate |
+| 2026-12-05 | Bug hunt: queue/chamber authz, sync allergy wipe, called→current, Rx doctor-only |
+| 2026-12-05 | Full DGDA seed + multi doctor/chamber/assistant roster |
+| 2026-12-05 | Rich clinical demo seed: allergies, multi-case patients, queue, chronicMeds |
+| 2026-12-05 | Fix Windows IPv4 Vite bind + CORS for 127.0.0.1 panels |
+| 2026-12-05 | DGDA sync, doctor prefs, FHIR export, CI; org controls already in tree |
+| 2026-12-05 | Pharma spotlight: bind product to selected doctors via sponsorTargetMode/sponsorDoctorIds |
+| 2026-12-05 | Pharma spotlight: image-first under queue, doctor-only not on pad |
+| 2026-12-05 | Doctor desktop polls /org/public; rebuild for Super Admin locks |
+| 2026-12-05 | Admin Super controls EN/BN usage guides + language switch |
+| 2026-12-05 | Compact Super controls admin UI (2-column sections) |
+| 2026-12-05 | Pharma product spotlight on workbench Add medicine + login |
+| 2026-12-05 | Expanded Super Admin controls: maintenance banner, ops locks, max Rx lines |
+| 2026-12-05 | Super Admin micro-controls verified (org public/controls, medicine lock, blocklist) |
+| 2026-12-05 | Super Admin micro-controls: org colors, feature locks, medicine/user lock, search blocklist |
+| 2026-12-05 | Medicine catalog top-up + desktop Vite `/api` inject; Add medicine UX |
+| 2026-12-05 | Helper system diagnose + plain-English error translation |
+| 2026-12-05 | Fix sync push attempts validation; Electron mic permission |
+| 2026-12-05 | Desktop Electron grants mic for field dictation |
+| 2026-12-05 | Sync push strips client `attempts`; Electron grants mic for dictation |
+| 2026-12-05 | Field headset dictation + sex Others (assistant/doctor) |
+| 2026-12-05 | Staff chamber assignment + ops summary; deferred features list |
+| 2026-12-05 | Unified clinical control system: equal-height segments, 34px rhythm, admin/doctor formal chrome |
+| 2026-12-05 | Formal clinical UI: segmented controls, restrained chrome across doctor/admin |
+| 2026-12-05 | Helper reply quality + Library/3D studio bugfixes and teach tour |
+| 2026-12-05 | Library CASE_STUDY + first-party 3D Anatomy studio (R3F) |
+| 2026-12-05 | Doctor UI light clinical chrome and workbench padding |
+| 2026-12-05 | Allow doctor Vite :5177 in CORS (desktop Failed to fetch) |
+| 2026-12-05 | Doctor browser/dev prefers Vite /api proxy |
+| 2026-12-05 | Doctor browser/dev uses Vite /api proxy by default |
+| 2026-12-05 | Fix helper greeting/validation, library 404s, Helper/Library UX bugs |
+| 2026-12-05 | Doctor UI light clinical chrome, workbench panel padding |
+| 2026-12-05 | Allow doctor Vite `:5177` in CORS (fixes desktop Failed to fetch) |
+| 2026-12-05 | Fix helper greeting/validation, library 404s, doctor Helper/Library UX bugs |
+| 2026-12-05 | Doctor Helper text/voice + Library guidelines/anatomy/journals with seed |
+| 2026-12-05 | Auto-update, conflict cases, optional PgBouncer; defer live SMS with clinic-day |
+| 2026-12-05 | React doctor Electron default: pad print, Phase A-D, EHR merge, conflict board |
+| 2026-12-05 | Harden online/offline sync: JWT push, offline sign outbox, smoke test |
+| 2026-12-05 | React/Vite doctor shell (apps/web-doctor) foundation port |
+| 2026-12-05 | Sync pull cursor + LWW conflict polish for multi-device |
+| 2026-12-05 | OTP dual SMS+email delivery and admin OTP support log |
+| 2026-12-05 | OTP issue/verify + BMDC format verification; clinic-day acceptance deferred to human reviewer |
+| 2026-12-05 | Audit fixes: CDSS API tags, demo search gate, medicineId, bilingual API fields, chamber queue, share/metrics honesty |
+| 2026-12-05 | SMS/WA notify gateway (dry-run ready), chamber pad branding, encrypted SQLite local store |
+| 2026-12-05 | Bilingual pad, chamber switcher, share modal+QR, Phase D metrics |
+| 2026-12-05 | Phase C keyboard path, patient/queue overlays, shortcut help; audit fixes for templates CDSS and API session |
+| 2026-12-05 | Patient PDF download + pharmacy verify-code copy on share/pharmacy panels |
+| 2026-12-05 | Phase B: syndrome templates, complaint/diagnosis autocomplete, partial re-Rx |
+| 2026-12-05 | Phase A doctor workbench speed UI: favorites, chronic chips, last-used dosing, advice/follow-up chips, inline CDSS, next patient |
+| 2026-12-05 | PadRender workbench print + clinic-day acceptance script |
+| 2026-12-05 | Doctor JWT shared Postgres prescribe path; admin Rx dashboard |
+| 2026-12-01 | Link official Phase 1 one-month skeleton delivery plan PDF in handbook |
+| 2026-11-26 | Add ENTRY_POINTS.md Mermaid diagrams for role workflows |
+| 2026-11-26 | BMDC naming; bn docs; medicine-cache and allergy ownership notes |
 | 2026-11-26 | Native Postgres default; Docker optional; DGDA auto-import TODO |
 | 2026-11-25 | Remove unused vendor kits and generated duplicates |
 | 2026-11-25 | Document Git branching and panel slices |
@@ -479,25 +719,39 @@ Append a row (or let the sync script prepend one with `--note "..."`) for each m
 
 ## 14. Recommended next engineering steps
 
-1. Wire encrypted SQLite under `getDataPath()/db` and migrate off `localStorage`.
-2. On sign, build a schema-valid payload and print via `PadRender` + `templates/print`.
-3. Implement outbox writes + `setSyncStatus` updates.
-4. Port doctor HTML to React/Vite (or load Next via `CLINICAL_OS_URL`) while keeping IPC bridge.
-5. Stand up API + auth per `DEVELOPMENT_PLAN.md`.
+### Deferred (human / ops — do later together)
+
+Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
+
+1. **Clinic-day acceptance:** run UI acceptance with a non-tech reviewer using [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md); tick the checklist. *(Kawsar + another person; agents remind, do not block.)*
+2. **Live notify:** buy SMS/WhatsApp credit → set `NOTIFY_SMS_PROVIDER` / Twilio·MSG91 / Meta keys → flip `AUTH_OTP_MODE=live`.
+
+### Partner / registry (when available)
+
+3. **`BMDC_VERIFY_URL`:** optional external BM&DC registry. Today login checks format + “number on file” in Postgres (`BMDC_VERIFY_MODE=format`). Pointing `BMDC_VERIFY_MODE=external` + `BMDC_VERIFY_URL` at a partner API lets Clinical OS ask the real council registry whether a registration is active/valid — needed before trusting doctors beyond your own seed/onboarding data. Leave unset until a registry partner exists.
+
+### Next engineering (optional after acceptance)
+
+4. **DGDA auto-import** — scheduled/admin-triggered medicines upsert + offline pack refresh (preserve ranking).
+5. **Per-doctor / discipline favorites** — replace global demo medicine cache.
+
+### Done
+
+6. ~~OTP + BMDC foundation, sync pull/LWW, React doctor Electron default, auto-update, conflicts, PgBouncer, library/helper/3D, staff↔chamber, ops summary~~ — see §9 / changelog.
 
 ---
 
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-11-26T07:18:45Z`
+- Snapshot time (UTC): `2026-12-12T05:27:52Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`
 - electron-builder: `^25.1.8`
 - Node engines: `>=20`
 - DGDA drug rows (from meta.count): `49826`
-- IPC channels: "clinical-os:app-info", "clinical-os:data-path", "clinical-os:print", "clinical-os:sync-status", "clinical-os:report-sync-status", "clinical-os:open-external"
+- IPC channels: "clinical-os:app-info", "clinical-os:data-path", "clinical-os:print", "clinical-os:print-root", "clinical-os:read-print-asset", "clinical-os:sync-status", "clinical-os:report-sync-status", "clinical-os:open-external", "clinical-os:local-db-get", "clinical-os:local-db-set", "clinical-os:local-db-delete", "clinical-os:local-db-get-outbox", "clinical-os:local-db-set-outbox", "clinical-os:local-db-info", "clinical-os:update-status", "clinical-os:update-check", "clinical-os:dictate-once"
 - Offline dirs (created at runtime): `%APPDATA%/clinical-os-desktop/clinical-os/{db,cache,outbox}`
 - Active clinical store today: `localStorage` key `clinicalos.demo.v1`
 - Desktop package.json present: `True`
