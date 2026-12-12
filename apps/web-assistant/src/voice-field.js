@@ -3,6 +3,10 @@
  * Focus a field (or click its Mic), speak, transcript is applied to that control.
  */
 
+import { repairSpeechTranscript, teachNameFix } from "./speech-repair.js";
+
+export { teachNameFix, repairSpeechTranscript };
+
 function speechCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
@@ -37,7 +41,7 @@ function extractNumber(transcript) {
 }
 
 export function applyTranscriptToControl(el, transcript) {
-  const raw = String(transcript || "").trim();
+  const raw = repairSpeechTranscript(String(transcript || "").trim());
   if (!el || !raw) return false;
 
   if (el.tagName === "SELECT") {
@@ -142,12 +146,13 @@ async function startDesktopDictation(el, btn) {
       window.alert(result?.error || "No speech heard — click Mic and speak again");
       return true;
     }
-    const ok = applyTranscriptToControl(el, result.transcript);
+    const repaired = repairSpeechTranscript(result.transcript);
+    const ok = applyTranscriptToControl(el, repaired);
     if (!ok) {
       window.alert(
         el.name === "sex"
-          ? `Heard “${result.transcript}” — say Male, Female, or Others`
-          : `Could not apply “${result.transcript}” to this field`
+          ? `Heard “${repaired}” — say Male, Female, or Others`
+          : `Could not apply “${repaired}” to this field`
       );
     }
   } catch (ex) {
@@ -212,12 +217,13 @@ export async function startDictationFor(el, btn) {
         }
       }
     }
-    const ok = applyTranscriptToControl(el, best);
+    const repaired = repairSpeechTranscript(best);
+    const ok = applyTranscriptToControl(el, repaired);
     if (!ok) {
       window.alert(
         el.name === "sex"
-          ? `Heard “${best || "…"}” — say Male, Female, or Others`
-          : `Could not apply “${best || "…"}” to this field`
+          ? `Heard “${repaired || "…"}” — say Male, Female, or Others`
+          : `Could not apply “${repaired || "…"}” to this field`
       );
     }
   };

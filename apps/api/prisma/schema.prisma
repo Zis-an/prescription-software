@@ -65,6 +65,10 @@ model User {
   helperMessages         HelperMessage[]
   medicinePrefs          DoctorMedicinePref[]
   subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
+  /// Doctor's share of consultation net fees (0–100). Rest stays with clinic.
+  revenueSharePercent    Int?                @default(50) @map("revenue_share_percent")
+  receiptsCollected      ClinicReceipt[]     @relation("ReceiptCollector")
+  receiptsAsDoctor       ClinicReceipt[]     @relation("ReceiptDoctor")
 
   @@index([role])
   @@index([clinicId])
@@ -179,6 +183,7 @@ model Chamber {
   users         UserChamber[]
   prescriptions Prescription[]
   queueItems    QueueItem[]
+  receipts      ClinicReceipt[]
 
   @@map("chambers")
 }
@@ -217,6 +222,7 @@ model Patient {
   prescriptions Prescription[]
   queueItems    QueueItem[]
   labResults    LabObservation[]
+  receipts      ClinicReceipt[]
 
   @@index([phone])
   @@index([name])
@@ -354,12 +360,48 @@ model QueueItem {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  chamber Chamber @relation(fields: [chamberId], references: [id])
-  patient Patient @relation(fields: [patientId], references: [id])
+  chamber  Chamber         @relation(fields: [chamberId], references: [id])
+  patient  Patient         @relation(fields: [patientId], references: [id])
+  receipts ClinicReceipt[]
 
   @@unique([chamberId, visitDate, serial])
   @@index([chamberId, visitDate, status])
   @@map("queue_items")
+}
+
+/// Desk cash ledger — consultation fees, discounts, receipts, daily cash-up.
+model ClinicReceipt {
+  id            String   @id @default(uuid())
+  /// Human receipt no. e.g. R-20261212-0007
+  receiptNo     String   @unique @map("receipt_no")
+  chamberId     String   @map("chamber_id")
+  patientId     String?  @map("patient_id")
+  doctorId      String?  @map("doctor_id")
+  queueItemId   String?  @map("queue_item_id")
+  /// Amount before discount
+  grossBdt      Int      @map("gross_bdt")
+  discountBdt   Int      @default(0) @map("discount_bdt")
+  /// gross − discount
+  netBdt        Int      @map("net_bdt")
+  /// cash | bkash | nagad | card | other
+  method        String   @default("cash")
+  note          String?
+  collectedById String?  @map("collected_by_id")
+  paidAt        DateTime @default(now()) @map("paid_at")
+  visitDate     DateTime @default(now()) @map("visit_date") @db.Date
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  chamber     Chamber    @relation(fields: [chamberId], references: [id])
+  patient     Patient?   @relation(fields: [patientId], references: [id])
+  doctor      User?      @relation("ReceiptDoctor", fields: [doctorId], references: [id])
+  queueItem   QueueItem? @relation(fields: [queueItemId], references: [id])
+  collectedBy User?      @relation("ReceiptCollector", fields: [collectedById], references: [id])
+
+  @@index([chamberId, visitDate])
+  @@index([doctorId, visitDate])
+  @@index([paidAt])
+  @@map("clinic_receipts")
 }
 
 model AuditLog {

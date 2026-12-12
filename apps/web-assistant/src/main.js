@@ -1,4 +1,4 @@
-import { enableVoiceFields } from "./voice-field.js";
+import { enableVoiceFields, teachNameFix } from "./voice-field.js";
 
 /** Resolve API at call time — Electron injects CLINICAL_OS_API_URL after first paint. */
 function apiBase() {
@@ -191,6 +191,29 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   }
 });
 
+async function refreshCashUp() {
+  const chamberId = document.getElementById("chamber")?.value;
+  const box = document.getElementById("cash-up-summary");
+  if (!chamberId || !box) return;
+  try {
+    const summary = await api(`/cash/cash-up?chamberId=${encodeURIComponent(chamberId)}`);
+    const methods = Object.entries(summary.byMethod || {})
+      .map(([m, v]) => `${m}: ৳${v.net}`)
+      .join(" · ");
+    const shares = (summary.doctorShares || [])
+      .map(
+        (d) =>
+          `${d.doctorName} (${d.sharePercent}%): doctor ৳${d.doctorShareBdt} / clinic ৳${d.clinicShareBdt}`
+      )
+      .join("; ");
+    box.textContent = `Today cash-up · ${summary.receiptCount} receipts · net ৳${summary.totals.netBdt}${
+      methods ? ` · ${methods}` : ""
+    }${shares ? ` · ${shares}` : ""}`;
+  } catch {
+    box.textContent = "";
+  }
+}
+
 async function refreshQueue() {
   const chamberId = document.getElementById("chamber").value;
   if (!chamberId) return;
@@ -207,14 +230,44 @@ async function refreshQueue() {
         <div class="actions">
           <button type="button" class="secondary" data-id="${r.id}" data-status="current">Current</button>
           <button type="button" data-id="${r.id}" data-status="done">Done</button>
+          <button type="button" class="secondary" data-collect="${r.id}" data-fee="${r.feeBdt ?? ""}" data-name="${r.patient.name}">Collect</button>
         </div>
       </td>
     </tr>`
     )
     .join("");
 
+  const rq = document.getElementById("receipt-queue");
+  if (rq) {
+    rq.innerHTML = rows
+      .map(
+        (r) =>
+          `<option value="${r.id}" data-fee="${r.feeBdt ?? ""}">#${r.serial} · ${r.patient.name} · ৳${
+            r.feeBdt ?? "—"
+          }</option>`
+      )
+      .join("");
+    const syncGross = () => {
+      const opt = rq.selectedOptions[0];
+      const fee = opt?.dataset?.fee;
+      const gross = document.querySelector('#receipt-form input[name="grossBdt"]');
+      if (gross && fee !== "" && fee != null) gross.value = fee;
+    };
+    rq.onchange = syncGross;
+    syncGross();
+  }
+
   document.querySelectorAll("#queue-body button").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (btn.dataset.collect) {
+        const rqEl = document.getElementById("receipt-queue");
+        if (rqEl) {
+          rqEl.value = btn.dataset.collect;
+          rqEl.dispatchEvent(new Event("change"));
+        }
+        document.getElementById("receipt-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
       await api(`/queue/${btn.dataset.id}`, {
         method: "PATCH",
         body: JSON.stringify({ status: btn.dataset.status }),
@@ -222,6 +275,7 @@ async function refreshQueue() {
       await refreshQueue();
     });
   });
+  await refreshCashUp();
 }
 
 document.getElementById("refresh").addEventListener("click", refreshQueue);
@@ -300,6 +354,54 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
   });
   e.target.reset();
   await refreshQueue();
+});
+
+document.getElementById("voice-teach")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const heard = String(fd.get("heard") || "").trim();
+  const wanted = String(fd.get("wanted") || "").trim();
+  const msg = document.getElementById("voice-teach-msg");
+  if (!heard || !wanted) {
+    if (msg) msg.textContent = "Enter both the mic spelling and the correct spelling.";
+    return;
+  }
+  teachNameFix(heard, wanted);
+  if (msg) msg.textContent = `Saved: “${heard}” → “${wanted}” (this browser / desktop panel).`;
+  e.target.reset();
+});
+
+document.getElementById("receipt-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const chamberId = document.getElementById("chamber")?.value;
+  const queueItemId = document.getElementById("receipt-queue")?.value;
+  const fd = new FormData(e.target);
+  const msg = document.getElementById("receipt-msg");
+  if (!chamberId || !queueItemId) {
+    if (msg) msg.textContent = "Pick a chamber and queue visit.";
+    return;
+  }
+  try {
+    const row = await api("/cash/receipts", {
+      method: "POST",
+      body: JSON.stringify({
+        chamberId,
+        queueItemId,
+        grossBdt: Number(fd.get("grossBdt")) || 0,
+        discountBdt: Number(fd.get("discountBdt")) || 0,
+        method: fd.get("method") || "cash",
+        note: fd.get("note") || undefined,
+      }),
+    });
+    if (msg) {
+      msg.textContent = `Receipt ${row.receiptNo} · net ৳${row.netBdt} (${row.method})`;
+    }
+    e.target.querySelector('input[name="discountBdt"]').value = "0";
+    e.target.querySelector('input[name="note"]').value = "";
+    await refreshCashUp();
+  } catch (ex) {
+    if (msg) msg.textContent = ex.message;
+  }
 });
 
 void loadOrgPublic().then(() => boot());
