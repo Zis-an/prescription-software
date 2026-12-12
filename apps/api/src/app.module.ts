@@ -4,7 +4,6 @@ import { ConfigModule } from "@nestjs/config";
 import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
 import { BillingModule } from "./billing/billing.module";
-import { CashModule } from "./cash/cash.module";
 import { ChambersModule } from "./chambers/chambers.module";
 import { MaintenanceInterceptor } from "./common/maintenance.interceptor";
 import { HealthController } from "./health/health.controller";
@@ -36,7 +35,6 @@ import { UsersModule } from "./users/users.module";
     NotifyModule,
     PrescriptionsModule,
     QueueModule,
-    CashModule,
     AuditModule,
     SyncModule,
     LibraryModule,

@@ -18,7 +18,6 @@ const userSelect = {
   role: true,
   bmdcNumber: true,
   specialty: true,
-  revenueSharePercent: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,

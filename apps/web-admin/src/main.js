@@ -495,7 +495,6 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "releases") await renderReleases();
     if (view === "users") await renderUsers();
     if (view === "chambers") await renderChambers();
-    if (view === "cash") await renderCashDesk();
     if (view === "medicines") await renderMedicines();
     if (view === "otp") await renderOtpLogs();
     if (view === "library") await renderLibrary();
@@ -2536,11 +2535,7 @@ async function renderUsers() {
                         JSON.stringify(chamberList.map((c) => ({ id: c.id, name: c.name })))
                       );
                       return `<tr data-user="${escHtml(u.id)}" class="${u.isActive ? "" : "is-locked-row"}">
-              <td>${escHtml(u.fullName)}${self ? ' <span class="muted small">(you)</span>' : ""}${
-                        u.role === "DOCTOR"
-                          ? ` <span class="muted small">· share ${u.revenueSharePercent ?? 50}%</span>`
-                          : ""
-                      }</td>
+              <td>${escHtml(u.fullName)}${self ? ' <span class="muted small">(you)</span>' : ""}</td>
               <td><span class="badge">${escHtml(u.role)}</span></td>
               <td class="small" title="${escHtml(chamberList.map((c) => c.name).join(", "))}">${escHtml(names)}</td>
               <td>${escHtml(u.email || "—")}<br/><span class="muted small">${escHtml(u.phone || "")}</span></td>
@@ -2549,15 +2544,6 @@ async function renderUsers() {
                 <button type="button" class="secondary" data-toggle="${escHtml(u.id)}" data-active="${u.isActive}" ${
                   self ? 'disabled title="You cannot lock your own account"' : ""
                 }>${u.isActive ? "Lock" : "Unlock"}</button>
-                ${
-                  u.role === "DOCTOR"
-                    ? `<button type="button" class="secondary" data-share="${escHtml(
-                        u.id
-                      )}" data-name="${escHtml(u.fullName)}" data-pct="${
-                        u.revenueSharePercent ?? 50
-                      }">Revenue share</button>`
-                    : ""
-                }
                 ${
                   u.role === "DOCTOR" || u.role === "ASSISTANT"
                     ? `<button type="button" class="secondary" data-assign="${escHtml(
@@ -2669,31 +2655,6 @@ async function renderUsers() {
     });
   });
 
-  el.querySelectorAll("[data-share]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const current = Number(btn.dataset.pct || 50);
-      const raw = window.prompt(
-        `Doctor revenue share % for ${btn.dataset.name || "doctor"} (0–100). Clinic keeps the rest.`,
-        String(current)
-      );
-      if (raw == null) return;
-      const pct = Math.min(100, Math.max(0, Math.round(Number(raw))));
-      if (!Number.isFinite(pct)) {
-        alert("Enter a number from 0 to 100");
-        return;
-      }
-      try {
-        await api(`/cash/doctors/${btn.dataset.share}/share`, {
-          method: "PATCH",
-          body: JSON.stringify({ revenueSharePercent: pct }),
-        });
-        await renderUsers();
-      } catch (err) {
-        alert(err.message);
-      }
-    });
-  });
-
   el.querySelectorAll("[data-assign]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const box = document.getElementById("assign-box");
@@ -2739,100 +2700,6 @@ async function renderUsers() {
       };
     });
   });
-}
-
-async function renderCashDesk() {
-  const el = document.getElementById("view-cash");
-  let chambers = [];
-  try {
-    const raw = await api("/chambers?take=100&page=1");
-    chambers = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
-  } catch (err) {
-    el.innerHTML = `<div class="bar"><h2>Cash desk</h2></div><p class="error">${escHtml(err.message)}</p>`;
-    return;
-  }
-  const today = new Date().toISOString().slice(0, 10);
-  el.innerHTML = `
-    <div class="bar">
-      <h2>Cash desk</h2>
-      <p class="muted small">Daily cash-up, receipts, discounts, and doctor revenue share from collected net fees.</p>
-    </div>
-    <form id="cash-filter" class="card list-toolbar">
-      <label><span>Chamber</span>
-        <select name="chamberId" required>
-          ${chambers
-            .map((c) => `<option value="${escHtml(c.id)}">${escHtml(c.name)}</option>`)
-            .join("")}
-        </select>
-      </label>
-      <label><span>Date</span><input name="date" type="date" value="${today}" /></label>
-      <div class="panel-actions toolbar-actions">
-        <button type="submit">Load cash-up</button>
-      </div>
-    </form>
-    <div id="cash-up-body" class="card"><p class="muted">Pick a chamber and load.</p></div>`;
-
-  const paint = async () => {
-    const fd = new FormData(document.getElementById("cash-filter"));
-    const chamberId = String(fd.get("chamberId") || "");
-    const date = String(fd.get("date") || today);
-    const body = document.getElementById("cash-up-body");
-    if (!chamberId) {
-      body.innerHTML = `<p class="muted">No chambers available.</p>`;
-      return;
-    }
-    try {
-      const summary = await api(
-        `/cash/cash-up?chamberId=${encodeURIComponent(chamberId)}&date=${encodeURIComponent(date)}`
-      );
-      const methodRows = Object.entries(summary.byMethod || {})
-        .map(
-          ([m, v]) =>
-            `<tr><td>${escHtml(m)}</td><td>${v.count}</td><td>৳${v.gross}</td><td>৳${v.discount}</td><td>৳${v.net}</td></tr>`
-        )
-        .join("");
-      const shareRows = (summary.doctorShares || [])
-        .map(
-          (d) =>
-            `<tr><td>${escHtml(d.doctorName)}</td><td>${d.sharePercent}%</td><td>${d.receiptCount}</td><td>৳${d.netBdt}</td><td>৳${d.doctorShareBdt}</td><td>৳${d.clinicShareBdt}</td></tr>`
-        )
-        .join("");
-      const receiptRows = (summary.receipts || [])
-        .map(
-          (r) =>
-            `<tr><td>${escHtml(r.receiptNo)}</td><td>${escHtml(r.doctorName || "—")}</td><td>৳${r.grossBdt}</td><td>৳${r.discountBdt}</td><td>৳${r.netBdt}</td><td>${escHtml(r.method)}</td></tr>`
-        )
-        .join("");
-      body.innerHTML = `
-        <div class="panel-head">
-          <h3>Cash-up · ${escHtml(summary.visitDate)}</h3>
-          <p class="muted small">${summary.receiptCount} receipts · gross ৳${summary.totals.grossBdt} · discount ৳${summary.totals.discountBdt} · <strong>net ৳${summary.totals.netBdt}</strong></p>
-        </div>
-        <h4>By payment method</h4>
-        <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Method</th><th>Count</th><th>Gross</th><th>Discount</th><th>Net</th></tr></thead>
-          <tbody>${methodRows || `<tr><td colspan="5" class="muted">No receipts.</td></tr>`}</tbody>
-        </table></div>
-        <h4 style="margin-top:16px">Doctor revenue share</h4>
-        <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Doctor</th><th>Share %</th><th>Receipts</th><th>Net</th><th>Doctor cut</th><th>Clinic cut</th></tr></thead>
-          <tbody>${shareRows || `<tr><td colspan="6" class="muted">No doctor-linked receipts.</td></tr>`}</tbody>
-        </table></div>
-        <h4 style="margin-top:16px">Receipts</h4>
-        <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>No.</th><th>Doctor</th><th>Gross</th><th>Discount</th><th>Net</th><th>Method</th></tr></thead>
-          <tbody>${receiptRows || `<tr><td colspan="6" class="muted">None.</td></tr>`}</tbody>
-        </table></div>`;
-    } catch (err) {
-      body.innerHTML = `<p class="error">${escHtml(err.message)}</p>`;
-    }
-  };
-
-  document.getElementById("cash-filter").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    await paint();
-  });
-  if (chambers.length) await paint();
 }
 
 async function renderChambers() {

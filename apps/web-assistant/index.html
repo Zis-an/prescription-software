@@ -330,35 +330,6 @@
             <tbody id="queue-body"></tbody>
           </table>
         </div>
-        <div class="card">
-          <h3>Collect fee / receipt</h3>
-          <p class="muted note">Records cash/bkash/etc. against a queue visit. Discount optional. Daily cash-up is on Admin → Cash desk.</p>
-          <form id="receipt-form" class="row row-queue">
-            <label class="field">
-              <span>Queue visit</span>
-              <select id="receipt-queue" required></select>
-            </label>
-            <label class="field"><span>Gross (BDT)</span><input name="grossBdt" type="number" min="0" value="800" /></label>
-            <label class="field"><span>Discount</span><input name="discountBdt" type="number" min="0" value="0" /></label>
-            <label class="field">
-              <span>Method</span>
-              <select name="method">
-                <option value="cash">Cash</option>
-                <option value="bkash">bKash</option>
-                <option value="nagad">Nagad</option>
-                <option value="card">Card</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-            <label class="field"><span>Note</span><input name="note" placeholder="Optional" /></label>
-            <div class="field-action">
-              <span>Action</span>
-              <button type="submit">Issue receipt</button>
-            </div>
-          </form>
-          <p id="receipt-msg" class="muted"></p>
-          <div id="cash-up-summary" class="muted" style="margin-top:10px"></div>
-        </div>
       </div>
     </main>
     <script type="module" src="/src/main.js"></script>

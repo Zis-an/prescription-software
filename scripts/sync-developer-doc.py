@@ -40,7 +40,7 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "clinical-os-api",
         "path": "apps/api",
-        "role": "NestJS + Prisma API, RBAC, medicines, cash ledger, notify SMS/WA, PostgreSQL",
+        "role": "NestJS + Prisma API, RBAC, medicines, notify SMS/WA, PostgreSQL",
         "maturity": "Implemented (foundation)",
     },
     {
@@ -52,13 +52,13 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "web-admin",
         "path": "apps/web-admin",
-        "role": "SUPER_ADMIN / ADMIN panel (users, chambers, cash desk, drug ranking, doctor library)",
+        "role": "SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking, doctor library)",
         "maturity": "Implemented (foundation)",
     },
     {
         "name": "web-assistant",
         "path": "apps/web-assistant",
-        "role": "Assistant queue/serial/vitals/fees + receipt collect panel",
+        "role": "Assistant queue/serial/vitals/fees panel",
         "maturity": "Implemented (foundation)",
     },
     {
