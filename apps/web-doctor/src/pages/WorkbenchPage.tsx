@@ -9,8 +9,10 @@ import { cdssBlockingAlerts, evaluateCdss } from "../lib/cdss";
 import {
   clearDoctorSignature,
   fileToSignatureDataUrl,
+  isAyeshaRahmanDoctor,
   loadDoctorSignature,
   saveDoctorSignature,
+  installSampleAyeshaRahmanSignature,
 } from "../lib/doctorSignature";
 import { localRxForPatient, upsertLocalPatient, upsertLocalRx } from "../lib/ehr";
 import { openExternal } from "../lib/desktop";
@@ -257,6 +259,13 @@ export function WorkbenchPage() {
       setPaper(chamber.paperDefault);
     }
   }, [chamber?.paperDefault]);
+
+  // Demo seed doctor: always keep Ayesha's sample handwritten mark ready for pad print.
+  useEffect(() => {
+    const name = session?.doctor?.name;
+    if (!isAyeshaRahmanDoctor(name)) return;
+    setSignature(installSampleAyeshaRahmanSignature());
+  }, [session?.doctor?.name]);
 
   useEffect(() => {
     setDrugLimit(12);
@@ -1266,27 +1275,24 @@ export function WorkbenchPage() {
                 );
               })}
             </div>
-            <div className="actions-row" style={{ marginTop: 6, width: "100%" }}>
-              <input
-                className="header-select"
-                style={{ minWidth: 140 }}
-                placeholder="Custom flag (e.g. G6PD)"
-                value={customFlag}
-                onChange={(e) => setCustomFlag(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addCustomFlag();
-                  }
-                }}
-                aria-label="Add custom clinical flag"
-              />
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => addCustomFlag()}>
-                Add flag
-              </button>
-            </div>
+            <input
+              className="chip-inline-input"
+              placeholder="Custom flag (e.g. G6PD)"
+              value={customFlag}
+              onChange={(e) => setCustomFlag(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addCustomFlag();
+                }
+              }}
+              aria-label="Add custom clinical flag"
+            />
+            <button type="button" className="chip" onClick={() => addCustomFlag()}>
+              Add flag
+            </button>
             {(patient.conditions || []).length ? (
-              <div className="chip-row" style={{ marginTop: 6, width: "100%" }}>
+              <div className="chip-row" style={{ width: "100%" }}>
                 <span className="chip-label">On chart</span>
                 <div className="seg-group" role="group" aria-label="Saved clinical flags">
                   {(patient.conditions || []).map((a) => (
@@ -1760,18 +1766,18 @@ export function WorkbenchPage() {
                 Pick a Quick test (fills name/unit) → type or Mic the value → Attach lab. Both name and
                 value are required.
               </p>
-              <div className="actions-row">
+              <div className="chip-row lab-attach-row">
                 <input
-                  className="header-select"
-                  style={{ minWidth: 120 }}
+                  className="chip-inline-input"
+                  style={{ minWidth: "7.5rem", flexBasis: "8.5rem" }}
                   placeholder="Test name"
                   value={labName}
                   onChange={(e) => setLabName(e.target.value)}
                   aria-label="Lab test name"
                 />
                 <input
-                  className="header-select"
-                  style={{ minWidth: 80 }}
+                  className="chip-inline-input"
+                  style={{ minWidth: "4.5rem", maxWidth: "6.5rem", flexBasis: "5.5rem" }}
                   placeholder="Value"
                   value={labValue}
                   onChange={(e) => setLabValue(e.target.value)}
@@ -1784,15 +1790,15 @@ export function WorkbenchPage() {
                   label="Dictate lab value"
                 />
                 <input
-                  className="header-select"
-                  style={{ minWidth: 64 }}
+                  className="chip-inline-input"
+                  style={{ minWidth: "3.5rem", maxWidth: "5.5rem", flexBasis: "4.5rem" }}
                   placeholder="Unit"
                   value={labUnit}
                   onChange={(e) => setLabUnit(e.target.value)}
                   aria-label="Lab unit"
                 />
                 <button
-                  className="btn btn-secondary btn-sm"
+                  className="chip"
                   type="button"
                   disabled={labBusy}
                   onClick={() => void addLabRow()}

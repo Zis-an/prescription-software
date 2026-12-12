@@ -4,6 +4,27 @@ const KEY = "cos.doctor.signature.v1";
 const MAX_EDGE = 480;
 const JPEG_QUALITY = 0.82;
 
+/** Demo sample mark for seed doctor Dr. Ayesha Rahman (also in public/demo/). */
+const SAMPLE_AYESHA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="160" viewBox="0 0 520 160" role="img" aria-label="Sample signature Dr. Ayesha Rahman">
+  <rect width="520" height="160" fill="#ffffff"/>
+  <path fill="none" stroke="#1b2430" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M36 98 C48 42 78 38 96 78 C108 104 92 118 78 108 C102 88 128 54 152 70 C176 86 168 118 194 104 C220 88 236 56 262 74 C286 90 278 122 308 108 C340 90 356 48 392 66 C420 80 428 108 456 96 C472 88 480 78 492 72"/>
+  <path fill="none" stroke="#1b2430" stroke-width="2.4" stroke-linecap="round" d="M58 118 C140 128 280 132 430 112"/>
+  <text x="36" y="148" font-family="Segoe Script, Brush Script MT, Lucida Handwriting, cursive" font-size="22" fill="#2a3d36">Ayesha Rahman</text>
+</svg>`;
+
+export function sampleAyeshaRahmanSignatureDataUrl(): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SAMPLE_AYESHA_SVG)}`;
+}
+
+export function isAyeshaRahmanDoctor(name?: string | null): boolean {
+  return /ayesha\s+rahman/i.test(String(name || ""));
+}
+
+/** Install the demo signature for Dr. Ayesha Rahman (overwrites prior local sign). */
+export function installSampleAyeshaRahmanSignature(): DoctorSignature {
+  return saveDoctorSignature(sampleAyeshaRahmanSignatureDataUrl(), "Dr. Ayesha Rahman");
+}
+
 export type DoctorSignature = {
   dataUrl: string;
   updatedAt: string;

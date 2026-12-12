@@ -1,9 +1,18 @@
 import { enableVoiceFields } from "./voice-field.js";
 
-const API =
-  (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:3001";
+/** Resolve API at call time — Electron injects CLINICAL_OS_API_URL after first paint. */
+function apiBase() {
+  if (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) {
+    return String(window.CLINICAL_OS_API_URL).replace(/\/$/, "");
+  }
+  // Dev: same-origin Vite proxy (avoids desktop “Failed to fetch” / PNA to :3001).
+  if (import.meta.env.DEV) return "/api";
+  if (import.meta.env.VITE_API_URL) {
+    return String(import.meta.env.VITE_API_URL).replace(/\/$/, "");
+  }
+  return "http://127.0.0.1:3001";
+}
+
 let token = localStorage.getItem("cos.assistant.token") || "";
 let me = null;
 let orgPublic = {
@@ -60,7 +69,7 @@ function applyOrgLocks() {
 
 async function loadOrgPublic() {
   try {
-    const res = await fetch(`${API}/org/public`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${apiBase()}/org/public`, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) throw new Error("org public failed");
     const body = await res.json();
     orgPublic = {
@@ -89,7 +98,7 @@ async function loadOrgPublic() {
   document.body.appendChild(el);
   async function tick() {
     try {
-      const h = await fetch(`${API}/health`, { signal: AbortSignal.timeout(2000) });
+      const h = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(2000) });
       if (!h.ok) throw new Error("down");
       el.textContent = "Online · sync ready";
       el.style.color = "#027a48";
@@ -105,12 +114,33 @@ async function loadOrgPublic() {
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API}${path}`, { ...options, headers });
+  const res = await fetch(`${apiBase()}${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText }));
     throw new Error(err.message || res.statusText);
   }
   return res.json();
+}
+
+function showLoggedOut() {
+  me = null;
+  token = "";
+  localStorage.removeItem("cos.assistant.token");
+  document.getElementById("login").hidden = false;
+  document.getElementById("desk").hidden = true;
+  const headerUser = document.getElementById("header-user");
+  if (headerUser) headerUser.hidden = true;
+  const who = document.getElementById("who");
+  if (who) who.textContent = "";
+}
+
+function logout() {
+  showLoggedOut();
+  const err = document.getElementById("login-error");
+  if (err) {
+    err.hidden = true;
+    err.textContent = "";
+  }
 }
 
 async function boot() {
@@ -123,6 +153,8 @@ async function boot() {
     document.getElementById("login").hidden = true;
     document.getElementById("desk").hidden = false;
     document.getElementById("who").textContent = `${me.fullName} · ${me.role}`;
+    const headerUser = document.getElementById("header-user");
+    if (headerUser) headerUser.hidden = false;
     const chambers = await api("/chambers");
     const sel = document.getElementById("chamber");
     sel.innerHTML = chambers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
@@ -134,10 +166,11 @@ async function boot() {
     const pq = document.getElementById("pq");
     if (pq?.value) await fillPatients(pq.value).catch(() => {});
   } catch {
-    token = "";
-    localStorage.removeItem("cos.assistant.token");
+    showLoggedOut();
   }
 }
+
+document.getElementById("logout")?.addEventListener("click", () => logout());
 
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();

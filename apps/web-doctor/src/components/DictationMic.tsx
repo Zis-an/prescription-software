@@ -47,6 +47,14 @@ async function ensureMicPermission(): Promise<boolean> {
   }
 }
 
+function isElectronShell(): boolean {
+  return !!window.clinicalOSDesktop || /Electron/i.test(navigator.userAgent);
+}
+
+function hasDesktopDictate(): boolean {
+  return typeof window.clinicalOSDesktop?.dictateOnce === "function";
+}
+
 export function DictationMic({
   mode = "text",
   value = "",
@@ -63,7 +71,8 @@ export function DictationMic({
   const valueRef = useRef(value);
   const langRef = useRef(lang);
   const modeRef = useRef(mode);
-  const supported = !!getSpeechRecognition();
+  // Electron always prefers Windows SAPI; Web Speech alone is enough in Chrome.
+  const supported = hasDesktopDictate() || !!getSpeechRecognition();
   const allowed = getOrgPublicCached().features.dictation;
 
   useEffect(() => {
@@ -146,8 +155,8 @@ export function DictationMic({
     setListening(true);
     toast(
       langRef.current.toLowerCase().startsWith("bn")
-        ? "Listening (Windows) — speak now · বাংলা needs Windows language pack if available"
-        : "Listening (Windows) — speak clearly, then pause",
+        ? "Listening — speak now (Chrome/Edge speech · বাংলা)"
+        : "Listening — speak clearly (Chrome/Edge speech, same as browser Mic)",
       "ok"
     );
     try {
@@ -157,11 +166,17 @@ export function DictationMic({
         toast(result?.error || "No speech heard — click Mic and speak again", "err");
         return true;
       }
-      // Desktop SAPI often omits confidence — treat as usable.
-      applyFinalUtterance(result.transcript, 0.85);
-      toast("Dictation captured", "ok");
+      const viaSapi = String(result.engine || "").includes("sapi");
+      // Chrome/Edge returns real confidence-ish quality; SAPI is weaker — still accept.
+      applyFinalUtterance(result.transcript, viaSapi ? 0.85 : 0.92);
+      toast(
+        viaSapi
+          ? "Dictation captured (Windows offline — install Chrome for better accuracy)"
+          : "Dictation captured",
+        "ok"
+      );
     } catch (ex) {
-      toast(ex instanceof Error ? ex.message : "Windows dictation failed", "err");
+      toast(ex instanceof Error ? ex.message : "Desktop dictation failed", "err");
     } finally {
       setListening(false);
       recRef.current = null;
@@ -171,12 +186,22 @@ export function DictationMic({
 
   async function startRecognition() {
     // Electron Chromium Web Speech almost always fails with "network" (Google STT is Chrome-only).
-    // Prefer Windows System.Speech on desktop — works offline.
-    if (await startDesktopNativeDictation()) return;
+    // Never fall through to Web Speech inside the desktop shell — Windows SAPI only.
+    if (isElectronShell()) {
+      if (!hasDesktopDictate()) {
+        toast(
+          "Windows dictation bridge missing — fully quit Clinical OS (all windows), then start apps/desktop again",
+          "err"
+        );
+        return;
+      }
+      await startDesktopNativeDictation();
+      return;
+    }
 
     const SR = getSpeechRecognition();
     if (!SR) {
-      toast("Voice dictation needs a microphone (desktop app or Chromium browser)", "err");
+      toast("Voice dictation needs Chrome, Edge, or the Clinical OS desktop app", "err");
       return;
     }
 
@@ -224,12 +249,12 @@ export function DictationMic({
         toast("Microphone unavailable — check Windows Privacy → Microphone", "err");
       } else if (code === "not-allowed" || code === "service-not-allowed") {
         toast(
-          "Microphone permission blocked — allow mic for Clinical OS / this browser, then click Mic again",
+          "Microphone permission blocked — allow mic for this browser, then click Mic again",
           "err"
         );
       } else if (code === "network") {
         toast(
-          "Browser speech needs Chrome’s online service. In the desktop app, restart Clinical OS to use Windows offline dictation — or open doctor in Chrome.",
+          "Chrome speech needs network — use Clinical OS desktop for offline Windows dictation, or check your connection",
           "err"
         );
       } else if (code) {
@@ -309,8 +334,12 @@ export function DictationMic({
       aria-label={label || "Dictate into this field"}
       title={
         listening
-          ? "Listening… click to stop"
-          : `Dictate (${lang}) — click start · Shift+click EN/BN · speak clearly, pause between phrases`
+          ? hasDesktopDictate()
+            ? "Listening (desktop)… click to stop"
+            : "Listening… click to stop"
+          : hasDesktopDictate()
+            ? `Desktop dictation (${lang}) — Chrome/Edge speech when available · Shift+click EN/BN`
+            : `Dictate (${lang}) — click start · Shift+click EN/BN · speak clearly, pause between phrases`
       }
       onClick={(e) => {
         e.preventDefault();

@@ -4,7 +4,7 @@
 **Product:** Unified Clinical Practice Platform for Bangladesh  
 **Tagline:** One Doctor. One Patient Record. Every Chamber.  
 **Status:** Phase 1 skeleton in progress — doctor JWT shares Postgres with admin/assistant  
-**Last reviewed:** 2026-12-10  
+**Last reviewed:** 2026-12-12  
 
 > **Keep this document current.** After any meaningful change (new module, DB wiring, IPC, schema, dependency, or runtime path), update the narrative sections below **and** run `python scripts/sync-developer-doc.py`. Cursor agents are instructed to do this automatically via `.cursor/rules/update-developer-doc.mdc`.
 
@@ -136,9 +136,10 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **Clinic store & plan-gated subscriptions** (manual offline pay): Prisma `Clinic`, `SubscriptionPlan`, `Subscription`, `DesktopRelease`, `User.clinicId`. Public `apps/web-store` (:5180) — Windows download CTA (`GET /releases/latest`), plan catalog (`GET /billing/plans`), `POST /auth/register-clinic` (owner + **PENDING** sub), `POST /auth/register-staff` (invite code; requires **ACTIVE** sub). Super Admin only: Plans / Subscriptions / Releases in `web-admin` — set BDT price + feature matrix, **Mark paid / Activate**, **upload NSIS + `latest.yml`** onto the API feed (`POST /releases/publish-feed`) or register an external URL. Effective features = plan **AND** org.controls on `GET /org/public` **and** protected APIs (`loadEffectiveOrgControls`). JWT re-checks ACTIVE subscription (platform `ADMIN` without `clinicId` exempt). Live bKash/Stripe charge is out of scope this pass.
 - **Desktop auto-update feed:** Packaged Electron uses electron-updater against **`GET /updates/desktop`** (files under `apps/api/uploads/desktop-updates/`, override `DESKTOP_UPDATE_DIR`). Quiet checks after boot, hourly (`CLINICAL_OS_UPDATE_INTERVAL_MS`), and on wake; downloads in background; toast can restart or update installs on quit (no blocking dialog). Feed URL defaults to `{CLINICAL_OS_API_URL}/updates/desktop` (or `CLINICAL_OS_UPDATE_URL` / `PUBLIC_API_URL`). Publish with `scripts/publish-desktop-update.ps1` or Admin → Releases. See [`DESKTOP_UPDATE_FEED.md`](./DESKTOP_UPDATE_FEED.md).
 - **Helper** (`HelperMessage` + ask engine): floating Helper dock — text or voice reply (browser TTS/STT), richer intents (sync/print/OTP/queue/sign/BMDC/`case_study`/`anatomy_3d`/library/`diagnose`), suggestion chips, clickable Library hits (`/library?open=`), step lists, transactional ask writes, and escalation contacts from admin users + `org_settings`. **System diagnose** (`POST /helper/diagnose` + Ask “Diagnose my system”): live DB/migration checks, client error journal (failed GET/POST/sync), and plain-English translation of technical failures for non-tech users. Endpoints: `POST /helper/ask`, `POST /helper/diagnose`, `GET /helper/history`, `DELETE /helper/history`, `GET /helper/contacts`.
-- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) — focus/press **Mic** (or **Alt+M**), speak, transcript fills the field. **Desktop Electron** prefers Windows **System.Speech** via IPC `dictateOnce` (offline; Chromium Web Speech often fails with `network` in Electron because Google STT is Chrome-only). Browser Chromium still uses Web Speech. Doctor mic: clinical scoring, confidence gate, EN/BN repair (Shift+click; Advice BN prefers `bn-BD`). Allow mic under Windows Privacy for **Electron** / **Clinical OS** / browser.
+- **Doctor UI type size**: one token `--fs-ui` (0.8125rem) for the whole prescription surface — inputs, placeholders, chips, Mic, buttons, and field labels share that size (weight/color may still differ). Print pad templates keep separate typography.
+- **Field headset dictation**: assistant desk (`voice-field.js`) and doctor workbench (`DictationMic` + `voiceDictation.ts`) — focus/press **Mic** (or **Alt+M**), speak, transcript fills the field. **Desktop Electron never uses its own Web Speech** (Google STT returns `network` there). IPC `dictateOnce` prefers a short **headed Chrome/Edge `--app` helper** (same Google cloud STT as the assistant browser Mic — headless Chrome cannot do this). If Chrome/Edge is missing, falls back to Windows **System.Speech** via absolute `powershell.exe` (lower accuracy). BrowserWindow uses `sandbox: false` + `contextIsolation` so preload exposes `window.clinicalOSDesktop`. Override browser binary with `CLINICAL_OS_CHROME`. Doctor mic: clinical scoring, confidence gate, EN/BN repair (Shift+click; Advice BN prefers `bn-BD`). Allow mic under Windows Privacy for **Chrome/Edge** / **Electron** / **Clinical OS**.
 - **Phase 2 clinical assist**: workbench CDSS (`cdss.ts`) covers allergy/class, duplicates, curated DDI, pregnancy/lactation, renal/hepatic — and now **lab-aware** cues from attached `lab_observations` (`labHints.ts` quick picks + H/L/N inference + Flags suggestions). Visit-flow chips near Sign+print (auto WhatsApp / next patient; optional WA without phone).
-- **Doctor help slice**: handwritten **signature upload** (local `cos.doctor.signature.v1` → `prescriber.signatureDataUrl` via pad `data-logo`); **personal templates** (`+ Save mine`); **pediatric mg/kg helper** (age &lt; 12); **visit timeline** (Re-Rx); **follow-ups due** list in queue panel (`listMyPrescriptions` + `followUps.ts`). Smoke: `node scripts/smoke-doctor-assist.mjs`.
+- **Doctor help slice**: handwritten **signature upload** (local `cos.doctor.signature.v1` → `prescriber.signatureDataUrl` via pad `data-logo`); demo **Dr. Ayesha Rahman** auto-loads sample sign (`public/demo/ayesha-rahman-signature.svg` / `installSampleAyeshaRahmanSignature`); **personal templates** (`+ Save mine`); **pediatric mg/kg helper** (age &lt; 12); **visit timeline** (Re-Rx); **follow-ups due** list in queue panel (`listMyPrescriptions` + `followUps.ts`). Smoke: `node scripts/smoke-doctor-assist.mjs`.
 - Seed ships sample guidelines / 3D anatomy / case studies / journals / how-tos + support phone numbers.
 
 ### 4.3 Still planned / ops
@@ -230,7 +231,7 @@ flowchart TB
 | `ADMIN` | `apps/web-admin` | Users/chambers/audit; ranking view-only (no plan pricing) |
 | _(public)_ | `apps/web-store` | Download installer, register clinic, join staff |
 | `DOCTOR` | `apps/web-doctor` (+ Desktop) | JWT prescribe/queue; Library/Helper/Anatomy/Mic when entitled; HTML via `CLINICAL_OS_DOCTOR_UI=html` |
-| `ASSISTANT` | `apps/web-assistant` | Queue/serial/vitals/fees; patient sex includes Others; field headset dictation (Mic / Alt+M) |
+| `ASSISTANT` | `apps/web-assistant` | Queue/serial/vitals/fees; patient sex includes Others; field headset dictation (Mic / Alt+M); Vite `/api` proxy + dynamic `apiBase()` (desktop inject); Electron Mic uses `dictateOnce` |
 | `PATIENT` | `apps/web-patient` | Share-token Rx view |
 | `PHARMACIST` | `apps/web-pharmacy` | Verify-code check |
 
@@ -567,6 +568,14 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-12 | Assistant logout; doctor login split into Phone+OTP vs Password unlock |
+| 2026-12-12 | Assistant Vite /api proxy + desktop dictateOnce for Mic; fix Failed to fetch |
+| 2026-12-10 | Sample signature for demo doctor Ayesha Rahman |
+| 2026-12-10 | Doctor prescription UI locked to single --fs-ui font size |
+| 2026-12-10 | Desktop Mic uses Chrome/Edge Web Speech helper for accuracy; SAPI fallback |
+| 2026-12-10 | Absolute PowerShell path for Windows dictation; FLAGS custom input inline |
+| 2026-12-10 | Desktop preload: sandbox off so clinicalOSDesktop/dictateOnce exposes; doctor Mic never Web Speech in Electron |
+| 2026-12-10 | Doctor Mic never falls through to Web Speech in Electron; Windows SAPI only |
 | 2026-12-10 | Desktop Windows SAPI dictation for Electron mic |
 | 2026-12-10 | Doctor help: signature, personal templates, ped dose, timeline, follow-ups |
 | 2026-12-10 | Phase 2 polish: dictation accuracy + lab-aware CDSS |
@@ -735,7 +744,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-10T12:33:59Z`
+- Snapshot time (UTC): `2026-12-12T05:27:52Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.0`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

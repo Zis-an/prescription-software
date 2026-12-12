@@ -27,6 +27,8 @@
   --radius-sm: 4px;
   --control-h: 34px;
   --control-h-sm: 30px;
+  /* Single UI type size for the whole prescription surface (inputs, placeholders, chips, Mic, buttons). */
+  --fs-ui: 0.8125rem;
   --font: "Noto Sans", "Noto Sans Bengali", sans-serif;
   --mono: "Noto Sans Mono", ui-monospace, monospace;
   --header-h: 56px;
@@ -50,6 +52,7 @@ body,
 body {
   margin: 0;
   font-family: var(--font);
+  font-size: var(--fs-ui);
   color: var(--ink);
   background: var(--bg);
   line-height: 1.45;
@@ -61,7 +64,19 @@ input,
 select,
 textarea {
   font: inherit;
+  font-size: inherit;
   color: inherit;
+}
+
+input::placeholder,
+textarea::placeholder,
+select::placeholder {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  opacity: 0.62;
+  color: var(--muted);
 }
 
 kbd {
@@ -402,6 +417,53 @@ kbd {
   margin: 0 0 18px;
   color: var(--muted);
   font-size: 0.92rem;
+}
+
+.login-method {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  margin: 0 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.login-method-btn {
+  height: var(--control-h);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-ui, 0.8125rem);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-method-btn + .login-method-btn {
+  border-left: 1px solid var(--line-strong);
+}
+
+.login-method-btn.active {
+  background: var(--brand);
+  color: #fff;
+}
+
+.login-method-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.login-method-hint {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--ink-2);
+  font-size: var(--fs-ui, 0.8125rem);
+  line-height: 1.4;
 }
 
 .brand {
@@ -1254,6 +1316,24 @@ kbd {
   text-transform: uppercase;
   letter-spacing: 0.03em;
   min-width: 4.5rem;
+}
+
+/* Same height/type as .chip so custom flag/allergy inputs sit on the chip row. */
+.chip-inline-input {
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  min-width: 10rem;
+  max-width: 16rem;
+  flex: 0 1 14rem;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1;
+  font-family: inherit;
 }
 
 .seg-group {
@@ -2573,4 +2653,105 @@ kbd {
 .anat-label.active {
   background: var(--brand);
   border-color: var(--brand);
+}
+
+/*
+ * Prescription UI type lock — one size everywhere (typed text, placeholders,
+ * chips, Mic, buttons, field labels, helper lines). Weight/color still vary.
+ * Print pad templates keep their own typography.
+ */
+.app-shell,
+.workbench {
+  font-size: var(--fs-ui);
+}
+
+.app-shell :is(
+  button,
+  input,
+  select,
+  textarea,
+  label,
+  .btn,
+  .btn-sm,
+  .btn-header,
+  .btn-block,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
+  .chip,
+  .chip-sm,
+  .chip-label,
+  .chip-inline-input,
+  .header-select,
+  .header-doctor,
+  .geo-chamber-chip,
+  .voice-mic,
+  .voice-hint,
+  .field,
+  .field span,
+  .field-head > span,
+  .muted,
+  .small,
+  .panel-title,
+  .panel-rx .field span,
+  .queue-item,
+  .helper-row,
+  .helper-head,
+  .helper-head .muted,
+  .toast,
+  .toast-body,
+  .seg-group,
+  .actions-row,
+  .empty-hint,
+  .status-pill,
+  .kbd,
+  kbd,
+  .anat-label
+),
+.workbench :is(
+  button,
+  input,
+  select,
+  textarea,
+  label,
+  .btn,
+  .btn-sm,
+  .chip,
+  .chip-sm,
+  .chip-label,
+  .chip-inline-input,
+  .header-select,
+  .voice-mic,
+  .voice-hint,
+  .field,
+  .field span,
+  .muted,
+  .small,
+  .panel-title,
+  .empty-hint,
+  .status-pill,
+  .toast,
+  kbd
+) {
+  font-size: var(--fs-ui) !important;
+}
+
+.app-shell :is(input, textarea, select)::placeholder,
+.workbench :is(input, textarea, select)::placeholder {
+  font-size: var(--fs-ui) !important;
+  font-family: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  opacity: 0.62;
+  color: var(--muted);
+}
+
+.voice-mic {
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+}
+
+.toast-host .toast {
+  font-size: var(--fs-ui) !important;
 }

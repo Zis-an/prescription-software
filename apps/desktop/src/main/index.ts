@@ -85,6 +85,12 @@ async function boot(): Promise<void> {
   });
 }
 
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("preload-error", (_e, preloadPath, error) => {
+    console.error("[preload-error]", preloadPath, error);
+  });
+});
+
 app.whenReady().then(() => void boot());
 
 app.on("second-instance", () => {

@@ -2,15 +2,47 @@
  * Windows-native one-shot dictation via System.Speech (offline-capable).
  * Electron's Chromium Web Speech API usually fails with "network" because
  * Google cloud STT is a Chrome-only service — not available in Electron.
+ *
+ * Always spawn PowerShell by absolute path. Dev shells / Cursor-launched
+ * Electron often have a stripped PATH, so bare `powershell.exe` → ENOENT.
  */
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 export type DictateOnceResult = {
   ok: boolean;
   transcript: string;
   error?: string;
-  engine: "windows-sapi";
+  engine: "windows-sapi" | "chrome-web-speech" | "edge-web-speech" | string;
 };
+
+function resolvePowershellExe(): string {
+  const root = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+  const candidates = [
+    path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    path.join(root, "SysWOW64", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  ];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch {
+      /* ignore */
+    }
+  }
+  return candidates[0];
+}
+
+function childEnv(): NodeJS.ProcessEnv {
+  const root = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+  const system32 = path.join(root, "System32");
+  const psHome = path.join(system32, "WindowsPowerShell", "v1.0");
+  const prev = process.env.Path || process.env.PATH || "";
+  const Path = [system32, psHome, prev].filter(Boolean).join(";");
+  return { ...process.env, Path, PATH: Path, SystemRoot: root };
+}
 
 function psScript(seconds: number, preferBn: boolean): string {
   // Prefer en-US; optionally try bn-BD culture if Windows language pack exists.
@@ -71,13 +103,47 @@ export function dictateOnceWindows(opts?: {
 
   const seconds = opts?.seconds ?? 10;
   const preferBn = String(opts?.lang || "").toLowerCase().startsWith("bn");
-  const script = psScript(seconds, preferBn);
+  const scriptBody = psScript(seconds, preferBn);
+  const psExe = resolvePowershellExe();
+
+  if (!fs.existsSync(psExe)) {
+    return Promise.resolve({
+      ok: false,
+      transcript: "",
+      engine: "windows-sapi",
+      error: `Windows PowerShell not found at ${psExe}`,
+    });
+  }
+
+  // Write a temp .ps1 so we never depend on fragile -Command quoting / PATH lookup.
+  const scriptPath = path.join(
+    os.tmpdir(),
+    `clinical-os-dictate-${process.pid}-${Date.now()}.ps1`
+  );
+  try {
+    fs.writeFileSync(scriptPath, scriptBody, "utf8");
+  } catch (err) {
+    return Promise.resolve({
+      ok: false,
+      transcript: "",
+      engine: "windows-sapi",
+      error: err instanceof Error ? err.message : "Could not write dictation script",
+    });
+  }
 
   return new Promise((resolve) => {
+    const cleanup = () => {
+      try {
+        fs.unlinkSync(scriptPath);
+      } catch {
+        /* ignore */
+      }
+    };
+
     const child = spawn(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-      { windowsHide: true }
+      psExe,
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+      { windowsHide: true, env: childEnv() }
     );
     let stdout = "";
     let stderr = "";
@@ -97,15 +163,20 @@ export function dictateOnceWindows(opts?: {
     });
     child.on("error", (err) => {
       clearTimeout(timer);
+      cleanup();
+      const msg = err.message || "Failed to start Windows speech";
       resolve({
         ok: false,
         transcript: "",
         engine: "windows-sapi",
-        error: err.message || "Failed to start Windows speech",
+        error: /ENOENT/i.test(msg)
+          ? `Windows speech launcher missing (${psExe}). Reinstall PowerShell or check SystemRoot.`
+          : msg,
       });
     });
     child.on("close", () => {
       clearTimeout(timer);
+      cleanup();
       const text = stdout.trim();
       if (!text || text.startsWith("__ERR__")) {
         const code = text.replace(/^__ERR__/, "") || stderr.trim() || "NO_SPEECH";

@@ -12,7 +12,7 @@ import {
   localDbSetOutbox,
 } from "./local-db";
 import { ensureDataDirs, resolveUiRoot } from "./paths";
-import { dictateOnceWindows } from "./speech-win";
+import { dictateOnceDesktop } from "./speech";
 import { checkForUpdates, getUpdateState } from "./updater";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
@@ -131,7 +131,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
   ipcMain.handle(
     IpcChannels.DICTATE_ONCE,
     async (_event, opts?: { lang?: string; seconds?: number }) =>
-      dictateOnceWindows({
+      dictateOnceDesktop({
         lang: opts?.lang ? String(opts.lang) : undefined,
         seconds: opts?.seconds != null ? Number(opts.seconds) : 10,
       })

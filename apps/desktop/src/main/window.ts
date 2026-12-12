@@ -16,11 +16,15 @@ export interface CreateWindowOptions {
 const panelWindows = new Map<PanelKind, BrowserWindow>();
 
 function basePrefs() {
+  // sandbox:false keeps contextIsolation + no nodeIntegration (renderer stays locked down)
+  // but allows the CJS preload to `require('../shared/channels')`. With sandbox:true the
+  // preload often fails silently and `window.clinicalOSDesktop` never appears — Mic then
+  // falls through to Chromium Web Speech ("network" / Google STT) inside Electron.
   return {
     preload: path.join(__dirname, "..", "preload", "index.js"),
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: true,
+    sandbox: false,
     spellcheck: true,
   } as const;
 }

@@ -41,6 +41,29 @@
         align-items: center;
         gap: 12px;
       }
+      .header-user {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      #who {
+        font-size: 0.88rem;
+        color: #b7e8d6;
+      }
+      #logout {
+        height: 34px;
+        padding: 0 12px;
+        font-size: 0.85rem;
+        background: transparent;
+        color: #dff7ee;
+        border: 1px solid rgba(223, 247, 238, 0.45);
+      }
+      #logout:hover {
+        background: rgba(255, 255, 255, 0.1);
+        filter: none;
+      }
       #org-banner {
         display: none;
         padding: 10px 20px;
@@ -226,7 +249,12 @@
         <strong>Clinical OS · Assistant</strong>
         <div class="muted" style="color:#b7e8d6;font-size:.85rem">Queue · serial · vitals · fees — no full chart</div>
       </div>
-      <div id="who"></div>
+      <div class="header-user" id="header-user" hidden>
+        <div id="who"></div>
+        <button type="button" class="ghost" id="logout" title="Sign out of assistant desk">
+          Log out
+        </button>
+      </div>
     </header>
     <div id="org-banner" role="status"></div>
     <main>

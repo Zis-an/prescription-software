@@ -120,14 +120,45 @@ async function ensureMicPermission() {
   }
 }
 
-export async function startDictationFor(el, btn) {
-  const SR = speechCtor();
-  if (!SR) {
-    window.alert(
-      "Voice dictation needs a microphone. Use the desktop app or a Chromium browser, and allow mic access."
-    );
-    return;
+function isElectronShell() {
+  return !!window.clinicalOSDesktop || /Electron/i.test(navigator.userAgent || "");
+}
+
+async function startDesktopDictation(el, btn) {
+  const dictate = window.clinicalOSDesktop?.dictateOnce;
+  if (typeof dictate !== "function") return false;
+
+  stopRequested = false;
+  activeBtn = btn;
+  btn.classList.add("listening");
+  btn.setAttribute("aria-pressed", "true");
+  btn.title = "Listening… click to stop";
+  el.focus();
+
+  try {
+    const result = await dictate({ lang: "en-US", seconds: 10 });
+    if (stopRequested) return true;
+    if (!result?.ok || !String(result.transcript || "").trim()) {
+      window.alert(result?.error || "No speech heard — click Mic and speak again");
+      return true;
+    }
+    const ok = applyTranscriptToControl(el, result.transcript);
+    if (!ok) {
+      window.alert(
+        el.name === "sex"
+          ? `Heard “${result.transcript}” — say Male, Female, or Others`
+          : `Could not apply “${result.transcript}” to this field`
+      );
+    }
+  } catch (ex) {
+    window.alert(ex instanceof Error ? ex.message : "Desktop dictation failed");
+  } finally {
+    stopActive();
   }
+  return true;
+}
+
+export async function startDictationFor(el, btn) {
   if (!el) return;
 
   if (activeBtn === btn && activeRec) {
@@ -136,6 +167,23 @@ export async function startDictationFor(el, btn) {
   }
   stopActive();
   stopRequested = false;
+
+  // Electron: never use Chromium Web Speech (Google STT → network / “Dictation error”).
+  if (isElectronShell()) {
+    if (await startDesktopDictation(el, btn)) return;
+    window.alert(
+      "Desktop dictation bridge missing — fully quit Clinical OS and start the assistant desktop panel again."
+    );
+    return;
+  }
+
+  const SR = speechCtor();
+  if (!SR) {
+    window.alert(
+      "Voice dictation needs a microphone. Use the desktop app or a Chromium browser, and allow mic access."
+    );
+    return;
+  }
 
   const micOk = await ensureMicPermission();
   if (!micOk) {
@@ -180,6 +228,10 @@ export async function startDictationFor(el, btn) {
       window.alert("Microphone permission blocked. Allow mic access and try again.");
     } else if (code === "audio-capture") {
       window.alert("Microphone unavailable. Check Windows Privacy → Microphone.");
+    } else if (code === "network") {
+      window.alert(
+        "Browser speech needs network — use Clinical OS desktop Mic, or open assistant in Chrome."
+      );
     } else if (code && code !== "aborted" && code !== "no-speech") {
       window.alert("Dictation error — try again.");
     }
