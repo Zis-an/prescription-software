@@ -9,11 +9,9 @@ Outputs:
   - app-templates/frontend/clinical-os-doctor/data/dgda-drugs.js
     (doctor workbench + offline formulary; seed may copy a subset into Postgres)
 
-TODO(dgda-auto-import): Extend this pipeline (or a Nest job) to:
-  1) detect newly published DGDA rows,
-  2) upsert into PostgreSQL `medicines`,
-  3) refresh the offline dgda-drugs.js pack,
-  without requiring developers to re-run seed manually.
+After writing dgda-drugs.js, upsert into Postgres (preserves ranking) via:
+  SUPER_ADMIN → Drug KB → “Sync DGDA pack → Postgres”
+  or POST /medicines/dgda-sync
 """
 
 from __future__ import annotations

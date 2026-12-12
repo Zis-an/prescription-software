@@ -1,22 +1,70 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
+import { Role, SubscriptionStatus } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
+import {
+  assertClinicSubscriptionActive,
+  getActiveClinicSubscription,
+} from "../billing/billing.module";
+import { inviteCode } from "../billing/plan-features";
 import { PrismaService } from "../prisma/prisma.service";
+import { BmdcService } from "./bmdc.service";
 import { LoginDto } from "./dto/login.dto";
+import { RegisterClinicDto, RegisterStaffDto } from "./dto/register.dto";
+import { OtpService } from "./otp.service";
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwt: JwtService
+    private readonly jwt: JwtService,
+    private readonly otp: OtpService,
+    private readonly bmdc: BmdcService
   ) {}
 
+  requestOtp(phone: string, emailHint?: string) {
+    return this.otp.requestOtp(phone, { purpose: "login", emailHint });
+  }
+
+  listOtpLogs(opts: { take?: number; page?: number; phone?: string; q?: string }) {
+    return this.otp.listLogs(opts);
+  }
+
+  authStatus() {
+    return {
+      otp: this.otp.status(),
+      bmdc: this.bmdc.status(),
+    };
+  }
+
+  async verifyBmdcPublic(bmdc: string, phone?: string) {
+    let expected: string | null | undefined;
+    if (phone) {
+      const normalized = this.otp.normalizePhone(phone);
+      const user = await this.prisma.user.findFirst({
+        where: {
+          OR: [{ phone }, { phone: normalized }],
+          role: Role.DOCTOR,
+        },
+      });
+      expected = user?.bmdcNumber;
+    }
+    return this.bmdc.verify(bmdc, expected);
+  }
+
   async login(dto: LoginDto) {
+    const phoneNormalized = dto.phone ? this.otp.normalizePhone(dto.phone) : undefined;
+
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
           dto.email ? { email: dto.email } : undefined,
           dto.phone ? { phone: dto.phone } : undefined,
+          phoneNormalized ? { phone: phoneNormalized } : undefined,
         ].filter(Boolean) as { email?: string; phone?: string }[],
         isActive: true,
       },
@@ -24,17 +72,54 @@ export class AuthService {
 
     if (!user) throw new UnauthorizedException("Invalid credentials");
 
-    // Demo OTP for DOCTOR (and any user with otp) — Phase 0 continuity
     if (dto.otp) {
-      if (dto.otp !== "123456") {
-        throw new UnauthorizedException("Invalid OTP");
+      const phoneForOtp = dto.phone || user.phone || "";
+      if (!this.otp.verify(phoneForOtp, dto.otp)) {
+        throw new UnauthorizedException("Invalid or expired OTP");
+      }
+
+      // Doctors must present a BMDC that matches file + verification mode
+      if (user.role === Role.DOCTOR) {
+        const bmdcInput = dto.bmdc || user.bmdcNumber || "";
+        const check = await this.bmdc.verify(bmdcInput, user.bmdcNumber);
+        if (!check.ok) {
+          throw new UnauthorizedException(check.reason || "BMDC verification failed");
+        }
+        if (!user.bmdcVerifiedAt) {
+          await this.prisma.user.update({
+            where: { id: user.id },
+            data: {
+              bmdcNumber: check.normalized || user.bmdcNumber,
+              bmdcVerifiedAt: new Date(),
+            },
+          });
+          user.bmdcVerifiedAt = new Date();
+          if (check.normalized) user.bmdcNumber = check.normalized;
+        }
       }
     } else if (dto.password) {
       if (!user.passwordHash || !(await bcrypt.compare(dto.password, user.passwordHash))) {
         throw new UnauthorizedException("Invalid credentials");
       }
+      // Trusted-PC password unlock still binds BMDC when the client sends it.
+      if (user.role === Role.DOCTOR) {
+        const bmdcInput = dto.bmdc || user.bmdcNumber || "";
+        if (bmdcInput) {
+          const check = await this.bmdc.verify(bmdcInput, user.bmdcNumber);
+          if (!check.ok) {
+            throw new UnauthorizedException(check.reason || "BMDC verification failed");
+          }
+        }
+      }
     } else {
       throw new UnauthorizedException("Password or OTP required");
+    }
+
+    try {
+      await assertClinicSubscriptionActive(this.prisma, user);
+    } catch (err) {
+      const msg = err instanceof BadRequestException ? err.message : "Subscription inactive";
+      throw new UnauthorizedException(msg);
     }
 
     const accessToken = await this.jwt.signAsync({
@@ -50,15 +135,203 @@ export class AuthService {
         phone: user.phone,
         fullName: user.fullName,
         role: user.role,
+        clinicId: user.clinicId,
         bmdcNumber: user.bmdcNumber,
+        bmdcVerifiedAt: user.bmdcVerifiedAt,
       },
+      auth: this.authStatus(),
+    };
+  }
+
+  async registerClinic(dto: RegisterClinicDto) {
+    const plan = await this.prisma.subscriptionPlan.findFirst({
+      where: { id: dto.planId, isActive: true },
+    });
+    if (!plan) throw new BadRequestException("Invalid or inactive plan");
+
+    const phone = this.otp.normalizePhone(dto.ownerPhone);
+    if (!phone) throw new BadRequestException("Valid owner mobile required");
+
+    const existing = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { phone },
+          dto.ownerEmail ? { email: dto.ownerEmail.trim() } : undefined,
+        ].filter(Boolean) as { phone?: string; email?: string }[],
+      },
+    });
+    if (existing) throw new BadRequestException("Phone or email already registered");
+
+    const ownerRole = dto.ownerRole === "ADMIN" ? Role.ADMIN : Role.DOCTOR;
+    if (ownerRole === Role.DOCTOR) {
+      const bmdc = (dto.bmdc || "").trim();
+      if (!bmdc) throw new BadRequestException("BMDC number required for doctor owners");
+      const check = await this.bmdc.verify(bmdc);
+      if (!check.ok) throw new BadRequestException(check.reason || "Invalid BMDC");
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    let code = "";
+    for (let i = 0; i < 8; i += 1) {
+      code = inviteCode();
+      const clash = await this.prisma.clinic.findUnique({ where: { inviteCode: code } });
+      if (!clash) break;
+      code = "";
+    }
+    if (!code) {
+      throw new BadRequestException("Could not allocate a unique clinic invite code — try again");
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const owner = await tx.user.create({
+        data: {
+          fullName: dto.ownerFullName.trim(),
+          phone,
+          email: dto.ownerEmail?.trim() || null,
+          passwordHash,
+          role: ownerRole,
+          bmdcNumber: ownerRole === Role.DOCTOR ? dto.bmdc?.trim() : null,
+          bmdcVerifiedAt: ownerRole === Role.DOCTOR ? new Date() : null,
+          specialty: dto.specialty?.trim() || "general",
+          isActive: true,
+        },
+      });
+      const clinic = await tx.clinic.create({
+        data: {
+          name: dto.clinicName.trim(),
+          phone: dto.clinicPhone?.trim() || phone,
+          address: dto.clinicAddress?.trim() || null,
+          inviteCode: code,
+          ownerUserId: owner.id,
+        },
+      });
+      await tx.user.update({
+        where: { id: owner.id },
+        data: { clinicId: clinic.id },
+      });
+      const subscription = await tx.subscription.create({
+        data: {
+          clinicId: clinic.id,
+          planId: plan.id,
+          status: SubscriptionStatus.PENDING,
+          paymentNote: dto.paymentNote?.trim() || null,
+        },
+        include: { plan: true },
+      });
+      return { owner, clinic, subscription };
+    });
+
+    return {
+      ok: true,
+      status: "PENDING",
+      message:
+        "Clinic registered. Pay via bKash/bank using the plan price, then Super Admin will mark Paid / Active.",
+      clinic: {
+        id: result.clinic.id,
+        name: result.clinic.name,
+        inviteCode: result.clinic.inviteCode,
+      },
+      subscription: {
+        id: result.subscription.id,
+        status: result.subscription.status,
+        plan: {
+          id: plan.id,
+          name: plan.name,
+          priceBdt: plan.priceBdt,
+          intervalMonths: plan.intervalMonths,
+        },
+      },
+      owner: {
+        id: result.owner.id,
+        fullName: result.owner.fullName,
+        role: result.owner.role,
+        phone: result.owner.phone,
+        clinicId: result.clinic.id,
+      },
+    };
+  }
+
+  async registerStaff(dto: RegisterStaffDto) {
+    const code = dto.inviteCode.trim().toUpperCase();
+    const clinic = await this.prisma.clinic.findUnique({ where: { inviteCode: code } });
+    if (!clinic) throw new BadRequestException("Invalid clinic invite code");
+
+    const active = await getActiveClinicSubscription(this.prisma, clinic.id);
+    if (!active) {
+      throw new BadRequestException(
+        "Clinic subscription is not active yet — wait for Super Admin to mark payment paid"
+      );
+    }
+
+    const phone = this.otp.normalizePhone(dto.phone);
+    if (!phone) throw new BadRequestException("Valid mobile required");
+    const existing = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { phone },
+          dto.email ? { email: dto.email.trim() } : undefined,
+        ].filter(Boolean) as { phone?: string; email?: string }[],
+      },
+    });
+    if (existing) throw new BadRequestException("Phone or email already registered");
+
+    const role = dto.role === "ASSISTANT" ? Role.ASSISTANT : Role.DOCTOR;
+    if (role === Role.DOCTOR) {
+      const bmdc = (dto.bmdc || "").trim();
+      if (!bmdc) throw new BadRequestException("BMDC number required for doctors");
+      const check = await this.bmdc.verify(bmdc);
+      if (!check.ok) throw new BadRequestException(check.reason || "Invalid BMDC");
+    }
+
+    const plan = active.plan;
+    if (role === Role.DOCTOR && plan.maxDoctors != null) {
+      const n = await this.prisma.user.count({
+        where: { clinicId: clinic.id, role: Role.DOCTOR, isActive: true },
+      });
+      if (n >= plan.maxDoctors) {
+        throw new BadRequestException(`Plan allows at most ${plan.maxDoctors} doctors`);
+      }
+    }
+    if (role === Role.ASSISTANT && plan.maxAssistants != null) {
+      const n = await this.prisma.user.count({
+        where: { clinicId: clinic.id, role: Role.ASSISTANT, isActive: true },
+      });
+      if (n >= plan.maxAssistants) {
+        throw new BadRequestException(`Plan allows at most ${plan.maxAssistants} assistants`);
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const user = await this.prisma.user.create({
+      data: {
+        fullName: dto.fullName.trim(),
+        phone,
+        email: dto.email?.trim() || null,
+        passwordHash,
+        role,
+        clinicId: clinic.id,
+        bmdcNumber: role === Role.DOCTOR ? dto.bmdc?.trim() : null,
+        bmdcVerifiedAt: role === Role.DOCTOR ? new Date() : null,
+        specialty: dto.specialty?.trim() || "general",
+        isActive: true,
+      },
+    });
+
+    return {
+      ok: true,
+      message: "Joined clinic — you can sign in on the doctor or assistant app.",
+      clinic: { id: clinic.id, name: clinic.name, inviteCode: clinic.inviteCode },
+      user: { id: user.id, fullName: user.fullName, role: user.role, phone: user.phone },
     };
   }
 
   async me(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { chambers: { include: { chamber: true } } },
+      include: {
+        chambers: { include: { chamber: true } },
+        clinic: { select: { id: true, name: true, inviteCode: true } },
+      },
     });
     if (!user) throw new UnauthorizedException();
     const { passwordHash: _, ...safe } = user;

@@ -10,7 +10,7 @@
       position: sticky; top: 0; z-index: 20;
       display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
       padding: 10px 14px; background: #10251f; color: #edf6f2;
-      font-family: Segoe UI, sans-serif; font-size: 14px;
+      font-family: "Noto Sans", "Noto Sans Bengali", sans-serif; font-size: 14px;
     }
     .toolbar label { display: flex; gap: 6px; align-items: center; }
     .toolbar select, .toolbar button {
@@ -43,6 +43,7 @@
       <select id="locale">
         <option value="en">English</option>
         <option value="bn">বাংলা</option>
+        <option value="both">Bilingual (EN + BN)</option>
       </select>
     </label>
     <button type="button" id="printBtn">Print / PDF</button>
@@ -93,8 +94,14 @@
         if (!cache.html[tpl]) cache.html[tpl] = await loadText(bodies[tpl]);
         const data = structuredClone(cache.sample);
         data.meta = { ...(data.meta || {}), paper, locale, templateId: tpl };
-        const labels = cache.locales[locale].labels;
-        PadRender.mount(document.getElementById("mount"), cache.html[tpl], data, labels, { paper, locale });
+        const labelsEn = cache.locales.en.labels;
+        const labelsBn = cache.locales.bn.labels;
+        const labels = locale === "bn" ? labelsBn : labelsEn;
+        PadRender.mount(document.getElementById("mount"), cache.html[tpl], data, labels, {
+          paper,
+          locale,
+          labelsBn: locale === "both" ? labelsBn : undefined,
+        });
         const sheet = document.querySelector(".sheet");
         if (sheet) {
           // Help browsers pick page size when printing

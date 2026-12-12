@@ -7,8 +7,8 @@
   --pad-line: #c9d5cf;
   --pad-soft: #f3f7f5;
   --pad-danger: #8b1e1e;
-  --pad-font: "Noto Sans Bengali", "Nikosh", "Kalpurush", "Segoe UI", Arial, sans-serif;
-  --pad-mono: "Consolas", "Courier New", monospace;
+  --pad-font: "Noto Sans", "Noto Sans Bengali", "Nikosh", "Kalpurush", sans-serif;
+  --pad-mono: "Noto Sans Mono", "Consolas", "Courier New", monospace;
 }
 
 * { box-sizing: border-box; }
@@ -49,7 +49,9 @@ body {
   .sheet {
     margin: 0;
     box-shadow: none;
-    page-break-after: always;
+    /* Single Rx pad — avoid forcing an extra blank page after the sheet */
+    page-break-after: avoid;
+    break-after: avoid-page;
   }
   .sheet.a4 { width: 210mm; min-height: auto; }
   .sheet.a5 { width: 148mm; min-height: auto; }
@@ -67,12 +69,40 @@ body {
   margin-bottom: 8px;
 }
 
+.brand-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chamber-logo {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  border-radius: 6px;
+  flex: 0 0 auto;
+  border: 1px solid var(--pad-line);
+  background: #fff;
+}
+
 .chamber-name {
   font-size: 1.35em;
   font-weight: 700;
   color: var(--pad-accent);
   margin: 0;
 }
+
+.verify-code {
+  margin-top: 4px;
+  color: var(--pad-accent);
+  font-family: var(--pad-mono);
+  letter-spacing: 0.04em;
+}
+
+.sheet.a4 .chamber-logo { width: 52px; height: 52px; }
+.sheet.a4 .chamber-name { font-size: 1.5em; }
+.sheet.a5 .pad-header { gap: 6px; }
 
 .chamber-meta, .prescriber-meta {
   color: var(--pad-muted);
@@ -191,6 +221,16 @@ table.meds th {
   font-size: 0.9em;
 }
 
+.sign-line .sig-img {
+  display: block;
+  max-height: 42px;
+  max-width: 160px;
+  width: auto;
+  height: auto;
+  margin: 0 auto 2px;
+  object-fit: contain;
+}
+
 .qr-box {
   width: 72px;
   text-align: center;
@@ -248,3 +288,36 @@ table.meds th {
 
 .hide-bn .i18n-bn-only { display: none !important; }
 .hide-en .i18n-en-only { display: none !important; }
+
+/* Bilingual pad — show both languages; dual advice/instructions */
+.sheet.locale-both .i18n-bn-only,
+.sheet.locale-both .i18n-en-only { display: block !important; }
+
+.sheet.locale-both .med-bn {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.92em;
+  color: #334;
+}
+
+.sheet.locale-both .advice-dual {
+  display: grid;
+  gap: 6px;
+}
+
+.sheet.locale-both .advice-dual .adv-en,
+.sheet.locale-both .advice-dual .adv-bn {
+  white-space: pre-wrap;
+}
+
+.sheet.locale-both .advice-dual .adv-bn {
+  font-family: "Noto Sans", "Noto Sans Bengali", sans-serif;
+  border-top: 1px dashed #c5d4cc;
+  padding-top: 6px;
+}
+
+.sheet.locale-both [data-qr] img {
+  width: 68px;
+  height: 68px;
+  display: block;
+}
