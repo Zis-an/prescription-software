@@ -1,12 +1,66 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
-import { User } from "@prisma/client";
+import { Body, Controller, Get, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Role, User } from "@prisma/client";
 import { AuthService } from "./auth.service";
-import { LoginDto } from "./dto/login.dto";
+import { LoginDto, RequestOtpDto, VerifyBmdcDto } from "./dto/login.dto";
+import { RegisterClinicDto, RegisterStaffDto } from "./dto/register.dto";
 import { JwtAuthGuard } from "./jwt-auth.guard";
+import { Roles } from "./roles.decorator";
+import { RolesGuard } from "./roles.guard";
 
 @Controller("auth")
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  /** Public: register a clinic + owner + PENDING subscription. */
+  @Post("register-clinic")
+  registerClinic(@Body() dto: RegisterClinicDto) {
+    return this.auth.registerClinic(dto);
+  }
+
+  /** Public: join an active clinic as doctor or assistant via invite code. */
+  @Post("register-staff")
+  registerStaff(@Body() dto: RegisterStaffDto) {
+    return this.auth.registerStaff(dto);
+  }
+
+  /** Public: OTP + BMDC mode (demo vs live). */
+  @Get("status")
+  status() {
+    return this.auth.authStatus();
+  }
+
+  /** Request SMS OTP (+ email when available). Console dry-run until notify credentials are set. */
+  @Post("otp/request")
+  requestOtp(@Body() dto: RequestOtpDto) {
+    return this.auth.requestOtp(dto.phone, dto.email);
+  }
+
+  /**
+   * Support inbox: ADMIN / SUPER_ADMIN can read OTP delivery logs
+   * (codes are redacted to last 2 digits).
+   */
+  @Get("otp/logs")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
+  listOtpLogs(
+    @Query("take") take?: string,
+    @Query("page") page?: string,
+    @Query("phone") phone?: string,
+    @Query("q") q?: string
+  ) {
+    return this.auth.listOtpLogs({
+      take: take ? Number(take) : 25,
+      page: page ? Number(page) : 1,
+      phone,
+      q,
+    });
+  }
+
+  /** Check BMDC format / on-file match without logging in. */
+  @Post("bmdc/verify")
+  verifyBmdc(@Body() dto: VerifyBmdcDto) {
+    return this.auth.verifyBmdcPublic(dto.bmdc, dto.phone);
+  }
 
   @Post("login")
   login(@Body() dto: LoginDto) {

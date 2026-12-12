@@ -1,14 +1,24 @@
 import { Module } from "@nestjs/common";
+import { APP_INTERCEPTOR } from "@nestjs/core";
 import { ConfigModule } from "@nestjs/config";
 import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
+import { BillingModule } from "./billing/billing.module";
 import { ChambersModule } from "./chambers/chambers.module";
+import { MaintenanceInterceptor } from "./common/maintenance.interceptor";
 import { HealthController } from "./health/health.controller";
+import { HelperModule } from "./helper/helper.module";
+import { LibraryModule } from "./library/library.module";
 import { MedicinesModule } from "./medicines/medicines.module";
+import { OpsModule } from "./ops/ops.module";
+import { OrgModule } from "./org/org.module";
+import { NotifyModule } from "./notify/notify.module";
 import { PatientsModule } from "./patients/patients.module";
 import { PrescriptionsModule } from "./prescriptions/prescriptions.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { QueueModule } from "./queue/queue.module";
+import { LabsModule } from "./labs/labs.module";
+import { ReleasesModule } from "./releases/releases.module";
 import { SyncModule } from "./sync/sync.module";
 import { UsersModule } from "./users/users.module";
 
@@ -21,11 +31,21 @@ import { UsersModule } from "./users/users.module";
     MedicinesModule,
     ChambersModule,
     PatientsModule,
+    LabsModule,
+    NotifyModule,
     PrescriptionsModule,
     QueueModule,
     AuditModule,
     SyncModule,
+    LibraryModule,
+    HelperModule,
+    OpsModule,
+    OrgModule,
+    BillingModule,
+    ReleasesModule,
   ],
   controllers: [HealthController],
+  providers: [{ provide: APP_INTERCEPTOR, useClass: MaintenanceInterceptor }],
 })
 export class AppModule {}
+

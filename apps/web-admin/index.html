@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
     <title>Clinical OS — Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -11,8 +20,8 @@
       <form id="login-form" class="login-card">
         <h1>Clinical OS Admin</h1>
         <p class="muted">SUPER_ADMIN / ADMIN panel</p>
-        <label>Email <input name="email" type="email" value="superadmin@clinicalos.local" required /></label>
-        <label>Password <input name="password" type="password" value="SuperAdmin123!" required /></label>
+        <label><span>Email</span><input name="email" type="email" value="superadmin@clinicalos.local" required /></label>
+        <label><span>Password</span><input name="password" type="password" value="SuperAdmin123!" required /></label>
         <button type="submit">Sign in</button>
         <p id="login-error" class="error" hidden></p>
       </form>
@@ -24,18 +33,38 @@
         <div id="whoami" class="muted small"></div>
         <nav>
           <button type="button" data-view="dashboard" class="nav active">Dashboard</button>
+          <button type="button" data-view="pharma" class="nav">Pharma bind</button>
+          <button type="button" data-view="controls" class="nav">Super controls</button>
+          <button type="button" data-view="plans" class="nav">Plans</button>
+          <button type="button" data-view="subscriptions" class="nav">Subscriptions</button>
+          <button type="button" data-view="releases" class="nav">Desktop releases</button>
           <button type="button" data-view="users" class="nav">Users</button>
           <button type="button" data-view="chambers" class="nav">Chambers</button>
-          <button type="button" data-view="medicines" class="nav">Drug KB / Ranking</button>
+          <button type="button" data-view="medicines" class="nav">Medicine catalog</button>
+          <button type="button" data-view="otp" class="nav">Login code help</button>
+          <button type="button" data-view="library" class="nav">Doctor library</button>
+          <button type="button" data-view="sync" class="nav">Sync conflicts</button>
           <button type="button" data-view="audit" class="nav">Audit</button>
         </nav>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-lang="en" class="lang-btn">EN</button>
+          <button type="button" data-lang="bn" class="lang-btn">বাংলা</button>
+        </div>
         <button type="button" id="logout" class="ghost">Log out</button>
       </aside>
       <main>
         <section id="view-dashboard" class="view"></section>
+        <section id="view-pharma" class="view" hidden></section>
+        <section id="view-controls" class="view" hidden></section>
+        <section id="view-plans" class="view" hidden></section>
+        <section id="view-subscriptions" class="view" hidden></section>
+        <section id="view-releases" class="view" hidden></section>
         <section id="view-users" class="view" hidden></section>
         <section id="view-chambers" class="view" hidden></section>
         <section id="view-medicines" class="view" hidden></section>
+        <section id="view-otp" class="view" hidden></section>
+        <section id="view-library" class="view" hidden></section>
+        <section id="view-sync" class="view" hidden></section>
         <section id="view-audit" class="view" hidden></section>
       </main>
     </div>
