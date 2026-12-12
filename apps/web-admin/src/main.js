@@ -2986,8 +2986,9 @@ async function renderMedicines(q, filter) {
       ${
         isSuper
           ? `<div class="panel-actions" style="margin:0">
-              <button type="button" id="dgda-sync" class="secondary">Scan DGDA pack for new medicines</button>
-              <span id="dgda-sync-msg" class="muted small">Upserts from the local national drug pack (new brands added; boost / order / locks kept). Live website crawl is planned — see developer handbook.</span>
+              <button type="button" id="dgda-sync" class="secondary">Scan official DGDA register</button>
+              <button type="button" id="dgda-sync-pack" class="ghost">Sync local pack only</button>
+              <span id="dgda-sync-msg" class="muted small">Pulls the public Allopathic CSV from the DGDA register (portal-linked). New DAR rows are added; boost / order / locks kept. Auto-runs daily on the API.</span>
             </div>`
           : ""
       }
@@ -3077,22 +3078,33 @@ async function renderMedicines(q, filter) {
 
   if (isSuper) {
     const syncBtn = document.getElementById("dgda-sync");
+    const syncPackBtn = document.getElementById("dgda-sync-pack");
     const syncMsg = document.getElementById("dgda-sync-msg");
-    if (syncBtn) {
-      syncBtn.addEventListener("click", async () => {
-        syncBtn.disabled = true;
-        syncMsg.textContent = "Importing… large lists can take a minute.";
-        try {
-          const res = await api("/medicines/dgda-sync", { method: "POST" });
-          syncMsg.textContent = `Done — ${res.created} new, ${res.updated} updated (${res.totalInFile} in file).`;
-          await renderMedicines();
-        } catch (err) {
-          syncMsg.textContent = err.message || "Import failed";
-        } finally {
-          syncBtn.disabled = false;
-        }
+    const runDgdaSync = async (source) => {
+      const buttons = [syncBtn, syncPackBtn].filter(Boolean);
+      buttons.forEach((b) => {
+        b.disabled = true;
       });
-    }
+      syncMsg.textContent =
+        source === "pack"
+          ? "Syncing local pack…"
+          : "Downloading official DGDA CSV… can take 1–2 minutes.";
+      try {
+        const q = source === "pack" ? "?source=pack" : "?source=official";
+        const res = await api(`/medicines/dgda-sync${q}`, { method: "POST" });
+        const total = res.totalInSource ?? res.totalInFile ?? res.processed ?? "—";
+        syncMsg.textContent = `Done (${res.source || source}) — ${res.created} new, ${res.updated} updated (${total} in source).`;
+        await renderMedicines();
+      } catch (err) {
+        syncMsg.textContent = err.message || "Import failed";
+      } finally {
+        buttons.forEach((b) => {
+          b.disabled = false;
+        });
+      }
+    };
+    syncBtn?.addEventListener("click", () => void runDgdaSync("official"));
+    syncPackBtn?.addEventListener("click", () => void runDgdaSync("pack"));
     el.querySelectorAll(".save-rank").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const tr = btn.closest("tr");
