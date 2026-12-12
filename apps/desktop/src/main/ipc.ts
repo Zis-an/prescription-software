@@ -1,7 +1,19 @@
 import { BrowserWindow, ipcMain, shell, app } from "electron";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { IpcChannels } from "../shared/channels";
-import type { AppInfo, PrintOptions, SyncStatus } from "../shared/types";
-import { ensureDataDirs } from "./paths";
+import type { AppInfo, LocalOutboxItem, PrintOptions, SyncStatus } from "../shared/types";
+import {
+  localDbDelete,
+  localDbGet,
+  localDbGetOutbox,
+  localDbKeyFingerprint,
+  localDbSet,
+  localDbSetOutbox,
+} from "./local-db";
+import { ensureDataDirs, resolveUiRoot } from "./paths";
+import { dictateOnceDesktop } from "./speech";
+import { checkForUpdates, getUpdateState } from "./updater";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
 let syncStatus: SyncStatus = {
@@ -22,6 +34,24 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
   }));
 
   ipcMain.handle(IpcChannels.DATA_PATH, async () => ensureDataDirs().root);
+
+  ipcMain.handle(IpcChannels.PRINT_ROOT, async () => resolveUiRoot("print"));
+
+  ipcMain.handle(IpcChannels.READ_PRINT_ASSET, async (_event, relativePath: string) => {
+    if (typeof relativePath !== "string" || !relativePath.trim()) {
+      throw new Error("relativePath required");
+    }
+    const root = path.resolve(resolveUiRoot("print"));
+    const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (normalized.includes("..") || path.isAbsolute(normalized)) {
+      throw new Error("Invalid print asset path");
+    }
+    const full = path.resolve(root, normalized);
+    if (!full.startsWith(root + path.sep) && full !== root) {
+      throw new Error("Print asset path escapes templates root");
+    }
+    return fs.readFile(full, "utf8");
+  });
 
   ipcMain.handle(IpcChannels.SYNC_STATUS, async (): Promise<SyncStatus> => syncStatus);
 
@@ -56,6 +86,56 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
     }
     await shell.openExternal(url);
   });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_GET, async (_event, key: string) => {
+    if (typeof key !== "string" || !key) throw new Error("key required");
+    return localDbGet(key);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_SET, async (_event, key: string, value: string) => {
+    if (typeof key !== "string" || !key) throw new Error("key required");
+    if (typeof value !== "string") throw new Error("value must be string");
+    localDbSet(key, value);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_DELETE, async (_event, key: string) => {
+    if (typeof key !== "string" || !key) throw new Error("key required");
+    localDbDelete(key);
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_GET_OUTBOX, async () => localDbGetOutbox());
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_SET_OUTBOX, async (_event, items: LocalOutboxItem[]) => {
+    if (!Array.isArray(items)) throw new Error("items must be an array");
+    localDbSetOutbox(
+      items.map((it) => ({
+        id: String(it.id),
+        payload: typeof it.payload === "string" ? it.payload : JSON.stringify(it.payload),
+        createdAt: it.createdAt || new Date().toISOString(),
+      }))
+    );
+  });
+
+  ipcMain.handle(IpcChannels.LOCAL_DB_INFO, async () => {
+    const { db } = ensureDataDirs();
+    return {
+      path: path.join(db, "ehr.sqlite.enc"),
+      encrypted: true as const,
+      keyFingerprint: localDbKeyFingerprint(),
+    };
+  });
+
+  ipcMain.handle(IpcChannels.UPDATE_STATUS, async () => getUpdateState());
+  ipcMain.handle(IpcChannels.UPDATE_CHECK, async () => checkForUpdates(true));
+
+  ipcMain.handle(
+    IpcChannels.DICTATE_ONCE,
+    async (_event, opts?: { lang?: string; seconds?: number }) =>
+      dictateOnceDesktop({
+        lang: opts?.lang ? String(opts.lang) : undefined,
+        seconds: opts?.seconds != null ? Number(opts.seconds) : 10,
+      })
+  );
 }
 
 /** Allow main-process code to update sync indicator later */

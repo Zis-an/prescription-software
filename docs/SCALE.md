@@ -53,7 +53,9 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build -d
 - Extensions: `pg_trgm`, `uuid-ossp` (`infra/postgres/init.sql`)
 - Medicine search order: `boost_score DESC, search_rank ASC, brand ASC`
 - Indexes: `(boost_score, search_rank)`, brand/generic btree + trigram GIN
-- Connection pooling: use **PgBouncer** in transaction mode before 200k; keep Nest `connection_limit` modest per replica
+- Connection pooling: use **PgBouncer** in transaction mode before 200k; keep Nest `connection_limit` modest per replica.
+  Optional Compose overlay: `docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d`
+  (config under `infra/pgbouncer/`; API `DATABASE_URL` → `pgbouncer:6432` with `?pgbouncer=true`)
 - Vertical scale first (CPU/RAM/IOPS); then read replicas for search-heavy traffic if needed
 
 ## Horizontal API rules

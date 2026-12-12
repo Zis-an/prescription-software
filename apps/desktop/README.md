@@ -72,12 +72,31 @@ Local data folders (created on boot):
 
 Panels call the API at `CLINICAL_OS_API_URL` (default `http://localhost:3001`).
 
+## Doctor React/Vite (default)
+
+```bash
+npm run build --prefix ../web-doctor
+npm run build:main && npm start
+# Hot reload:
+#   ../web-doctor npm run dev
+#   npm run start:doctor-vite
+# Legacy HTML prototype:
+#   npm run start:doctor-html
+```
+
+## Auto-update
+
+Packaged builds check the API-hosted feed (`electron-updater` → `{API}/updates/desktop`). Publish with:
+
+```powershell
+powershell -File ../../scripts/publish-desktop-update.ps1 -Version 0.1.1
+```
+
+Or Super Admin → Releases → upload `ClinicalOS-Setup-*.exe` + `latest.yml`. Optional override: `CLINICAL_OS_UPDATE_URL`. Quiet background checks (hourly + on wake); toast to restart or install on quit. Help → **Check for updates…** still works. Dev builds disable updates unless `CLINICAL_OS_UPDATE_FORCE=1`. See `docs/DESKTOP_UPDATE_FEED.md`.
+
 ## Next development steps
 
-1. Port doctor HTML stubs → React/Vite (or load Next PWA via `CLINICAL_OS_URL`)
-2. Wire SQLite / encrypted local DB under `getDataPath()`
-3. Conflict-aware sync polish + PgBouncer at scale
-4. Hook print CSS from `templates/` print pads
-5. Add auto-update when staging builds exist
+1. Live SMS/OTP credentials + clinic-day acceptance (deferred human/ops)
+2. Production `PUBLIC_API_URL` + ship first field installers
 
 See root `DEVELOPMENT_PLAN.md` for product scope.

@@ -6,6 +6,7 @@
 (function (global) {
   const DB_KEY = "clinicalos.demo.v1";
   const META_KEY = "clinicalos.demo.meta";
+  const PREFS_KEY = "clinicalos.doctor.prefs.v1";
 
   const seed = {
     doctor: {
@@ -26,6 +27,9 @@
         hours: "Sat–Thu 18:00–21:00",
         fee: 800,
         active: true,
+        logoUrl: "",
+        padAccent: "#0b5f4b",
+        paperDefault: "a5",
       },
       {
         id: "CH-02",
@@ -35,6 +39,9 @@
         hours: "Fri 10:00–13:00",
         fee: 1000,
         active: false,
+        logoUrl: "",
+        padAccent: "#1a4a6b",
+        paperDefault: "a4",
       },
     ],
     patients: [
@@ -260,15 +267,18 @@
       { id: "D-024", brand: "Ecosprin", generic: "Aspirin", strength: "75 mg", form: "Tablet", company: "USV", tags: ["antiplatelet"] },
     ],
     queue: [
-      { serial: 44, patientId: "P-10115", status: "done", checkedInAt: "17:42", vitals: { bp: "118/76", pulse: 78, tempC: 36.8, spo2: 99 } },
-      { serial: 45, patientId: "P-10108", status: "done", checkedInAt: "17:55", vitals: { bp: "132/84", pulse: 80, tempC: 36.9, spo2: 98 } },
-      { serial: 46, patientId: "P-10091", status: "done", checkedInAt: "18:10", vitals: { bp: "110/70", pulse: 88, tempC: 36.7, spo2: 99 } },
-      { serial: 47, patientId: "P-10088", status: "current", checkedInAt: "18:28", vitals: { bp: "128/82", pulse: 84, tempC: 37.8, spo2: 98 } },
-      { serial: 48, patientId: "P-10094", status: "waiting", checkedInAt: "18:35", vitals: { bp: "138/88", pulse: 92, tempC: 36.9, spo2: 96 } },
-      { serial: 49, patientId: "P-10130", status: "waiting", checkedInAt: "18:41", vitals: { bp: "122/78", pulse: 70, tempC: 36.6, spo2: 97 } },
-      { serial: 50, patientId: "P-10138", status: "waiting", checkedInAt: "18:50", vitals: null },
-      { serial: 51, patientId: "P-10145", status: "waiting", checkedInAt: "18:58", vitals: null },
-      { serial: 52, patientId: "P-10102", status: "waiting", checkedInAt: "19:05", vitals: { bp: null, pulse: 96, tempC: 38.2, spo2: 98 } },
+      { serial: 44, patientId: "P-10115", chamberId: "CH-01", status: "done", checkedInAt: "17:42", vitals: { bp: "118/76", pulse: 78, tempC: 36.8, spo2: 99 } },
+      { serial: 45, patientId: "P-10108", chamberId: "CH-01", status: "done", checkedInAt: "17:55", vitals: { bp: "132/84", pulse: 80, tempC: 36.9, spo2: 98 } },
+      { serial: 46, patientId: "P-10091", chamberId: "CH-01", status: "done", checkedInAt: "18:10", vitals: { bp: "110/70", pulse: 88, tempC: 36.7, spo2: 99 } },
+      { serial: 47, patientId: "P-10088", chamberId: "CH-01", status: "current", checkedInAt: "18:28", vitals: { bp: "128/82", pulse: 84, tempC: 37.8, spo2: 98 } },
+      { serial: 48, patientId: "P-10094", chamberId: "CH-01", status: "waiting", checkedInAt: "18:35", vitals: { bp: "138/88", pulse: 92, tempC: 36.9, spo2: 96 } },
+      { serial: 49, patientId: "P-10130", chamberId: "CH-01", status: "waiting", checkedInAt: "18:41", vitals: { bp: "122/78", pulse: 70, tempC: 36.6, spo2: 97 } },
+      { serial: 50, patientId: "P-10138", chamberId: "CH-01", status: "waiting", checkedInAt: "18:50", vitals: null },
+      { serial: 51, patientId: "P-10145", chamberId: "CH-01", status: "waiting", checkedInAt: "18:58", vitals: null },
+      { serial: 52, patientId: "P-10102", chamberId: "CH-01", status: "waiting", checkedInAt: "19:05", vitals: { bp: null, pulse: 96, tempC: 38.2, spo2: 98 } },
+      { serial: 1, patientId: "P-10122", chamberId: "CH-02", status: "current", checkedInAt: "10:05", vitals: { bp: "118/76", pulse: 72, tempC: 36.6, spo2: 99 } },
+      { serial: 2, patientId: "P-10152", chamberId: "CH-02", status: "waiting", checkedInAt: "10:20", vitals: null },
+      { serial: 3, patientId: "P-10160", chamberId: "CH-02", status: "waiting", checkedInAt: "10:35", vitals: null },
     ],
     prescriptions: [
       {
@@ -353,7 +363,15 @@
     },
   };
 
-  function load() {
+  /** In-memory cache; hydrated from encrypted SQLite on desktop, else localStorage. */
+  let memoryDb = null;
+  let persistReady = false;
+
+  function hasDesktopDb() {
+    return !!(global.clinicalOSDesktop && clinicalOSDesktop.localDbGet && clinicalOSDesktop.localDbSet);
+  }
+
+  function loadFromLocalStorage() {
     try {
       const raw = localStorage.getItem(DB_KEY);
       if (!raw) return null;
@@ -363,12 +381,56 @@
     }
   }
 
+  function load() {
+    if (memoryDb) return memoryDb;
+    return loadFromLocalStorage();
+  }
+
   function save(db) {
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
-    localStorage.setItem(
-      META_KEY,
-      JSON.stringify({ seededAt: db._seededAt, updatedAt: new Date().toISOString(), version: 1 })
-    );
+    memoryDb = db;
+    const meta = JSON.stringify({
+      seededAt: db._seededAt,
+      updatedAt: new Date().toISOString(),
+      version: 1,
+      store: hasDesktopDb() ? "encrypted-sqlite" : "localStorage",
+    });
+    // Keep a browser fallback copy for non-Electron / emergency recovery
+    try {
+      localStorage.setItem(DB_KEY, JSON.stringify(db));
+      localStorage.setItem(META_KEY, meta);
+    } catch {
+      /* quota / private mode */
+    }
+    if (hasDesktopDb()) {
+      void clinicalOSDesktop.localDbSet(DB_KEY, JSON.stringify(db));
+      void clinicalOSDesktop.localDbSet(META_KEY, meta);
+    }
+  }
+
+  /**
+   * Prefer encrypted SQLite under getDataPath()/db when running in Electron.
+   * Migrates existing localStorage EHR once, then continues write-through.
+   */
+  async function hydrate() {
+    if (persistReady) return ensure();
+    if (hasDesktopDb()) {
+      try {
+        const raw = await clinicalOSDesktop.localDbGet(DB_KEY);
+        if (raw) {
+          memoryDb = JSON.parse(raw);
+        } else {
+          const legacy = loadFromLocalStorage();
+          if (legacy) {
+            memoryDb = legacy;
+            await clinicalOSDesktop.localDbSet(DB_KEY, JSON.stringify(legacy));
+          }
+        }
+      } catch (err) {
+        console.warn("Encrypted local DB hydrate failed — using localStorage", err);
+      }
+    }
+    persistReady = true;
+    return ensure();
   }
 
   function ensure() {
@@ -376,14 +438,25 @@
     if (!db) {
       db = structuredClone(seed);
       db._seededAt = new Date().toISOString();
+      db.chambers = (db.chambers || []).map((c) => ({
+        ...c,
+        logoUrl: c.logoUrl || "",
+        padAccent: c.padAccent || "#0b5f4b",
+        paperDefault: c.paperDefault || "a5",
+      }));
       save(db);
     }
     return db;
   }
 
   function reset() {
+    memoryDb = null;
     localStorage.removeItem(DB_KEY);
     localStorage.removeItem(META_KEY);
+    if (hasDesktopDb()) {
+      void clinicalOSDesktop.localDbDelete(DB_KEY);
+      void clinicalOSDesktop.localDbDelete(META_KEY);
+    }
     return ensure();
   }
 
@@ -405,14 +478,31 @@
     return db.chambers.find((c) => c.id === db.session.activeChamberId) || db.chambers[0];
   }
 
+  function setActiveChamber(id) {
+    const db = ensure();
+    const chamber = db.chambers.find((c) => c.id === id);
+    if (!chamber) return null;
+    db.chambers.forEach((c) => {
+      c.active = c.id === id;
+    });
+    db.session.activeChamberId = id;
+    save(db);
+    return chamber;
+  }
+
+  function listChambers() {
+    return ensure().chambers.slice();
+  }
+
   function activePatient() {
     const db = ensure();
     return patientById(db.session.activePatientId);
   }
 
   function setActivePatient(id) {
+    if (!id) return null;
     const db = ensure();
-    if (!patientById(id)) return null;
+    // Allow API UUIDs that are not in the local demo patient list.
     db.session.activePatientId = id;
     save(db);
     return patientById(id);
@@ -428,6 +518,35 @@
         .toLowerCase();
       return hay.includes(q) || p.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""));
     });
+  }
+
+  /** Patch demographic / clinical chart fields on a local demo patient. */
+  function updatePatient(id, fields) {
+    const db = ensure();
+    const idx = db.patients.findIndex((p) => p.id === id);
+    if (idx < 0) return null;
+    const keys = [
+      "name",
+      "nameBn",
+      "phone",
+      "ageYears",
+      "sex",
+      "weightKg",
+      "heightCm",
+      "bloodGroup",
+      "address",
+      "chronicMeds",
+      "allergies",
+      "conditions",
+    ];
+    const next = { ...db.patients[idx] };
+    for (const k of keys) {
+      if (fields[k] !== undefined) next[k] = fields[k];
+    }
+    next.lastVisit = new Date().toISOString().slice(0, 10);
+    db.patients[idx] = next;
+    save(db);
+    return next;
   }
 
   function searchDrugs(query, opts) {
@@ -459,12 +578,16 @@
     return searchDrugs(query, opts);
   }
 
-  function queueToday() {
+  function queueToday(chamberId) {
     const db = ensure();
-    return db.queue.map((row) => ({
-      ...row,
-      patient: patientById(row.patientId),
-    }));
+    const activeId = chamberId || db.session.activeChamberId || db.chambers[0]?.id;
+    return db.queue
+      .filter((row) => !row.chamberId || row.chamberId === activeId)
+      .map((row) => ({
+        ...row,
+        chamberId: row.chamberId || activeId,
+        patient: patientById(row.patientId),
+      }));
   }
 
   function prescriptionsFor(patientId) {
@@ -511,14 +634,167 @@
     };
   }
 
+  /** Doctor speed prefs: favorites, recent brands, last-used dosing (local). */
+  function defaultPrefs() {
+    return {
+      favorites: ["D-002", "D-003", "D-004", "D-005", "D-001"],
+      recent: [],
+      lastUsed: {},
+      complaints: [],
+      diagnoses: [],
+    };
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return defaultPrefs();
+      const parsed = JSON.parse(raw);
+      return {
+        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : defaultPrefs().favorites,
+        recent: Array.isArray(parsed.recent) ? parsed.recent : [],
+        lastUsed: parsed.lastUsed && typeof parsed.lastUsed === "object" ? parsed.lastUsed : {},
+        complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
+        diagnoses: Array.isArray(parsed.diagnoses) ? parsed.diagnoses : [],
+      };
+    } catch {
+      return defaultPrefs();
+    }
+  }
+
+  function savePrefs(prefs) {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }
+
+  function getFavorites() {
+    return loadPrefs()
+      .favorites.map((id) => drugById(id))
+      .filter(Boolean);
+  }
+
+  function getRecentDrugs(limit) {
+    const n = limit || 8;
+    return loadPrefs()
+      .recent.map((id) => drugById(id))
+      .filter(Boolean)
+      .slice(0, n);
+  }
+
+  function isFavorite(drugId) {
+    return loadPrefs().favorites.includes(drugId);
+  }
+
+  function toggleFavorite(drugId) {
+    if (!drugId) return false;
+    const prefs = loadPrefs();
+    const idx = prefs.favorites.indexOf(drugId);
+    if (idx >= 0) prefs.favorites.splice(idx, 1);
+    else {
+      prefs.favorites.unshift(drugId);
+      prefs.favorites = prefs.favorites.slice(0, 20);
+    }
+    savePrefs(prefs);
+    return prefs.favorites.includes(drugId);
+  }
+
+  function rememberRecentDrug(drugId) {
+    if (!drugId) return;
+    const prefs = loadPrefs();
+    prefs.recent = [drugId, ...prefs.recent.filter((id) => id !== drugId)].slice(0, 12);
+    savePrefs(prefs);
+  }
+
+  function getLastUsed(drugId) {
+    if (!drugId) return null;
+    return loadPrefs().lastUsed[drugId] || null;
+  }
+
+  function rememberLastUsed(drugId, fields) {
+    if (!drugId || !fields) return;
+    const prefs = loadPrefs();
+    prefs.lastUsed[drugId] = {
+      dose: fields.dose,
+      frequency: fields.frequency,
+      durationDays: fields.durationDays,
+      instruction: fields.instruction,
+      instructionBn: fields.instructionBn,
+    };
+    savePrefs(prefs);
+  }
+
+  function rememberClinicalPhrases(complaint, diagnosis) {
+    const prefs = loadPrefs();
+    const push = (list, value) => {
+      const v = String(value || "").trim();
+      if (!v) return list;
+      return [v, ...list.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 40);
+    };
+    prefs.complaints = push(prefs.complaints, complaint);
+    prefs.diagnoses = push(prefs.diagnoses, diagnosis);
+    savePrefs(prefs);
+  }
+
+  function clinicalPhraseCorpus() {
+    const prefs = loadPrefs();
+    const fromRx = ensure().prescriptions || [];
+    fromRx.forEach((rx) => {
+      if (rx.chiefComplaint) prefs.complaints.push(rx.chiefComplaint);
+      if (rx.diagnosis) prefs.diagnoses.push(rx.diagnosis);
+    });
+    const dedupe = (list) => {
+      const seen = new Set();
+      const out = [];
+      for (const item of list) {
+        const key = String(item || "").trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(String(item).trim());
+      }
+      return out;
+    };
+    return {
+      complaints: dedupe(prefs.complaints),
+      diagnoses: dedupe(prefs.diagnoses),
+    };
+  }
+
+  function markQueueDone(patientId) {
+    const db = ensure();
+    const chamberId = db.session.activeChamberId || db.chambers[0]?.id;
+    const inChamber = (q) => !q.chamberId || q.chamberId === chamberId;
+    const row = db.queue.find(
+      (q) => q.patientId === patientId && q.status !== "done" && inChamber(q)
+    );
+    if (!row) return null;
+    row.status = "done";
+    const next = db.queue.find((q) => q.status === "waiting" && inChamber(q));
+    if (next) next.status = "current";
+    save(db);
+    return next || null;
+  }
+
+  function nextWaitingPatientId(afterPatientId) {
+    const rows = queueToday();
+    const waiting = rows.filter((r) => r.status === "waiting" || r.status === "current");
+    if (!waiting.length) return null;
+    const idx = waiting.findIndex((r) => r.patientId === afterPatientId);
+    if (idx >= 0 && waiting[idx + 1]) return waiting[idx + 1].patientId;
+    const firstWait = waiting.find((r) => r.status === "waiting");
+    return firstWait?.patientId || null;
+  }
+
   global.ClinicalOSDB = {
     ensure,
+    hydrate,
     reset,
     save,
     load,
     patientById,
+    updatePatient,
     drugById,
     activeChamber,
+    setActiveChamber,
+    listChambers,
     activePatient,
     setActivePatient,
     searchPatients,
@@ -530,5 +806,18 @@
     enrichMeds,
     stats,
     seed,
+    loadPrefs,
+    savePrefs,
+    getFavorites,
+    getRecentDrugs,
+    isFavorite,
+    toggleFavorite,
+    rememberRecentDrug,
+    getLastUsed,
+    rememberLastUsed,
+    rememberClinicalPhrases,
+    clinicalPhraseCorpus,
+    markQueueDone,
+    nextWaitingPatientId,
   };
 })(window);

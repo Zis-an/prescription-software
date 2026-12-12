@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="clinical-os-api" content="http://localhost:3001" />
   <title>Today's queue · Clinical OS</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="shared.css" />
@@ -42,7 +43,11 @@
     </section>
   </main>
 
+  <script>
+    window.CLINICAL_OS_API_URL = window.CLINICAL_OS_API_URL || "http://localhost:3001";
+  </script>
   <script src="data/dgda-drugs.js"></script>
+  <script src="api-client.js"></script>
   <script src="drug-kb.js"></script>
   <script src="demo-db.js"></script>
   <script src="sync-engine.js"></script>
@@ -50,9 +55,11 @@
   <script>
     ClinicalOSApp.initPage("queue");
 
+    const apiMode = ClinicalOSApp.useApi();
     const chamber = ClinicalOSDB.activeChamber();
-    document.getElementById("chamber-label").textContent =
-      `${chamber.name} · consultation fee ৳${chamber.fee}`;
+    document.getElementById("chamber-label").textContent = apiMode
+      ? `${chamber.name} · shared API · fee ৳${chamber.fee || chamber.feeBdt || "—"}`
+      : `${chamber.name} · consultation fee ৳${chamber.fee}`;
     document.getElementById("date-label").textContent = new Date().toLocaleDateString("en-GB", {
       weekday: "long", year: "numeric", month: "short", day: "numeric",
     });
@@ -70,37 +77,56 @@
       if (v.pulse) parts.push(`P ${v.pulse}`);
       if (v.tempC) parts.push(`${v.tempC}°C`);
       if (v.spo2) parts.push(`SpO₂ ${v.spo2}%`);
-      return `<span class="mono small">${parts.join(" · ")}</span>`;
+      return parts.length
+        ? `<span class="mono small">${parts.join(" · ")}</span>`
+        : '<span class="muted">Pending</span>';
     }
 
-    function render() {
-      const s = ClinicalOSDB.stats();
+    async function render() {
+      let rows;
+      if (apiMode) {
+        try {
+          const chamberId = ClinicalOSApiClient.activeChamberId();
+          rows = chamberId ? await ClinicalOSApiClient.listQueue(chamberId) : [];
+        } catch (ex) {
+          ClinicalOSApp.toast(ex.message, "err");
+          rows = [];
+        }
+      } else {
+        rows = ClinicalOSDB.queueToday();
+      }
+
+      const waiting = rows.filter((r) => r.status === "waiting").length;
+      const current = rows.find((r) => r.status === "current");
+      const done = rows.filter((r) => r.status === "done").length;
+
       document.getElementById("stats").innerHTML = `
-        <div class="stat"><div class="k">Current</div><div class="v">${s.current ? "#" + s.current.serial : "—"}</div></div>
-        <div class="stat"><div class="k">Waiting</div><div class="v">${s.waiting}</div></div>
-        <div class="stat"><div class="k">Completed</div><div class="v">${s.done}</div></div>
-        <div class="stat"><div class="k">Total today</div><div class="v">${s.waiting + s.done + (s.current ? 1 : 0)}</div></div>
+        <div class="stat"><div class="k">Current</div><div class="v">${current ? "#" + current.serial : "—"}</div></div>
+        <div class="stat"><div class="k">Waiting</div><div class="v">${waiting}</div></div>
+        <div class="stat"><div class="k">Completed</div><div class="v">${done}</div></div>
+        <div class="stat"><div class="k">Total today</div><div class="v">${rows.length}</div></div>
       `;
 
-      const rows = ClinicalOSDB.queueToday();
       const tbody = document.querySelector("#queue-table tbody");
-      tbody.innerHTML = rows
-        .map((row) => {
-          const p = row.patient;
-          const cls = row.status === "current" ? "is-current" : "";
-          return `
+      tbody.innerHTML = rows.length
+        ? rows
+            .map((row) => {
+              const p = row.patient;
+              if (!p) return "";
+              const cls = row.status === "current" ? "is-current" : "";
+              return `
             <tr class="${cls}" data-id="${p.id}" tabindex="0">
               <td class="mono"><strong>${row.serial}</strong></td>
               <td>
                 <strong>${p.name}</strong>
-                <div class="small muted">${ClinicalOSApp.ageSex(p)} · ${p.phone}</div>
+                <div class="small muted">${ClinicalOSApp.ageSex(p)} · ${p.phone || "—"}</div>
                 ${
                   p.allergies?.length
                     ? `<div style="margin-top:4px">${p.allergies.map((a) => `<span class="badge badge-danger">${a}</span>`).join(" ")}</div>`
                     : ""
                 }
               </td>
-              <td class="mono">${row.checkedInAt}</td>
+              <td class="mono">${row.checkedInAt || "—"}</td>
               <td>${vitalsText(row.vitals)}</td>
               <td>${statusBadge(row.status)}</td>
               <td class="right">
@@ -110,8 +136,9 @@
               </td>
             </tr>
           `;
-        })
-        .join("");
+            })
+            .join("")
+        : `<tr><td colspan="6" class="muted">No queue items today. Assistant can check in Karim on the shared API.</td></tr>`;
     }
 
     function openPatient(id) {
@@ -131,7 +158,7 @@
       }
     });
 
-    render();
+    void render();
   </script>
 </body>
 </html>

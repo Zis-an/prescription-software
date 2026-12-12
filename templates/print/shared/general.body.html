@@ -1,14 +1,17 @@
 <!-- WHO + FHIR aligned general Rx pad. Paper size set by .a4 / .a5 on .sheet -->
 <article class="sheet a5" data-template="general">
   <header class="pad-header">
-    <div>
-      <h1 class="chamber-name" data-text="chamber.name">Chamber</h1>
-      <div class="chamber-meta">
-        <div data-text="chamber.address"></div>
-        <div>
-          <span data-text="chamber.phone"></span>
-          <span class="muted"> · </span>
-          <span data-text="chamber.hours"></span>
+    <div class="brand-block">
+      <img class="chamber-logo" data-logo="chamber.logoUrl" alt="" hidden />
+      <div>
+        <h1 class="chamber-name" data-text="chamber.name">Chamber</h1>
+        <div class="chamber-meta">
+          <div data-text="chamber.address"></div>
+          <div>
+            <span data-text="chamber.phone"></span>
+            <span class="muted"> · </span>
+            <span data-text="chamber.hours"></span>
+          </div>
         </div>
       </div>
     </div>
@@ -17,6 +20,10 @@
       <div class="prescriber-meta" data-text="prescriber.qualification"></div>
       <div class="bmdc"><span data-label="bmdc"></span>: <span data-text="prescriber.bmdc"></span></div>
       <div class="prescriber-meta" data-text="prescriber.phone"></div>
+      <div class="verify-code small">
+        <span data-label="verify"></span>:
+        <strong data-text="rx.verifyCode"></strong>
+      </div>
     </div>
   </header>
 
@@ -98,6 +105,7 @@
       <div class="small muted" data-label="print_footer"></div>
     </div>
     <div class="sign-line">
+      <img class="sig-img" data-logo="prescriber.signatureDataUrl" alt="" hidden />
       <div data-label="signature"></div>
       <div class="small" data-text="prescriber.name"></div>
     </div>

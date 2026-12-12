@@ -2,14 +2,27 @@ import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 
-export type PanelKind = "admin" | "assistant" | "patient" | "pharmacy";
+export type PanelKind = "admin" | "assistant" | "patient" | "pharmacy" | "store";
 
 const PANEL_DEV_PORTS: Record<PanelKind, number> = {
   admin: 5173,
   assistant: 5174,
   patient: 5175,
   pharmacy: 5176,
+  store: 5180,
 };
+
+/**
+ * React/Vite doctor is the default Electron UI.
+ * Set CLINICAL_OS_DOCTOR_UI=html|legacy to load the HTML prototype instead.
+ */
+export function useViteDoctorUi(): boolean {
+  const v = String(process.env.CLINICAL_OS_DOCTOR_UI || "vite").toLowerCase();
+  return v !== "html" && v !== "legacy";
+}
+
+export const DOCTOR_VITE_DEV_URL = "http://127.0.0.1:5177";
+
 
 function repoRoot(): string {
   return path.resolve(__dirname, "..", "..", "..", "..");
@@ -23,18 +36,22 @@ function repoRoot(): string {
 export function resolveUiRoot(kind: "doctor" | "print" | PanelKind): string {
   if (app.isPackaged) {
     const map: Record<string, string> = {
-      doctor: "doctor",
+      doctor: useViteDoctorUi() ? "doctor" : "doctor-html",
       print: "print-templates",
       admin: "admin",
       assistant: "assistant",
       patient: "patient",
       pharmacy: "pharmacy",
+      store: "store",
     };
     return path.join(process.resourcesPath, "ui", map[kind]);
   }
 
   const root = repoRoot();
   if (kind === "doctor") {
+    if (useViteDoctorUi()) {
+      return path.join(root, "apps", "web-doctor", "dist");
+    }
     return path.join(root, "app-templates", "frontend", "clinical-os-doctor");
   }
   if (kind === "print") {
@@ -47,12 +64,27 @@ export function resolveDoctorPage(page = "workbench.html"): string {
   return path.join(resolveUiRoot("doctor"), page);
 }
 
+/** Prefer built web-doctor dist; fall back to Vite dev URL when dist is missing. */
+export function resolveDoctorLoadTarget(
+  page = "login.html"
+): { type: "file" | "url"; target: string } {
+  if (useViteDoctorUi()) {
+    const index = path.join(resolveUiRoot("doctor"), "index.html");
+    if (fs.existsSync(index)) {
+      return { type: "file", target: index };
+    }
+    return { type: "url", target: DOCTOR_VITE_DEV_URL };
+  }
+  return { type: "file", target: resolveDoctorPage(page) };
+}
+
 export function resolvePanelIndex(kind: PanelKind): string {
   return path.join(resolveUiRoot(kind), "index.html");
 }
 
 export function panelDevUrl(kind: PanelKind): string {
-  return `http://localhost:${PANEL_DEV_PORTS[kind]}`;
+  // Match Vite `server.host: 127.0.0.1` — localhost can resolve to ::1 on Windows.
+  return `http://127.0.0.1:${PANEL_DEV_PORTS[kind]}`;
 }
 
 /** Prefer built dist; fall back to Vite dev server URL when dist is missing. */

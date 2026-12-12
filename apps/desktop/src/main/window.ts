@@ -2,9 +2,11 @@ import { BrowserWindow } from "electron";
 import path from "node:path";
 import {
   PanelKind,
+  resolveDoctorLoadTarget,
   resolveDoctorPage,
   resolvePanelLoadTarget,
 } from "./paths";
+import { resolveApiBase } from "./resolve-api-base";
 
 export interface CreateWindowOptions {
   entry: string;
@@ -14,17 +16,34 @@ export interface CreateWindowOptions {
 const panelWindows = new Map<PanelKind, BrowserWindow>();
 
 function basePrefs() {
+  // sandbox:false keeps contextIsolation + no nodeIntegration (renderer stays locked down)
+  // but allows the CJS preload to `require('../shared/channels')`. With sandbox:true the
+  // preload often fails silently and `window.clinicalOSDesktop` never appears — Mic then
+  // falls through to Chromium Web Speech ("network" / Google STT) inside Electron.
   return {
     preload: path.join(__dirname, "..", "preload", "index.js"),
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: true,
+    sandbox: false,
     spellcheck: true,
   } as const;
 }
 
 function iconPath() {
   return path.join(__dirname, "..", "..", "resources", "icon.png");
+}
+
+function injectApiUrl(win: BrowserWindow) {
+  const api = resolveApiBase(win.webContents.getURL());
+  const patient =
+    process.env.CLINICAL_OS_PATIENT_URL ||
+    "http://127.0.0.1:5175";
+  win.webContents
+    .executeJavaScript(
+      `window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};
+       window.CLINICAL_OS_PATIENT_URL = window.CLINICAL_OS_PATIENT_URL || ${JSON.stringify(patient)};`
+    )
+    .catch(() => undefined);
 }
 
 export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
@@ -34,7 +53,7 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     minWidth: 1024,
     minHeight: 640,
     title: "Clinical OS — Doctor",
-    backgroundColor: "#0a2f27",
+    backgroundColor: "#e8efeb",
     icon: iconPath(),
     show: false,
     webPreferences: basePrefs(),
@@ -42,13 +61,9 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
 
   win.once("ready-to-show", () => win.show());
 
-  const injectApiUrl = () => {
-    const api = process.env.CLINICAL_OS_API_URL || "http://localhost:3001";
-    win.webContents
-      .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
-      .catch(() => undefined);
-  };
-  win.webContents.on("did-finish-load", injectApiUrl);
+  // Prefer Vite same-origin `/api` when loading :5177 so CORS/PNA never blocks medicine search.
+  win.webContents.on("dom-ready", () => injectApiUrl(win));
+  win.webContents.on("did-finish-load", () => injectApiUrl(win));
 
   const load = async () => {
     if (options.remoteUrl) {
@@ -67,7 +82,13 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
               ? null
               : "login.html";
 
-    if (options.entry === "admin" || options.entry === "assistant" || options.entry === "patient" || options.entry === "pharmacy") {
+    if (
+      options.entry === "admin" ||
+      options.entry === "assistant" ||
+      options.entry === "patient" ||
+      options.entry === "pharmacy" ||
+      options.entry === "store"
+    ) {
       await openPanelWindow(options.entry);
       // Still load doctor login as main
       await win.loadFile(resolveDoctorPage("login.html"));
@@ -75,12 +96,17 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     }
 
     try {
-      await win.loadFile(resolveDoctorPage(page || "login.html"));
+      const doctorTarget = resolveDoctorLoadTarget(page || "login.html");
+      if (doctorTarget.type === "url") {
+        await win.loadURL(doctorTarget.target);
+      } else {
+        await win.loadFile(doctorTarget.target);
+      }
     } catch (err) {
       console.error("Failed to load doctor UI:", err);
       await win.loadURL(
         `data:text/html,${encodeURIComponent(
-          `<h1>Clinical OS</h1><p>Could not load UI. Run from repo root and ensure doctor templates exist.</p><pre>${String(err)}</pre>`
+          `<h1>Clinical OS</h1><p>Could not load UI. Run from repo root and ensure doctor templates exist, or start apps/web-doctor (port 5177) with CLINICAL_OS_DOCTOR_UI=vite.</p><pre>${String(err)}</pre>`
         )}`
       );
     }
@@ -95,6 +121,7 @@ const PANEL_TITLES: Record<PanelKind, string> = {
   assistant: "Clinical OS — Assistant",
   patient: "Clinical OS — Patient",
   pharmacy: "Clinical OS — Pharmacy",
+  store: "Clinical OS — Store",
 };
 
 export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
@@ -111,7 +138,7 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
     minWidth: 900,
     minHeight: 600,
     title: PANEL_TITLES[kind],
-    backgroundColor: "#e8efeb",
+    backgroundColor: "#f4f7f5",
     icon: iconPath(),
     show: false,
     webPreferences: basePrefs(),
@@ -142,13 +169,8 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
     );
   }
 
-  // Inject API base for panels that read window.CLINICAL_OS_API_URL
-  win.webContents.on("did-finish-load", () => {
-    const api = process.env.CLINICAL_OS_API_URL || "http://localhost:3001";
-    win.webContents
-      .executeJavaScript(`window.CLINICAL_OS_API_URL = ${JSON.stringify(api)};`)
-      .catch(() => undefined);
-  });
+  win.webContents.on("dom-ready", () => injectApiUrl(win));
+  win.webContents.on("did-finish-load", () => injectApiUrl(win));
 
   panelWindows.set(kind, win);
   return win;
