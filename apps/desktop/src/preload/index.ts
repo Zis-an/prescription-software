@@ -1,0 +1,27 @@
+import { contextBridge, ipcRenderer } from "electron";
+import { IpcChannels } from "../shared/channels";
+import type { ClinicalOSDesktopApi, PrintOptions } from "../shared/types";
+
+const api: ClinicalOSDesktopApi = {
+  getAppInfo: () => ipcRenderer.invoke(IpcChannels.APP_INFO),
+  getDataPath: () => ipcRenderer.invoke(IpcChannels.DATA_PATH),
+  getPrintRoot: () => ipcRenderer.invoke(IpcChannels.PRINT_ROOT),
+  readPrintAsset: (relativePath: string) =>
+    ipcRenderer.invoke(IpcChannels.READ_PRINT_ASSET, relativePath),
+  getSyncStatus: () => ipcRenderer.invoke(IpcChannels.SYNC_STATUS),
+  reportSyncStatus: (status) => ipcRenderer.invoke(IpcChannels.REPORT_SYNC_STATUS, status),
+  print: (options?: PrintOptions) => ipcRenderer.invoke(IpcChannels.PRINT, options),
+  openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL, url),
+  localDbGet: (key: string) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_GET, key),
+  localDbSet: (key: string, value: string) =>
+    ipcRenderer.invoke(IpcChannels.LOCAL_DB_SET, key, value),
+  localDbDelete: (key: string) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_DELETE, key),
+  localDbGetOutbox: () => ipcRenderer.invoke(IpcChannels.LOCAL_DB_GET_OUTBOX),
+  localDbSetOutbox: (items) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_SET_OUTBOX, items),
+  localDbInfo: () => ipcRenderer.invoke(IpcChannels.LOCAL_DB_INFO),
+  getUpdateStatus: () => ipcRenderer.invoke(IpcChannels.UPDATE_STATUS),
+  checkForUpdates: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK),
+  dictateOnce: (opts) => ipcRenderer.invoke(IpcChannels.DICTATE_ONCE, opts),
+};
+
+contextBridge.exposeInMainWorld("clinicalOSDesktop", api);

@@ -1,0 +1,230 @@
+import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useAuth } from "../lib/auth";
+import {
+  clearGeoChamberManualPause,
+  isGeoChamberAutoEnabled,
+  setGeoChamberAutoEnabled,
+} from "../lib/chamberGeo";
+import { isDesktop } from "../lib/desktop";
+import { getOrgPublicCached, loadOrgPublic, type OrgPublic } from "../lib/orgControls";
+import { hydratePrefsFromServer } from "../lib/prefs";
+import { useToast } from "../lib/toast";
+import { useChamberGeoAuto } from "../lib/useChamberGeoAuto";
+import {
+  flush,
+  getStatus,
+  labelForChip,
+  start as startSync,
+  subscribe,
+  type SyncStatus,
+} from "../sync/engine";
+import { HelperDock } from "./HelperDock";
+
+export function AppShell() {
+  const { session, logout, setChamber } = useAuth();
+  const { toast } = useToast();
+  const [sync, setSync] = useState<SyncStatus>(() => getStatus());
+  const [org, setOrg] = useState<OrgPublic>(() => getOrgPublicCached());
+  const [geoOn, setGeoOn] = useState(() => isGeoChamberAutoEnabled());
+
+  const geo = useChamberGeoAuto({
+    chambers: session?.chambers || [],
+    activeChamberId: session?.activeChamberId || null,
+    setChamber,
+    enabled: Boolean(session),
+    onAutoSwitch: (chamber, distanceM) => {
+      const km = distanceM < 1000 ? `${Math.round(distanceM)} m` : `${(distanceM / 1000).toFixed(1)} km`;
+      toast(`Chamber · ${chamber.name} (${km})`, "ok");
+    },
+  });
+
+  useEffect(() => {
+    const stop = startSync(8000);
+    const unsub = subscribe(setSync);
+    return () => {
+      stop();
+      unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const pull = () => {
+      void loadOrgPublic().then((next) => {
+        if (!cancelled) setOrg(next);
+      });
+    };
+    pull();
+    void hydratePrefsFromServer();
+    // Super Admin can flip spotlight / banners / locks while the desktop stays open.
+    const timer = window.setInterval(pull, 2000);
+    const onFocus = () => pull();
+    const onVis = () => {
+      if (document.visibilityState === "visible") pull();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+
+  if (!session) return null;
+
+  const chipClass =
+    sync.state === "online" && sync.pendingOps === 0
+      ? "online"
+      : sync.state === "offline"
+        ? "offline"
+        : "";
+
+  const bannerText =
+    org.bannerMessage ||
+    (org.maintenanceMode
+      ? "Clinic maintenance mode is on — some actions may be locked by Super Admin."
+      : "");
+
+  return (
+    <div className="app-shell">
+      {bannerText ? (
+        <div
+          className={`org-banner ${org.maintenanceMode ? "org-banner-maint" : ""}`}
+          role="status"
+        >
+          {bannerText}
+        </div>
+      ) : null}
+      <header className="app-header">
+        <div className="brand">
+          <div className="brand-mark">
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={32} height={32} />
+          </div>
+          <div className="brand-text">
+            <strong>Clinical OS</strong>
+            <span>{isDesktop() ? "Desktop · React" : "Doctor · React"}</span>
+          </div>
+        </div>
+        <nav className="app-nav">
+          <NavLink to="/workbench" className={({ isActive }) => (isActive ? "active" : "")}>
+            Workbench
+          </NavLink>
+          <NavLink to="/patients" className={({ isActive }) => (isActive ? "active" : "")}>
+            Patients
+          </NavLink>
+          <NavLink to="/queue" className={({ isActive }) => (isActive ? "active" : "")}>
+            Queue
+          </NavLink>
+          {org.features.library ? (
+            <NavLink to="/library" className={({ isActive }) => (isActive ? "active" : "")}>
+              Library
+            </NavLink>
+          ) : null}
+        </nav>
+        <div className="header-spacer" />
+        <div className="header-meta">
+          <span className={`sync-chip ${chipClass}`} title={sync.message}>
+            {labelForChip(sync)}
+          </span>
+          <button
+            className="btn btn-header"
+            type="button"
+            onClick={() => {
+              void (async () => {
+                toast("Syncing…", "ok");
+                const result = await flush();
+                if (result.error) toast(result.error, "err");
+                else if (result.remaining)
+                  toast(`Still pending · ${result.remaining}`, "err");
+                else {
+                  const bits = [];
+                  if (result.flushed) bits.push(`pushed ${result.flushed}`);
+                  if (result.pull?.merged) bits.push(`pulled ${result.pull.merged}`);
+                  toast(bits.length ? `Synced · ${bits.join(", ")}` : "Already in sync", "ok");
+                }
+              })();
+            }}
+          >
+            Sync now
+          </button>
+          {session.chambers.length > 0 && (
+            <select
+              className="header-select"
+              aria-label="Active chamber"
+              value={session.activeChamberId || ""}
+              disabled={geo.chamberSelectLocked}
+              title={
+                geo.chamberSelectLocked
+                  ? "Location has you at this chamber. Turn off auto chamber to pick a different one."
+                  : "Active chamber"
+              }
+              onChange={(e) => {
+                const id = e.target.value;
+                if (geo.chamberSelectLocked) {
+                  toast(
+                    "Auto chamber is on and you are at this location’s chamber. Turn auto off to choose another.",
+                    "err"
+                  );
+                  return;
+                }
+                setChamber(id);
+                const name =
+                  session.chambers.find((c) => c.id === id)?.name || "Chamber";
+                toast(
+                  geoOn
+                    ? `${name} selected (auto will update when your location matches another chamber)`
+                    : `Chamber · ${name}`,
+                  "ok"
+                );
+              }}
+            >
+              {session.chambers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className={`btn btn-header geo-chamber-chip${geoOn ? " is-on" : ""}`}
+            type="button"
+            title={
+              geoOn
+                ? "Location picks your chamber when you are inside its area. Click to turn off so you can choose freely."
+                : "Turn on automatic chamber from device location (needs internet)."
+            }
+            onClick={() => {
+              const next = !geoOn;
+              setGeoChamberAutoEnabled(next);
+              setGeoOn(next);
+              clearGeoChamberManualPause();
+              window.dispatchEvent(new Event("cos:geo-chamber-pref"));
+              toast(
+                next
+                  ? "Auto chamber on — location sets your chamber when you are on site"
+                  : "Auto chamber off — your chamber choice stays until you change it",
+                "ok"
+              );
+            }}
+          >
+            {geo.label}
+          </button>
+          <span className="header-doctor">
+            {session.doctor.name}
+            <em>{session.doctor.bmdc}</em>
+          </span>
+          <button className="btn btn-header" type="button" onClick={logout}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <main className="app-main">
+        <Outlet />
+      </main>
+      {org.features.helper ? <HelperDock /> : null}
+    </div>
+  );
+}

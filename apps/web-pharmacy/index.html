@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clinical OS — Pharmacy Verify</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --accent: #0b5f4b;
+        --bg: #eef4f1;
+        --line: #d7e2dd;
+        --muted: #5a6b64;
+        --control-h: 40px;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Noto Sans", "Noto Sans Bengali", sans-serif;
+        background: var(--bg);
+        color: #0f1c18;
+      }
+      main { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+      .card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 18px;
+      }
+      h1 { color: var(--accent); margin: 0 0 8px; font-size: 1.35rem; }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        align-items: end;
+        margin-top: 12px;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        margin: 0;
+        min-width: 0;
+      }
+      label > span {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      input:not([type="checkbox"]):not([type="radio"]) {
+        width: 100%;
+        height: var(--control-h);
+        padding: 0 12px;
+        border: 1px solid #c9d5cf;
+        border-radius: 8px;
+        font: inherit;
+        text-transform: uppercase;
+      }
+      input[type="checkbox"],
+      input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+      button {
+        height: var(--control-h);
+        background: var(--accent);
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 0 16px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .field-action {
+        display: grid;
+        gap: 6px;
+      }
+      .field-action > span {
+        font-size: 0.78rem;
+        line-height: 1.2;
+        min-height: 1.2em;
+        visibility: hidden;
+      }
+      .ok { color: #027a48; font-weight: 700; }
+      .bad { color: #b42318; font-weight: 700; }
+      .muted { color: var(--muted); }
+      .med { border-top: 1px solid #e6eeea; padding: 8px 0; }
+      @media (max-width: 560px) {
+        .row { grid-template-columns: 1fr; }
+        .field-action > span { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <h1>Pharmacy verification</h1>
+        <p class="muted">
+          No login required. Enter the <strong>verify code</strong> printed on the pad,
+          shown on the patient’s share page, or given after the doctor signs the Rx.
+          Demo code: <code>DEMO01</code>
+        </p>
+        <form id="form" class="row">
+          <label>
+            <span>Verify code</span>
+            <input name="code" value="DEMO01" required />
+          </label>
+          <div class="field-action">
+            <span>Action</span>
+            <button type="submit">Verify</button>
+          </div>
+        </form>
+        <p id="err" class="bad" hidden></p>
+      </div>
+      <div id="out" class="card" hidden style="margin-top:14px"></div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

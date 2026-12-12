@@ -22,37 +22,159 @@ enum PrescriptionStatus {
   SUPERSEDED
 }
 
+enum LibraryKind {
+  GUIDELINE
+  ANATOMY
+  JOURNAL
+  HOWTO
+  CASE_STUDY
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String?   @unique
   phone        String?   @unique
   passwordHash String?   @map("password_hash")
   fullName     String    @map("full_name")
-  bmdcNumber   String?   @map("bmdc_number")
-  role         Role
-  isActive     Boolean   @default(true) @map("is_active")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  bmdcNumber     String?   @map("bmdc_number")
+  /// Set when BMDC number passes format (or external) verification
+  bmdcVerifiedAt DateTime? @map("bmdc_verified_at")
+  /// Clinical discipline for medicine favorites (e.g. general, cardiology, pediatrics)
+  specialty      String?   @default("general")
+  role           Role
+  isActive       Boolean   @default(true) @map("is_active")
+  clinicId       String?   @map("clinic_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  chambers         UserChamber[]
-  prescriptions    Prescription[] @relation("DoctorPrescriptions")
-  auditLogs        AuditLog[]
-  patientsAsOwner  Patient[]      @relation("PatientOwnerDoctor")
+  clinic                 Clinic?             @relation("ClinicStaff", fields: [clinicId], references: [id])
+  ownedClinics           Clinic[]            @relation("ClinicOwner")
+  chambers               UserChamber[]
+  prescriptions          Prescription[]      @relation("DoctorPrescriptions")
+  auditLogs              AuditLog[]
+  patientsAsOwner        Patient[]           @relation("PatientOwnerDoctor")
+  syncConflictsResolved  SyncConflictCase[]  @relation("ConflictResolver")
+  libraryItemsCreated    LibraryItem[]       @relation("LibraryAuthor")
+  helperMessages         HelperMessage[]
+  medicinePrefs          DoctorMedicinePref[]
+  subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
 
   @@index([role])
+  @@index([clinicId])
   @@map("users")
 }
 
+/// Tenant for per-clinic monthly subscription (covers all staff).
+model Clinic {
+  id          String   @id @default(uuid())
+  name        String
+  phone       String?
+  address     String?
+  inviteCode  String   @unique @map("invite_code")
+  ownerUserId String?  @map("owner_user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  owner         User?          @relation("ClinicOwner", fields: [ownerUserId], references: [id])
+  staff         User[]         @relation("ClinicStaff")
+  subscriptions Subscription[]
+
+  @@index([inviteCode])
+  @@map("clinics")
+}
+
+/// Super Admin–priced plan with feature entitlements (JSON booleans).
+model SubscriptionPlan {
+  id             String   @id @default(uuid())
+  name           String
+  nameBn         String?  @map("name_bn")
+  priceBdt       Int      @map("price_bdt")
+  currency       String   @default("BDT")
+  intervalMonths Int      @default(1) @map("interval_months")
+  /// Feature flags: helper, helperDiagnose, library, dictation, anatomy3d, medicineSearch, …
+  features       Json
+  maxDoctors     Int?     @map("max_doctors")
+  maxAssistants  Int?     @map("max_assistants")
+  isActive       Boolean  @default(true) @map("is_active")
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@index([isActive, sortOrder])
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid())
+  clinicId           String             @map("clinic_id")
+  planId             String             @map("plan_id")
+  status             SubscriptionStatus @default(PENDING)
+  currentPeriodStart DateTime?          @map("current_period_start")
+  currentPeriodEnd   DateTime?          @map("current_period_end")
+  paymentNote        String?            @map("payment_note")
+  activatedById      String?            @map("activated_by_id")
+  activatedAt        DateTime?          @map("activated_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  clinic      Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan        SubscriptionPlan @relation(fields: [planId], references: [id])
+  activatedBy User?            @relation("SubscriptionActivator", fields: [activatedById], references: [id])
+
+  @@index([clinicId, status])
+  @@index([status, createdAt])
+  @@map("subscriptions")
+}
+
+/// Published desktop installer metadata for the public store download CTA.
+model DesktopRelease {
+  id           String   @id @default(uuid())
+  version      String
+  platform     String   @default("win")
+  fileName     String   @map("file_name")
+  downloadUrl  String   @map("download_url")
+  sha256       String?
+  releaseNotes String?  @map("release_notes")
+  isLatest     Boolean  @default(false) @map("is_latest")
+  publishedAt  DateTime @default(now()) @map("published_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([platform, isLatest])
+  @@map("desktop_releases")
+}
+
 model Chamber {
-  id        String   @id @default(uuid())
-  name      String
-  address   String?
-  phone     String?
-  hours     String?
-  feeBdt    Int?     @map("fee_bdt")
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid())
+  name         String
+  address      String?
+  phone        String?
+  hours        String?
+  feeBdt       Int?     @map("fee_bdt")
+  /// Optional letterhead logo (https URL or data URL)
+  logoUrl      String?  @map("logo_url")
+  /// Pad header accent colour (CSS hex)
+  padAccent    String?  @default("#0b5f4b") @map("pad_accent")
+  /// Default print paper: a4 | a5
+  paperDefault String   @default("a5") @map("paper_default")
+  /// WGS84 latitude for doctor auto chamber select (online + device location)
+  latitude     Float?
+  /// WGS84 longitude for doctor auto chamber select
+  longitude    Float?
+  /// Geofence radius in metres (default 2000) — doctor must be within this to auto-switch
+  geoRadiusM   Int?     @default(2000) @map("geo_radius_m")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   users         UserChamber[]
   prescriptions Prescription[]
@@ -79,6 +201,12 @@ model Patient {
   phone           String?
   ageYears        Int?     @map("age_years")
   sex             String?
+  weightKg        Float?   @map("weight_kg")
+  heightCm        Float?   @map("height_cm")
+  bloodGroup      String?  @map("blood_group")
+  address         String?
+  /// Doctor-maintained chronic / ongoing meds (chip strip); GET also merges recent Rx brands.
+  chronicMeds     String[] @default([]) @map("chronic_meds")
   allergies       String[] @default([])
   conditions      String[] @default([])
   ownerDoctorId   String?  @map("owner_doctor_id")
@@ -88,10 +216,36 @@ model Patient {
   ownerDoctor   User?          @relation("PatientOwnerDoctor", fields: [ownerDoctorId], references: [id])
   prescriptions Prescription[]
   queueItems    QueueItem[]
+  labResults    LabObservation[]
 
   @@index([phone])
   @@index([name])
   @@map("patients")
+}
+
+/// Phase 2 foundation — lab / LIS attach (manual doctor entry or partner push).
+model LabObservation {
+  id          String   @id @default(uuid())
+  patientId   String   @map("patient_id")
+  /// Free-text / LOINC-ish code (optional)
+  code        String?
+  name        String
+  value       String
+  unit        String?
+  /// N | H | L | critical | unknown
+  flag        String?
+  observedAt  DateTime @default(now()) @map("observed_at")
+  /// manual | lis | import
+  source      String   @default("manual")
+  notes       String?
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, observedAt])
+  @@map("lab_observations")
 }
 
 model Medicine {
@@ -121,20 +275,41 @@ model Medicine {
   @@map("medicines")
 }
 
+/// Per-doctor medicine favorites/recents keyed by clinical discipline.
+model DoctorMedicinePref {
+  id          String   @id @default(uuid())
+  doctorId    String   @map("doctor_id")
+  discipline  String   @default("general")
+  favorites   String[] @default([])
+  recent      String[] @default([])
+  lastUsed    Json?    @map("last_used")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  doctor User @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, discipline])
+  @@index([doctorId])
+  @@map("doctor_medicine_prefs")
+}
+
 model Prescription {
   id            String             @id @default(uuid())
   patientId     String             @map("patient_id")
   doctorId      String             @map("doctor_id")
   chamberId     String?            @map("chamber_id")
-  status        PrescriptionStatus @default(DRAFT)
-  version       Int                @default(1)
-  diagnosis     String?
-  advice        String?
-  shareToken    String?            @unique @map("share_token")
-  verifyCode    String?            @unique @map("verify_code")
-  signedAt      DateTime?          @map("signed_at")
-  createdAt     DateTime           @default(now()) @map("created_at")
-  updatedAt     DateTime           @updatedAt @map("updated_at")
+  status          PrescriptionStatus @default(DRAFT)
+  version         Int                @default(1)
+  chiefComplaint  String?            @map("chief_complaint")
+  diagnosis       String?
+  advice          String?
+  adviceBn        String?            @map("advice_bn")
+  followUpDate    String?            @map("follow_up_date")
+  shareToken      String?            @unique @map("share_token")
+  verifyCode      String?            @unique @map("verify_code")
+  signedAt        DateTime?          @map("signed_at")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
 
   patient Patient          @relation(fields: [patientId], references: [id])
   doctor  User             @relation("DoctorPrescriptions", fields: [doctorId], references: [id])
@@ -158,6 +333,7 @@ model MedicationLine {
   frequency      String?
   duration       String?
   instructions   String?
+  instructionsBn String? @map("instructions_bn")
   sortOrder      Int     @default(0) @map("sort_order")
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
@@ -208,4 +384,96 @@ model OrgSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("org_settings")
+}
+
+/// Admin-tracked sync conflict case (created on push conflict; closable with note).
+model SyncConflictCase {
+  id            String    @id @default(uuid())
+  sourceAuditId String?   @map("source_audit_id")
+  opId          String?   @map("op_id")
+  entityType    String?   @map("entity_type")
+  entityId      String?   @map("entity_id")
+  conflictKind  String    @map("conflict_kind") // server_wins | idempotent_ack | dead_letter | …
+  reason        String?
+  status        String    @default("open") // open | acknowledged | closed
+  adminNote     String?   @map("admin_note")
+  resolvedById  String?   @map("resolved_by_id")
+  resolvedAt    DateTime? @map("resolved_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  resolvedBy User? @relation("ConflictResolver", fields: [resolvedById], references: [id])
+
+  @@index([status, createdAt])
+  @@index([entityType, entityId])
+  @@map("sync_conflict_cases")
+}
+
+/// Support log of issued OTPs — ADMIN/SUPER_ADMIN can read codes when a recipient claims non-delivery.
+model OtpDeliveryLog {
+  id             String    @id @default(uuid())
+  purpose        String    @default("login")
+  phone          String?
+  email          String?
+  code           String
+  userId         String?   @map("user_id")
+  recipientName  String?   @map("recipient_name")
+  role           String?
+  expiresAt      DateTime  @map("expires_at")
+  consumedAt     DateTime? @map("consumed_at")
+  smsOk          Boolean   @default(false) @map("sms_ok")
+  smsDryRun      Boolean   @default(true) @map("sms_dry_run")
+  smsProvider    String?   @map("sms_provider")
+  smsError       String?   @map("sms_error")
+  emailOk        Boolean   @default(false) @map("email_ok")
+  emailDryRun    Boolean   @default(true) @map("email_dry_run")
+  emailProvider  String?   @map("email_provider")
+  emailError     String?   @map("email_error")
+  emailSkipped   Boolean   @default(false) @map("email_skipped")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([phone])
+  @@index([email])
+  @@map("otp_delivery_logs")
+}
+
+/// Guidelines, anatomy, journals, how-tos, and case studies (admin-curated).
+/// `meta` holds author/source/DOI, PDF URLs, and anatomy studio kit ids.
+model LibraryItem {
+  id          String      @id @default(uuid())
+  kind        LibraryKind
+  title       String
+  summary     String
+  body        String
+  tags        String[]    @default([])
+  coverAccent String      @default("#0b5f4b") @map("cover_accent")
+  sourceUrl   String?     @map("source_url")
+  meta        Json?
+  published   Boolean     @default(true)
+  sortOrder   Int         @default(0) @map("sort_order")
+  createdById String?     @map("created_by_id")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  createdBy User? @relation("LibraryAuthor", fields: [createdById], references: [id])
+
+  @@index([kind, published, sortOrder])
+  @@map("library_items")
+}
+
+/// Doctor helper conversation turns (text; voice is a client playback preference).
+model HelperMessage {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  role      String // user | assistant
+  content   String
+  replyMode String   @default("text") @map("reply_mode") // text | voice
+  meta      Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("helper_messages")
 }

@@ -1,0 +1,23 @@
+/** IPC channel names — keep main + preload in sync */
+export const IpcChannels = {
+  APP_INFO: "clinical-os:app-info",
+  DATA_PATH: "clinical-os:data-path",
+  PRINT: "clinical-os:print",
+  PRINT_ROOT: "clinical-os:print-root",
+  READ_PRINT_ASSET: "clinical-os:read-print-asset",
+  SYNC_STATUS: "clinical-os:sync-status",
+  REPORT_SYNC_STATUS: "clinical-os:report-sync-status",
+  OPEN_EXTERNAL: "clinical-os:open-external",
+  LOCAL_DB_GET: "clinical-os:local-db-get",
+  LOCAL_DB_SET: "clinical-os:local-db-set",
+  LOCAL_DB_DELETE: "clinical-os:local-db-delete",
+  LOCAL_DB_GET_OUTBOX: "clinical-os:local-db-get-outbox",
+  LOCAL_DB_SET_OUTBOX: "clinical-os:local-db-set-outbox",
+  LOCAL_DB_INFO: "clinical-os:local-db-info",
+  UPDATE_STATUS: "clinical-os:update-status",
+  UPDATE_CHECK: "clinical-os:update-check",
+  /** Windows System.Speech one-shot dictation (Electron Web Speech is unreliable). */
+  DICTATE_ONCE: "clinical-os:dictate-once",
+} as const;
+
+export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels];

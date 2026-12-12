@@ -1,21 +1,28 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  Module,
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
+  ServiceUnavailableException,
   UseGuards,
-  Module,
 } from "@nestjs/common";
-import { IsArray, IsOptional, IsString, IsUUID, ValidateNested } from "class-validator";
+import { IsArray, IsIn, IsOptional, IsString, IsUUID, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
 import { PrescriptionStatus, Role, User } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { NotifyModule } from "../notify/notify.module";
+import { NotifyService } from "../notify/notify.service";
+import type { NotifyChannel } from "../notify/notify.types";
+import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 
 class MedLineDto {
@@ -26,28 +33,86 @@ class MedLineDto {
   @IsOptional() @IsString() frequency?: string;
   @IsOptional() @IsString() duration?: string;
   @IsOptional() @IsString() instructions?: string;
+  @IsOptional() @IsString() instructionsBn?: string;
   @IsOptional() @IsString() medicineId?: string;
 }
 
 class SignPrescriptionDto {
   @IsUUID() patientId!: string;
   @IsOptional() @IsUUID() chamberId?: string;
+  @IsOptional() @IsString() chiefComplaint?: string;
   @IsOptional() @IsString() diagnosis?: string;
   @IsOptional() @IsString() advice?: string;
+  @IsOptional() @IsString() adviceBn?: string;
+  @IsOptional() @IsString() followUpDate?: string;
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => MedLineDto)
   lines!: MedLineDto[];
 }
 
+class SharePrescriptionDto {
+  @IsOptional()
+  @IsIn(["sms", "whatsapp", "both"])
+  channel?: "sms" | "whatsapp" | "both";
+
+  /** Override destination; defaults to patient.phone */
+  @IsOptional() @IsString() phone?: string;
+}
+
 @Controller("prescriptions")
 class PrescriptionsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notify: NotifyService
+  ) {}
 
+  /** Timeline / admin overview — filter by patientId when provided.
+   * Doctors only see their own signed Rx (or the requested patient's chart). */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)
+  @Get()
+  async list(
+    @Req() req: { user: User },
+    @Query("patientId") patientId?: string,
+    @Query("take") take?: string
+  ) {
+    const limit = Math.min(Number(take) || 30, 100);
+    const doctorScope =
+      req.user.role === Role.DOCTOR && !patientId ? { doctorId: req.user.id } : {};
+    return this.prisma.prescription.findMany({
+      where: {
+        ...(patientId ? { patientId } : {}),
+        ...doctorScope,
+        status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
+      },
+      orderBy: { signedAt: "desc" },
+      take: limit,
+      include: {
+        lines: { orderBy: { sortOrder: "asc" } },
+        patient: { select: { id: true, name: true, phone: true } },
+        doctor: { select: { id: true, fullName: true, bmdcNumber: true } },
+        chamber: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR)
   @Post("sign")
   async sign(@Req() req: { user: User }, @Body() dto: SignPrescriptionDto) {
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
+    if (!controls.prescriptionSignEnabled) {
+      throw new ServiceUnavailableException(
+        "Prescription signing is temporarily locked by Super Admin or your clinic plan"
+      );
+    }
+    if ((dto.lines?.length || 0) > controls.maxRxLines) {
+      throw new BadRequestException(
+        `Prescription limited to ${controls.maxRxLines} medicine lines by Super Admin`
+      );
+    }
+
     const shareToken = randomBytes(16).toString("hex");
     const verifyCode = randomBytes(4).toString("hex").toUpperCase();
 
@@ -56,15 +121,26 @@ class PrescriptionsController {
         patientId: dto.patientId,
         doctorId: req.user.id,
         chamberId: dto.chamberId,
+        chiefComplaint: dto.chiefComplaint,
         diagnosis: dto.diagnosis,
         advice: dto.advice,
+        adviceBn: dto.adviceBn,
+        followUpDate: dto.followUpDate,
         status: PrescriptionStatus.SIGNED,
         signedAt: new Date(),
         shareToken,
         verifyCode,
         lines: {
           create: dto.lines.map((line, i) => ({
-            ...line,
+            brand: line.brand,
+            generic: line.generic,
+            strength: line.strength,
+            dose: line.dose,
+            frequency: line.frequency,
+            duration: line.duration,
+            instructions: line.instructions,
+            instructionsBn: line.instructionsBn,
+            medicineId: line.medicineId,
             sortOrder: i,
           })),
         },
@@ -84,6 +160,193 @@ class PrescriptionsController {
     return rx;
   }
 
+  /** HL7 FHIR R4 Bundle for a signed prescription (Patient + Practitioner + MedicationRequest*). */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN, Role.PHARMACIST)
+  @Get(":id/fhir")
+  async fhirBundle(@Param("id") id: string) {
+    const rx = await this.prisma.prescription.findUnique({
+      where: { id },
+      include: {
+        lines: { orderBy: { sortOrder: "asc" } },
+        patient: true,
+        doctor: { select: { id: true, fullName: true, bmdcNumber: true, phone: true } },
+        chamber: { select: { id: true, name: true, address: true, phone: true } },
+      },
+    });
+    if (!rx || rx.status === PrescriptionStatus.DRAFT) {
+      throw new NotFoundException("Signed prescription not found");
+    }
+
+    const patientRef = `Patient/${rx.patientId}`;
+    const practitionerRef = `Practitioner/${rx.doctorId}`;
+    const entries: object[] = [
+      {
+        fullUrl: patientRef,
+        resource: {
+          resourceType: "Patient",
+          id: rx.patientId,
+          name: [{ text: rx.patient.name }],
+          telecom: rx.patient.phone
+            ? [{ system: "phone", value: rx.patient.phone }]
+            : [],
+          gender:
+            rx.patient.sex === "male"
+              ? "male"
+              : rx.patient.sex === "female"
+                ? "female"
+                : "unknown",
+          extension:
+            rx.patient.ageYears != null
+              ? [
+                  {
+                    url: "https://clinicalos.local/fhir/StructureDefinition/age-years",
+                    valueInteger: rx.patient.ageYears,
+                  },
+                ]
+              : [],
+        },
+      },
+      {
+        fullUrl: practitionerRef,
+        resource: {
+          resourceType: "Practitioner",
+          id: rx.doctorId,
+          name: [{ text: rx.doctor.fullName }],
+          identifier: rx.doctor.bmdcNumber
+            ? [
+                {
+                  system: "https://bmdc.org.bd/doctor",
+                  value: rx.doctor.bmdcNumber,
+                },
+              ]
+            : [],
+        },
+      },
+    ];
+
+    for (const [i, line] of rx.lines.entries()) {
+      const medId = `MedicationRequest/${rx.id}-${i}`;
+      entries.push({
+        fullUrl: medId,
+        resource: {
+          resourceType: "MedicationRequest",
+          id: `${rx.id}-${i}`,
+          status: rx.status === PrescriptionStatus.SIGNED ? "active" : "completed",
+          intent: "order",
+          medicationCodeableConcept: {
+            text: [line.brand, line.strength, line.generic].filter(Boolean).join(" — "),
+            coding: line.medicineId
+              ? [{ system: "https://clinicalos.local/medicines", code: line.medicineId }]
+              : [],
+          },
+          subject: { reference: patientRef },
+          requester: { reference: practitionerRef },
+          authoredOn: (rx.signedAt || rx.createdAt).toISOString(),
+          dosageInstruction: [
+            {
+              text: [line.dose, line.frequency, line.duration, line.instructions]
+                .filter(Boolean)
+                .join("; "),
+            },
+          ],
+          note: rx.diagnosis ? [{ text: `Dx: ${rx.diagnosis}` }] : [],
+        },
+      });
+    }
+
+    return {
+      resourceType: "Bundle",
+      id: `rx-${rx.id}`,
+      type: "document",
+      timestamp: new Date().toISOString(),
+      identifier: {
+        system: "https://clinicalos.local/prescriptions",
+        value: rx.id,
+      },
+      meta: {
+        tag: [
+          { system: "https://clinicalos.local/fhir", code: "clinical-os-rx" },
+          { system: "https://clinicalos.local/rx-version", code: String(rx.version) },
+        ],
+      },
+      entry: entries,
+    };
+  }
+
+  /**
+   * Doctor: deliver share link + verify code via SMS and/or WhatsApp.
+   * Uses console dry-run until NOTIFY_* provider credentials are set.
+   */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.DOCTOR, Role.SUPER_ADMIN, Role.ADMIN)
+  @Post(":id/share")
+  async share(
+    @Req() req: { user: User },
+    @Param("id") id: string,
+    @Body() dto: SharePrescriptionDto
+  ) {
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
+    if (!controls.shareEnabled) {
+      throw new ServiceUnavailableException(
+        "Prescription sharing is temporarily locked by Super Admin or your clinic plan"
+      );
+    }
+    const rx = await this.prisma.prescription.findUnique({
+      where: { id },
+      include: {
+        patient: { select: { id: true, name: true, phone: true } },
+        doctor: { select: { id: true, fullName: true } },
+      },
+    });
+    if (!rx || !rx.shareToken || rx.status !== PrescriptionStatus.SIGNED) {
+      throw new NotFoundException("Signed prescription not found");
+    }
+
+    const to = (dto.phone || rx.patient.phone || "").trim();
+    if (!to) {
+      throw new BadRequestException("Patient has no phone — pass phone in the request body");
+    }
+
+    const channelPref = dto.channel || "sms";
+    const channels: NotifyChannel[] =
+      channelPref === "both" ? ["sms", "whatsapp"] : [channelPref];
+
+    const body = this.notify.buildShareBody({
+      patientName: rx.patient.name,
+      doctorName: rx.doctor.fullName,
+      verifyCode: rx.verifyCode,
+      shareToken: rx.shareToken,
+    });
+
+    const deliveries = await this.notify.sendChannels(channels, { to, body });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "prescription.share",
+        entityType: "Prescription",
+        entityId: rx.id,
+        meta: {
+          to,
+          channels,
+          deliveries: JSON.parse(JSON.stringify(deliveries)),
+          shareUrl: this.notify.buildShareUrl(rx.shareToken),
+        },
+      },
+    });
+
+    return {
+      prescriptionId: rx.id,
+      shareToken: rx.shareToken,
+      verifyCode: rx.verifyCode,
+      shareUrl: this.notify.buildShareUrl(rx.shareToken),
+      to,
+      deliveries,
+      notify: this.notify.status(),
+    };
+  }
+
   /** Patient panel — view by share token (no auth) */
   @Get("share/:token")
   async byShare(@Param("token") token: string) {
@@ -91,9 +354,17 @@ class PrescriptionsController {
       where: { shareToken: token },
       include: {
         lines: { orderBy: { sortOrder: "asc" } },
-        patient: { select: { name: true, ageYears: true, sex: true } },
+        patient: { select: { name: true, ageYears: true, sex: true, phone: true } },
         doctor: { select: { fullName: true, bmdcNumber: true } },
-        chamber: { select: { name: true, address: true } },
+        chamber: {
+          select: {
+            name: true,
+            address: true,
+            phone: true,
+            logoUrl: true,
+            padAccent: true,
+          },
+        },
       },
     });
     if (!rx || rx.status !== PrescriptionStatus.SIGNED) {
@@ -127,5 +398,8 @@ class PrescriptionsController {
   }
 }
 
-@Module({ controllers: [PrescriptionsController] })
+@Module({
+  imports: [NotifyModule],
+  controllers: [PrescriptionsController],
+})
 export class PrescriptionsModule {}

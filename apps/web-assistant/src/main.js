@@ -1,9 +1,94 @@
-const API =
-  (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) ||
-  import.meta.env.VITE_API_URL ||
-  "http://localhost:3001";
+import { enableVoiceFields } from "./voice-field.js";
+
+/** Resolve API at call time — Electron injects CLINICAL_OS_API_URL after first paint. */
+function apiBase() {
+  if (typeof window !== "undefined" && window.CLINICAL_OS_API_URL) {
+    return String(window.CLINICAL_OS_API_URL).replace(/\/$/, "");
+  }
+  // Dev: same-origin Vite proxy (avoids desktop “Failed to fetch” / PNA to :3001).
+  if (import.meta.env.DEV) return "/api";
+  if (import.meta.env.VITE_API_URL) {
+    return String(import.meta.env.VITE_API_URL).replace(/\/$/, "");
+  }
+  return "http://127.0.0.1:3001";
+}
+
 let token = localStorage.getItem("cos.assistant.token") || "";
 let me = null;
+let orgPublic = {
+  features: {
+    patientRegister: true,
+    queue: true,
+    dictation: true,
+  },
+  maintenanceMode: false,
+  bannerMessage: "",
+};
+
+function applyOrgBanner() {
+  const el = document.getElementById("org-banner");
+  if (!el) return;
+  const text =
+    orgPublic.bannerMessage ||
+    (orgPublic.maintenanceMode
+      ? "Clinic maintenance mode is on — some actions may be locked by Super Admin."
+      : "");
+  if (!text) {
+    el.className = "";
+    el.textContent = "";
+    return;
+  }
+  el.textContent = text;
+  el.className = `show${orgPublic.maintenanceMode ? " maint" : ""}`;
+}
+
+function applyOrgLocks() {
+  applyOrgBanner();
+  const createBtn = document.querySelector("#create-patient button[type='submit']");
+  const addBtn = document.querySelector("#add-form button[type='submit']");
+  if (createBtn) {
+    createBtn.disabled = orgPublic.features.patientRegister === false;
+    createBtn.title =
+      orgPublic.features.patientRegister === false
+        ? "Patient registration locked by Super Admin"
+        : "";
+  }
+  if (addBtn) {
+    addBtn.disabled = orgPublic.features.queue === false;
+    addBtn.title =
+      orgPublic.features.queue === false
+        ? "Queue intake locked by Super Admin"
+        : "";
+  }
+  document.querySelectorAll(".voice-mic").forEach((btn) => {
+    if (orgPublic.features.dictation === false) {
+      btn.hidden = true;
+    }
+  });
+}
+
+async function loadOrgPublic() {
+  try {
+    const res = await fetch(`${apiBase()}/org/public`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) throw new Error("org public failed");
+    const body = await res.json();
+    orgPublic = {
+      features: {
+        patientRegister: body.features?.patientRegister !== false,
+        queue: body.features?.queue !== false,
+        dictation: body.features?.dictation !== false,
+      },
+      maintenanceMode: body.maintenanceMode === true,
+      bannerMessage: typeof body.bannerMessage === "string" ? body.bannerMessage : "",
+    };
+    if (body.brand?.color) {
+      document.documentElement.style.setProperty("--accent", body.brand.color);
+    }
+  } catch {
+    /* keep defaults */
+  }
+  applyOrgLocks();
+}
 
 (function syncBadge() {
   const el = document.createElement("div");
@@ -13,7 +98,7 @@ let me = null;
   document.body.appendChild(el);
   async function tick() {
     try {
-      const h = await fetch(`${API}/health`, { signal: AbortSignal.timeout(2000) });
+      const h = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(2000) });
       if (!h.ok) throw new Error("down");
       el.textContent = "Online · sync ready";
       el.style.color = "#027a48";
@@ -29,12 +114,33 @@ let me = null;
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API}${path}`, { ...options, headers });
+  const res = await fetch(`${apiBase()}${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText }));
     throw new Error(err.message || res.statusText);
   }
   return res.json();
+}
+
+function showLoggedOut() {
+  me = null;
+  token = "";
+  localStorage.removeItem("cos.assistant.token");
+  document.getElementById("login").hidden = false;
+  document.getElementById("desk").hidden = true;
+  const headerUser = document.getElementById("header-user");
+  if (headerUser) headerUser.hidden = true;
+  const who = document.getElementById("who");
+  if (who) who.textContent = "";
+}
+
+function logout() {
+  showLoggedOut();
+  const err = document.getElementById("login-error");
+  if (err) {
+    err.hidden = true;
+    err.textContent = "";
+  }
 }
 
 async function boot() {
@@ -47,15 +153,24 @@ async function boot() {
     document.getElementById("login").hidden = true;
     document.getElementById("desk").hidden = false;
     document.getElementById("who").textContent = `${me.fullName} · ${me.role}`;
+    const headerUser = document.getElementById("header-user");
+    if (headerUser) headerUser.hidden = false;
     const chambers = await api("/chambers");
     const sel = document.getElementById("chamber");
     sel.innerHTML = chambers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+    await loadOrgPublic();
     await refreshQueue();
+    enableVoiceFields(document);
+    applyOrgLocks();
+    // Prefill seeded Karim for the clinic-day demo loop
+    const pq = document.getElementById("pq");
+    if (pq?.value) await fillPatients(pq.value).catch(() => {});
   } catch {
-    token = "";
-    localStorage.removeItem("cos.assistant.token");
+    showLoggedOut();
   }
 }
+
+document.getElementById("logout")?.addEventListener("click", () => logout());
 
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -89,8 +204,10 @@ async function refreshQueue() {
       <td>${r.feeBdt ?? "—"}</td>
       <td>${r.status}</td>
       <td>
-        <button type="button" data-id="${r.id}" data-status="current">Current</button>
-        <button type="button" data-id="${r.id}" data-status="done">Done</button>
+        <div class="actions">
+          <button type="button" class="secondary" data-id="${r.id}" data-status="current">Current</button>
+          <button type="button" data-id="${r.id}" data-status="done">Done</button>
+        </div>
       </td>
     </tr>`
     )
@@ -110,21 +227,61 @@ async function refreshQueue() {
 document.getElementById("refresh").addEventListener("click", refreshQueue);
 document.getElementById("chamber").addEventListener("change", refreshQueue);
 
+async function fillPatients(q) {
+  const query = (q || "").trim();
+  if (query.length < 2) return;
+  const raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
+  const patients = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+  document.getElementById("patient").innerHTML = patients
+    .map((p) => `<option value="${p.id}">${p.name} · ${p.phone || "no phone"}</option>`)
+    .join("");
+}
+
 let searchTimer;
 document.getElementById("pq").addEventListener("input", (e) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(async () => {
-    const q = e.target.value.trim();
-    if (q.length < 2) return;
-    const patients = await api(`/patients?q=${encodeURIComponent(q)}`);
-    document.getElementById("patient").innerHTML = patients
-      .map((p) => `<option value="${p.id}">${p.name} · ${p.phone || "no phone"}</option>`)
-      .join("");
+  searchTimer = setTimeout(() => {
+    fillPatients(e.target.value).catch(() => {});
   }, 250);
+});
+
+document.getElementById("create-patient").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (orgPublic.features.patientRegister === false) {
+    document.getElementById("create-msg").textContent =
+      "Patient registration is locked by Super Admin";
+    return;
+  }
+  const fd = new FormData(e.target);
+  const msg = document.getElementById("create-msg");
+  msg.textContent = "";
+  try {
+    const ageRaw = fd.get("ageYears");
+    const chamberId = document.getElementById("chamber")?.value || undefined;
+    const created = await api("/patients", {
+      method: "POST",
+      body: JSON.stringify({
+        name: fd.get("name"),
+        phone: fd.get("phone") || undefined,
+        ageYears: ageRaw ? Number(ageRaw) : undefined,
+        sex: fd.get("sex") || undefined,
+        chamberId: chamberId || undefined,
+      }),
+    });
+    msg.textContent = `Created ${created.name} — select in queue form.`;
+    document.getElementById("pq").value = created.name;
+    await fillPatients(created.name);
+    e.target.reset();
+  } catch (ex) {
+    msg.textContent = ex.message;
+  }
 });
 
 document.getElementById("add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (orgPublic.features.queue === false) {
+    return alert("Queue intake is locked by Super Admin");
+  }
   const fd = new FormData(e.target);
   const patientId = document.getElementById("patient").value;
   const chamberId = document.getElementById("chamber").value;
@@ -145,4 +302,4 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
   await refreshQueue();
 });
 
-boot();
+void loadOrgPublic().then(() => boot());

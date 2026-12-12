@@ -2,27 +2,36 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
-  Post,
-  UnauthorizedException,
-  UseGuards,
   Module,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  ServiceUnavailableException,
+  UseGuards,
 } from "@nestjs/common";
-import { IsArray, IsObject, IsOptional, IsString, ValidateNested } from "class-validator";
+import { IsArray, IsIn, IsObject, IsOptional, IsString, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
-import { JwtService } from "@nestjs/jwt";
-import { PrescriptionStatus, Role } from "@prisma/client";
+import { randomBytes } from "node:crypto";
+import { Prisma, PrescriptionStatus, Role, User } from "@prisma/client";
+import { AuthModule } from "../auth/auth.module";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { allocateQueueSerial, withSerialRetry } from "../common/queue-serial";
+import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
-import { AuthModule } from "../auth/auth.module";
 
 class SyncOpDto {
   @IsString() id!: string;
   @IsString() type!: string;
   @IsObject() payload!: Record<string, unknown>;
   @IsOptional() @IsString() createdAt?: string;
+  /** Client outbox bookkeeping — ignored by the server. */
+  @IsOptional() attempts?: number;
+  @IsOptional() @IsString() lastError?: string;
 }
 
 class SyncPushDto {
@@ -32,12 +41,41 @@ class SyncPushDto {
   ops!: SyncOpDto[];
 }
 
+class ResolveConflictDto {
+  @IsOptional()
+  @IsIn(["acknowledged", "closed", "open"])
+  status?: "acknowledged" | "closed" | "open";
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+type ConflictRow = {
+  opId: string;
+  type: string;
+  entityType: string;
+  entityId: string;
+  reason: string;
+  resolution: "server_wins" | "client_applied" | "idempotent_ack";
+  serverUpdatedAt?: string;
+};
+
+function normalizeQueueStatus(raw: unknown): string {
+  const s = String(raw || "waiting").trim().toLowerCase();
+  // Seed + older clients used "called"; doctor/assistant UI use "current".
+  if (s === "called" || s === "in_consult" || s === "in-consult" || s === "consult") {
+    return "current";
+  }
+  if (s === "completed" || s === "finished") return "done";
+  if (s === "waiting" || s === "current" || s === "done" || s === "skipped") return s;
+  // Unknown statuses collapse to waiting — never persist free-text.
+  return "waiting";
+}
+
 @Controller("sync")
 class SyncController {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly jwt: JwtService
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   @Get("status")
   async status() {
@@ -45,44 +83,164 @@ class SyncController {
       service: "clinical-os-sync",
       ready: true,
       serverTime: new Date().toISOString(),
+      features: ["push", "pull", "conflicts", "auth_required"],
+      policy: {
+        patients: "last_write_wins",
+        queue: "last_write_wins",
+        prescriptions: "signed_immutable_idempotent",
+      },
     };
   }
 
   /**
-   * Accept offline outbox ops. Auth optional for demo health; prefer Bearer token.
-   * Returns ackedIds for client to drop from outbox.
+   * Sync conflict cases for admin resolution.
+   * `status` filter: open (default) | acknowledged | closed | all
    */
-  @Post("push")
-  async push(
-    @Body() body: SyncPushDto,
-    @Headers("authorization") authHeader?: string
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR)
+  @Get("conflicts")
+  async conflicts(
+    @Query("take") take?: string,
+    @Query("page") page?: string,
+    @Query("status") status?: string
   ) {
-    let actorId: string | null = null;
-    if (authHeader?.startsWith("Bearer ")) {
-      try {
-        const payload = await this.jwt.verifyAsync<{ sub: string }>(authHeader.slice(7));
-        actorId = payload.sub;
-      } catch {
-        throw new UnauthorizedException("Invalid sync token");
-      }
-    }
+    const limit = Math.min(Math.max(Number(take) || 25, 1), 100);
+    const pageN = Math.max(1, Number(page) || 1);
+    const skip = (pageN - 1) * limit;
+    const st = (status || "open").toLowerCase();
+    const where =
+      st === "all"
+        ? {}
+        : { status: st === "acknowledged" || st === "closed" ? st : "open" };
 
+    const [total, cases] = await this.prisma.$transaction([
+      this.prisma.syncConflictCase.count({ where }),
+      this.prisma.syncConflictCase.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        skip,
+        include: {
+          resolvedBy: { select: { id: true, fullName: true, role: true } },
+        },
+      }),
+    ]);
+
+    return {
+      total,
+      page: pageN,
+      take: limit,
+      pageCount: Math.max(1, Math.ceil(total / limit)),
+      conflicts: cases.map((c) => ({
+        id: c.id,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        opId: c.opId,
+        entityType: c.entityType,
+        entityId: c.entityId,
+        resolution: c.conflictKind,
+        reason: c.reason,
+        status: c.status,
+        adminNote: c.adminNote,
+        resolvedAt: c.resolvedAt,
+        resolvedBy: c.resolvedBy,
+        sourceAuditId: c.sourceAuditId,
+      })),
+      serverTime: new Date().toISOString(),
+    };
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
+  @Patch("conflicts/:id")
+  async resolveConflict(
+    @Req() req: { user: User },
+    @Param("id") id: string,
+    @Body() dto: ResolveConflictDto
+  ) {
+    const existing = await this.prisma.syncConflictCase.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException("Conflict case not found");
+
+    const nextStatus = dto.status || "acknowledged";
+    const updated = await this.prisma.syncConflictCase.update({
+      where: { id },
+      data: {
+        status: nextStatus,
+        adminNote: dto.note?.trim() || existing.adminNote,
+        resolvedById: nextStatus === "open" ? null : req.user.id,
+        resolvedAt: nextStatus === "open" ? null : new Date(),
+      },
+      include: {
+        resolvedBy: { select: { id: true, fullName: true, role: true } },
+      },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "sync.conflict.resolve",
+        entityType: "SyncConflictCase",
+        entityId: id,
+        meta: {
+          status: nextStatus,
+          note: dto.note || null,
+          priorStatus: existing.status,
+        },
+      },
+    });
+
+    return updated;
+  }
+
+  /**
+   * Accept offline outbox ops (JWT required).
+   * Conflict policy: LWW by updatedAt; signed Rx create is idempotent by id.
+   */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
+  @Post("push")
+  async push(@Req() req: { user: User }, @Body() body: SyncPushDto) {
+    const controls = await loadEffectiveOrgControls(this.prisma, req.user);
+    if (!controls.syncPushEnabled) {
+      throw new ServiceUnavailableException(
+        "Sync push is temporarily locked by Super Admin or your clinic plan"
+      );
+    }
+    const actorId = req.user.id;
     const ackedIds: string[] = [];
     const errors: { id: string; message: string }[] = [];
+    const conflicts: ConflictRow[] = [];
 
     for (const op of body.ops || []) {
       try {
-        await this.applyOp(op, actorId);
+        const result = await this.applyOp(op, actorId, req.user);
         ackedIds.push(op.id);
-        await this.prisma.auditLog.create({
+        if (result.conflict) conflicts.push(result.conflict);
+        const audit = await this.prisma.auditLog.create({
           data: {
             actorId,
             action: `sync.${op.type}`,
             entityType: "SyncOp",
             entityId: op.id,
-            meta: { type: op.type },
+            meta: {
+              type: op.type,
+              conflict: result.conflict || undefined,
+            },
           },
         });
+        if (result.conflict && result.conflict.resolution !== "idempotent_ack") {
+          await this.prisma.syncConflictCase.create({
+            data: {
+              sourceAuditId: audit.id,
+              opId: result.conflict.opId,
+              entityType: result.conflict.entityType,
+              entityId: result.conflict.entityId,
+              conflictKind: result.conflict.resolution,
+              reason: result.conflict.reason,
+              status: "open",
+            },
+          });
+        }
       } catch (err) {
         errors.push({
           id: op.id,
@@ -94,64 +252,232 @@ class SyncController {
     return {
       ackedIds,
       errors,
+      conflicts,
       serverTime: new Date().toISOString(),
+      policy: {
+        patients: "last_write_wins",
+        queue: "last_write_wins",
+        prescriptions: "signed_immutable_idempotent",
+      },
     };
   }
 
+  /**
+   * Incremental pull for multi-device / reconnect.
+   * `since` = ISO timestamp cursor (inclusive gte). Defaults to last ~7 days if omitted.
+   */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
   @Get("pull")
-  async pull() {
-    // Minimal pull: latest signed prescriptions + patients for the actor network
+  async pull(
+    @Req() req: { user: User },
+    @Query("since") since?: string,
+    @Query("take") take?: string
+  ) {
+    const limit = Math.min(Math.max(Number(take) || 100, 1), 300);
+    const sinceDate = since ? new Date(since) : new Date(Date.now() - 7 * 24 * 3600 * 1000);
+    if (Number.isNaN(sinceDate.getTime())) {
+      return {
+        serverTime: new Date().toISOString(),
+        since: null,
+        patients: [],
+        prescriptions: [],
+        queue: [],
+        error: "Invalid since cursor",
+      };
+    }
+
+    const doctorId = req.user.role === Role.DOCTOR ? req.user.id : null;
+    const isClinician =
+      req.user.role === Role.DOCTOR || req.user.role === Role.ASSISTANT;
+    const chamberIds = isClinician
+      ? (
+          await this.prisma.userChamber.findMany({
+            where: { userId: req.user.id },
+            select: { chamberId: true },
+          })
+        ).map((c) => c.chamberId)
+      : [];
+
+    // Assistants must not pull the whole patient table — scope to chamber doctors / queue.
+    let patientWhere: Record<string, unknown> = {
+      updatedAt: { gte: sinceDate },
+    };
+    if (doctorId) {
+      patientWhere = { ...patientWhere, ownerDoctorId: doctorId };
+    } else if (req.user.role === Role.ASSISTANT) {
+      if (!chamberIds.length) {
+        patientWhere = { ...patientWhere, id: { in: [] } };
+      } else {
+        const chamberDoctors = await this.prisma.userChamber.findMany({
+          where: { chamberId: { in: chamberIds }, user: { role: Role.DOCTOR } },
+          select: { userId: true },
+        });
+        const ownerIds = [...new Set(chamberDoctors.map((c) => c.userId))];
+        patientWhere = {
+          ...patientWhere,
+          OR: [
+            ...(ownerIds.length ? [{ ownerDoctorId: { in: ownerIds } }] : []),
+            { queueItems: { some: { chamberId: { in: chamberIds } } } },
+          ],
+        };
+      }
+    }
+
+    // Clinicians with zero chamber memberships must not pull the whole org queue.
+    const queueWhere =
+      isClinician && chamberIds.length === 0
+        ? null
+        : {
+            updatedAt: { gte: sinceDate },
+            ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
+          };
+
     const [patients, prescriptions, queue] = await Promise.all([
-      this.prisma.patient.findMany({ orderBy: { updatedAt: "desc" }, take: 100 }),
+      this.prisma.patient.findMany({
+        where: patientWhere,
+        orderBy: { updatedAt: "asc" },
+        take: limit,
+      }),
       this.prisma.prescription.findMany({
-        where: { status: PrescriptionStatus.SIGNED },
-        orderBy: { updatedAt: "desc" },
-        take: 50,
-        include: { lines: true },
+        where: {
+          updatedAt: { gte: sinceDate },
+          status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
+          ...(doctorId ? { doctorId } : {}),
+        },
+        orderBy: { updatedAt: "asc" },
+        take: limit,
+        include: {
+          lines: { orderBy: { sortOrder: "asc" } },
+          patient: { select: { id: true, name: true, phone: true } },
+        },
       }),
-      this.prisma.queueItem.findMany({
-        orderBy: { updatedAt: "desc" },
-        take: 50,
-      }),
+      queueWhere
+        ? this.prisma.queueItem.findMany({
+            where: queueWhere,
+            orderBy: { updatedAt: "asc" },
+            take: limit,
+            include: {
+              patient: {
+                select: {
+                  id: true,
+                  name: true,
+                  nameBn: true,
+                  phone: true,
+                  ageYears: true,
+                  sex: true,
+                  weightKg: true,
+                  heightCm: true,
+                  bloodGroup: true,
+                  address: true,
+                  chronicMeds: true,
+                  allergies: true,
+                  conditions: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const stamps = [
+      ...patients.map((p) => p.updatedAt.getTime()),
+      ...prescriptions.map((p) => p.updatedAt.getTime()),
+      ...queue.map((q) => q.updatedAt.getTime()),
+    ];
+    const hitLimit =
+      patients.length >= limit || prescriptions.length >= limit || queue.length >= limit;
+    const cursor =
+      stamps.length > 0
+        ? new Date(Math.max(...stamps)).toISOString()
+        : sinceDate.toISOString();
+
     return {
       serverTime: new Date().toISOString(),
+      since: sinceDate.toISOString(),
+      cursor,
+      hasMore: hitLimit,
+      policy: {
+        patients: "last_write_wins",
+        queue: "last_write_wins",
+        prescriptions: "signed_immutable_idempotent",
+      },
       patients,
       prescriptions,
       queue,
     };
   }
 
+  private clientStamp(op: SyncOpDto, payload: Record<string, unknown>): Date {
+    const raw = payload.updatedAt || payload.authoredOn || op.createdAt;
+    const d = raw ? new Date(String(raw)) : new Date(0);
+    return Number.isNaN(d.getTime()) ? new Date(0) : d;
+  }
+
   private async applyOp(
     op: SyncOpDto,
-    actorId: string | null
-  ): Promise<void> {
+    actorId: string,
+    user: User
+  ): Promise<{ conflict?: ConflictRow }> {
     const p = op.payload || {};
     switch (op.type) {
       case "patient.upsert": {
         const id = String(p.id || "");
-        const data = {
+        const ownerDoctorId =
+          user.role === Role.DOCTOR ? actorId : p.ownerDoctorId ? String(p.ownerDoctorId) : actorId;
+        // Only overwrite array fields when the client explicitly sends them —
+        // a partial upsert must not wipe allergies/conditions to [].
+        const allergies = Array.isArray(p.allergies) ? (p.allergies as string[]) : undefined;
+        const conditions = Array.isArray(p.conditions) ? (p.conditions as string[]) : undefined;
+        const chronicMeds = Array.isArray(p.chronicMeds) ? (p.chronicMeds as string[]) : undefined;
+        const base = {
           name: String(p.name || "Unknown"),
           nameBn: p.nameBn ? String(p.nameBn) : undefined,
           phone: p.phone ? String(p.phone) : undefined,
           ageYears: typeof p.ageYears === "number" ? p.ageYears : undefined,
           sex: p.sex ? String(p.sex) : undefined,
-          allergies: Array.isArray(p.allergies) ? (p.allergies as string[]) : [],
-          conditions: Array.isArray(p.conditions) ? (p.conditions as string[]) : [],
-          ownerDoctorId: actorId || undefined,
+          weightKg: typeof p.weightKg === "number" ? p.weightKg : undefined,
+          heightCm: typeof p.heightCm === "number" ? p.heightCm : undefined,
+          bloodGroup: p.bloodGroup ? String(p.bloodGroup) : undefined,
+          address: p.address ? String(p.address) : undefined,
+          ownerDoctorId,
+        };
+        const createData = {
+          ...base,
+          allergies: allergies ?? [],
+          conditions: conditions ?? [],
+          chronicMeds: chronicMeds ?? [],
+        };
+        const updateData = {
+          ...base,
+          ...(allergies !== undefined ? { allergies } : {}),
+          ...(conditions !== undefined ? { conditions } : {}),
+          ...(chronicMeds !== undefined ? { chronicMeds } : {}),
         };
         if (id) {
+          const existing = await this.prisma.patient.findUnique({ where: { id } });
+          if (existing && existing.updatedAt > this.clientStamp(op, p)) {
+            return {
+              conflict: {
+                opId: op.id,
+                type: op.type,
+                entityType: "Patient",
+                entityId: id,
+                reason: "Server patient is newer than outbox op — kept server version",
+                resolution: "server_wins",
+                serverUpdatedAt: existing.updatedAt.toISOString(),
+              },
+            };
+          }
           await this.prisma.patient.upsert({
             where: { id },
-            create: { id, ...data },
-            update: data,
+            create: { id, ...createData },
+            update: updateData,
           });
         } else {
-          await this.prisma.patient.create({ data });
+          await this.prisma.patient.create({ data: createData });
         }
-        return;
+        return {};
       }
       case "queue.upsert": {
         const chamberId = String(p.chamberId || "");
@@ -159,66 +485,172 @@ class SyncController {
         if (!chamberId || !patientId) throw new Error("queue.upsert requires chamberId + patientId");
         const visitDate = p.visitDate ? new Date(String(p.visitDate)) : new Date();
         visitDate.setHours(0, 0, 0, 0);
-        const serial =
-          typeof p.serial === "number"
-            ? p.serial
-            : ((
-                await this.prisma.queueItem.findFirst({
-                  where: { chamberId, visitDate },
-                  orderBy: { serial: "desc" },
-                })
-              )?.serial ?? 0) + 1;
+        const status = normalizeQueueStatus(p.status);
+        const clientSerial = typeof p.serial === "number" ? p.serial : null;
         const existingId = p.id ? String(p.id) : null;
+        const vitalsJson =
+          p.vitalsJson && typeof p.vitalsJson === "object"
+            ? (p.vitalsJson as Prisma.InputJsonValue)
+            : p.vitals && typeof p.vitals === "object"
+              ? (p.vitals as Prisma.InputJsonValue)
+              : undefined;
         if (existingId) {
-          await this.prisma.queueItem.upsert({
-            where: { id: existingId },
-            create: {
-              id: existingId,
-              chamberId,
-              patientId,
-              serial,
-              status: String(p.status || "waiting"),
-              feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
-              visitDate,
-            },
-            update: {
-              status: String(p.status || "waiting"),
-              feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
-            },
-          });
+          const existing = await this.prisma.queueItem.findUnique({ where: { id: existingId } });
+          if (existing && existing.updatedAt > this.clientStamp(op, p)) {
+            if (!(status === "done" && existing.status !== "done")) {
+              return {
+                conflict: {
+                  opId: op.id,
+                  type: op.type,
+                  entityType: "QueueItem",
+                  entityId: existingId,
+                  reason: "Server queue row is newer — kept server version",
+                  resolution: "server_wins",
+                  serverUpdatedAt: existing.updatedAt.toISOString(),
+                },
+              };
+            }
+          }
+          if (existing) {
+            await this.prisma.$transaction(async (tx) => {
+              if (status === "current") {
+                await tx.queueItem.updateMany({
+                  where: {
+                    chamberId: existing.chamberId,
+                    visitDate: existing.visitDate,
+                    status: "current",
+                    NOT: { id: existingId },
+                  },
+                  data: { status: "waiting" },
+                });
+              }
+              await tx.queueItem.update({
+                where: { id: existingId },
+                data: {
+                  status,
+                  feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
+                  ...(vitalsJson !== undefined ? { vitalsJson } : {}),
+                },
+              });
+              if (status === "done") {
+                const stillCurrent = await tx.queueItem.findFirst({
+                  where: {
+                    chamberId: existing.chamberId,
+                    visitDate: existing.visitDate,
+                    status: "current",
+                  },
+                });
+                if (!stillCurrent) {
+                  const nextWaiting = await tx.queueItem.findFirst({
+                    where: {
+                      chamberId: existing.chamberId,
+                      visitDate: existing.visitDate,
+                      status: "waiting",
+                    },
+                    orderBy: { serial: "asc" },
+                  });
+                  if (nextWaiting) {
+                    await tx.queueItem.update({
+                      where: { id: nextWaiting.id },
+                      data: { status: "current" },
+                    });
+                  }
+                }
+              }
+            });
+          } else {
+            await withSerialRetry(async () => {
+              const serial =
+                clientSerial ?? (await allocateQueueSerial(this.prisma, chamberId, visitDate));
+              await this.prisma.queueItem.create({
+                data: {
+                  id: existingId,
+                  chamberId,
+                  patientId,
+                  serial,
+                  status,
+                  feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
+                  vitalsJson,
+                  visitDate,
+                },
+              });
+            });
+          }
         } else {
-          await this.prisma.queueItem.create({
-            data: {
-              chamberId,
-              patientId,
-              serial,
-              status: String(p.status || "waiting"),
-              feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
-              visitDate,
-            },
+          await withSerialRetry(async () => {
+            const serial =
+              clientSerial ?? (await allocateQueueSerial(this.prisma, chamberId, visitDate));
+            await this.prisma.queueItem.create({
+              data: {
+                chamberId,
+                patientId,
+                serial,
+                status,
+                feeBdt: typeof p.feeBdt === "number" ? p.feeBdt : undefined,
+                vitalsJson,
+                visitDate,
+              },
+            });
           });
         }
-        return;
+        return {};
       }
       case "prescription.sign": {
         const patientId = String(p.patientId || "");
-        const doctorId = String(p.doctorId || actorId || "");
-        if (!patientId || !doctorId) throw new Error("prescription.sign requires patientId + doctorId");
+        // Always bind signed Rx to the authenticated doctor (ignore spoofed payload doctorId)
+        const doctorId = actorId;
+        if (!patientId) throw new Error("prescription.sign requires patientId");
+        if (user.role !== Role.DOCTOR) {
+          throw new Error("Only doctors can push signed prescriptions");
+        }
+        const rxId = p.id ? String(p.id) : undefined;
+        if (rxId) {
+          const existing = await this.prisma.prescription.findUnique({ where: { id: rxId } });
+          if (existing) {
+            return {
+              conflict: {
+                opId: op.id,
+                type: op.type,
+                entityType: "Prescription",
+                entityId: rxId,
+                reason: "Prescription already on server — idempotent ack",
+                resolution: "idempotent_ack",
+                serverUpdatedAt: existing.updatedAt.toISOString(),
+              },
+            };
+          }
+        }
+        const patient = await this.prisma.patient.findUnique({ where: { id: patientId } });
+        if (!patient) throw new Error(`Unknown patient ${patientId} — sync patient.upsert first`);
+
         const lines = Array.isArray(p.lines) ? (p.lines as Record<string, unknown>[]) : [];
+        if (!lines.length) throw new Error("prescription.sign requires at least one line");
+
+        const shareToken =
+          (p.shareToken ? String(p.shareToken) : "") || randomBytes(16).toString("hex");
+        const verifyCode =
+          (p.verifyCode ? String(p.verifyCode) : "") ||
+          randomBytes(4).toString("hex").toUpperCase();
+
         await this.prisma.prescription.create({
           data: {
-            id: p.id ? String(p.id) : undefined,
+            id: rxId,
             patientId,
             doctorId,
             chamberId: p.chamberId ? String(p.chamberId) : undefined,
+            chiefComplaint: p.chiefComplaint ? String(p.chiefComplaint) : undefined,
             diagnosis: p.diagnosis ? String(p.diagnosis) : undefined,
             advice: p.advice ? String(p.advice) : undefined,
+            adviceBn: p.adviceBn ? String(p.adviceBn) : undefined,
+            followUpDate: p.followUpDate ? String(p.followUpDate) : undefined,
             status: PrescriptionStatus.SIGNED,
-            signedAt: new Date(),
-            shareToken: p.shareToken ? String(p.shareToken) : undefined,
-            verifyCode: p.verifyCode ? String(p.verifyCode) : undefined,
+            signedAt: p.signedAt ? new Date(String(p.signedAt)) : new Date(),
+            shareToken,
+            verifyCode,
             lines: {
               create: lines.map((line, i) => ({
+                // Skip medicine FK on sync path — invalid/missing ids must not fail the whole Rx
+                medicineId: undefined,
                 brand: String(line.brand || "Medicine"),
                 generic: line.generic ? String(line.generic) : undefined,
                 strength: line.strength ? String(line.strength) : undefined,
@@ -226,15 +658,16 @@ class SyncController {
                 frequency: line.frequency ? String(line.frequency) : undefined,
                 duration: line.duration ? String(line.duration) : undefined,
                 instructions: line.instructions ? String(line.instructions) : undefined,
+                instructionsBn: line.instructionsBn ? String(line.instructionsBn) : undefined,
                 sortOrder: i,
               })),
             },
           },
         });
-        return;
+        return {};
       }
       case "ping":
-        return;
+        return {};
       default:
         throw new Error(`Unknown sync op type: ${op.type}`);
     }

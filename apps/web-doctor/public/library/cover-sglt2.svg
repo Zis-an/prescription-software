@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-label="SGLT2 journal digest cover">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#102a43"/>
+      <stop offset="100%" stop-color="#243b53"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#27ab83"/>
+      <stop offset="100%" stop-color="#147d64"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <g opacity=".25" fill="none" stroke="#9fb3c8" stroke-width="1.5">
+    <path d="M0 120 H960 M0 200 H960 M0 280 H960 M0 360 H960 M0 440 H960"/>
+    <path d="M160 0 V540 M320 0 V540 M480 0 V540 M640 0 V540 M800 0 V540"/>
+  </g>
+  <g transform="translate(620 110)">
+    <ellipse cx="110" cy="160" rx="90" ry="130" fill="url(#leaf)"/>
+    <ellipse cx="110" cy="160" rx="48" ry="78" fill="#3ebd9e"/>
+    <path d="M110 40 V280" stroke="#0b3d34" stroke-width="6"/>
+    <circle cx="110" cy="160" r="22" fill="#f0fdf8"/>
+  </g>
+  <text x="56" y="90" fill="#9fb3c8" font-family="Segoe UI, sans-serif" font-size="18" letter-spacing="3">JOURNAL DIGEST</text>
+  <text x="56" y="150" fill="#f0f4f8" font-family="Georgia, serif" font-size="42" font-weight="700">SGLT2 in clinic</text>
+  <text x="56" y="205" fill="#bcccdc" font-family="Georgia, serif" font-size="26">Heart–kidney benefit, counseling, sick days</text>
+  <rect x="56" y="250" width="64" height="6" rx="3" fill="#27ab83"/>
+  <text x="56" y="490" fill="#9fb3c8" font-family="Segoe UI, sans-serif" font-size="18">Illustrated reading · not a PDF dump</text>
+</svg>

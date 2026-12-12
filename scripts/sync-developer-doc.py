@@ -40,19 +40,19 @@ KNOWN_MODULES: list[dict[str, str]] = [
     {
         "name": "clinical-os-api",
         "path": "apps/api",
-        "role": "NestJS + Prisma API, RBAC, medicines ranking, PostgreSQL",
+        "role": "NestJS + Prisma API, RBAC, medicines, notify SMS/WA, PostgreSQL",
         "maturity": "Implemented (foundation)",
     },
     {
         "name": "clinical-os-desktop",
         "path": "apps/desktop",
-        "role": "Electron main/preload, IPC, packaging",
+        "role": "Electron main/preload, IPC, encrypted SQLite, packaging",
         "maturity": "Implemented (Phase 0)",
     },
     {
         "name": "web-admin",
         "path": "apps/web-admin",
-        "role": "SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking)",
+        "role": "SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking, doctor library)",
         "maturity": "Implemented (foundation)",
     },
     {
@@ -74,16 +74,28 @@ KNOWN_MODULES: list[dict[str, str]] = [
         "maturity": "Implemented (foundation)",
     },
     {
+        "name": "web-doctor",
+        "path": "apps/web-doctor",
+        "role": "Doctor React/Vite shell (JWT login, queue, sign Rx, library, helper dock)",
+        "maturity": "Implemented (foundation port)",
+    },
+    {
+        "name": "web-store",
+        "path": "apps/web-store",
+        "role": "Public store: Windows download, plans, clinic register, staff invite join",
+        "maturity": "Implemented (foundation)",
+    },
+    {
         "name": "clinical-os-doctor",
         "path": "app-templates/frontend/clinical-os-doctor",
-        "role": "Doctor login/workbench/patients/queue (+ optional API search)",
+        "role": "Doctor HTML prototype (full Phase A–D speed UI; default Electron load)",
         "maturity": "Interactive prototype",
     },
     {
         "name": "prescription-template-kit",
         "path": "templates",
-        "role": "Schemas, forms, A4/A5 pads, preview",
-        "maturity": "Kit implemented; not wired to workbench print",
+        "role": "Schemas, forms, A4/A5 pads, PadRender (wired to workbench)",
+        "maturity": "Implemented (foundation)",
     },
     {
         "name": "repo-scripts",

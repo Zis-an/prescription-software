@@ -4,21 +4,243 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Clinical OS — Assistant</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <style>
-      :root { --accent:#0b5f4b; --bg:#e8efeb; --muted:#5a6b64; }
-      body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:#0f1c18; }
-      header { background:linear-gradient(90deg,#0d3f34,#0a2f27); color:#dff7ee; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; }
-      main { padding:20px; max-width:960px; margin:0 auto; }
-      .card { background:#fff; border:1px solid #d7e2dd; border-radius:12px; padding:16px; margin-top:14px; }
-      label { display:grid; gap:6px; font-size:.9rem; margin-bottom:10px; }
-      input, select { padding:8px 10px; border:1px solid #c9d5cf; border-radius:8px; font:inherit; }
-      button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
-      table { width:100%; border-collapse:collapse; margin-top:10px; }
-      th,td { text-align:left; padding:8px 10px; border-bottom:1px solid #e6eeea; font-size:.92rem; }
-      .muted { color:var(--muted); }
-      .error { color:#b42318; }
-      .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
-      .row label { flex:1; min-width:140px; }
+      :root {
+        --accent: #0b5f4b;
+        --accent-2: #0d3f34;
+        --bg: #e8efeb;
+        --card: #fff;
+        --ink: #0f1c18;
+        --muted: #5a6b64;
+        --line: #d7e2dd;
+        --line-strong: #c9d5cf;
+        --danger: #b42318;
+        --radius: 10px;
+        --control-h: 40px;
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        font-family: "Noto Sans", "Noto Sans Bengali", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        background: linear-gradient(90deg, var(--accent-2), #0a2f27);
+        color: #dff7ee;
+        padding: 16px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .header-user {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      #who {
+        font-size: 0.88rem;
+        color: #b7e8d6;
+      }
+      #logout {
+        height: 34px;
+        padding: 0 12px;
+        font-size: 0.85rem;
+        background: transparent;
+        color: #dff7ee;
+        border: 1px solid rgba(223, 247, 238, 0.45);
+      }
+      #logout:hover {
+        background: rgba(255, 255, 255, 0.1);
+        filter: none;
+      }
+      #org-banner {
+        display: none;
+        padding: 10px 20px;
+        text-align: center;
+        font-size: 0.88rem;
+        font-weight: 600;
+        background: #e4f3ee;
+        color: var(--accent);
+        border-bottom: 1px solid var(--line);
+      }
+      #org-banner.show { display: block; }
+      #org-banner.maint {
+        background: #fce8e6;
+        color: var(--danger);
+      }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
+      main { padding: 20px; max-width: 1040px; margin: 0 auto; }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+        margin-top: 14px;
+      }
+      .card h3 { margin: 0 0 12px; font-size: 1.05rem; }
+      .field {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+      }
+      .field > span,
+      .field-label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        line-height: 1.2;
+        min-height: 1.2em;
+      }
+      .field-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 1.2em;
+      }
+      .field-head > span {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+      }
+      .voice-mic {
+        height: 26px;
+        padding: 0 8px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        border-radius: 4px;
+        background: #fff;
+        color: var(--accent);
+        border: 1px solid var(--line-strong);
+      }
+      .voice-mic.listening {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      .voice-tip {
+        margin: 0 0 10px;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      input:not([type="checkbox"]):not([type="radio"]),
+      select {
+        width: 100%;
+        height: var(--control-h);
+        padding: 0 12px;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        font: inherit;
+        background: #fff;
+      }
+      input[type="checkbox"],
+      input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        padding: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      input:not([type="checkbox"]):not([type="radio"]):focus,
+      select:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(11, 95, 75, 0.16);
+      }
+      button {
+        height: var(--control-h);
+        background: var(--accent);
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 0 16px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button:hover { filter: brightness(1.05); }
+      button.secondary {
+        background: #fff;
+        color: var(--accent);
+        border: 1px solid var(--accent);
+      }
+      button.ghost {
+        background: #eef5f1;
+        color: var(--accent);
+      }
+      .row {
+        display: grid;
+        gap: 12px;
+        align-items: end;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      }
+      .row-chamber {
+        grid-template-columns: minmax(220px, 1fr) auto;
+      }
+      .row-register {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+      }
+      .row-queue {
+        grid-template-columns: minmax(160px, 1.3fr) minmax(180px, 1.4fr) repeat(3, minmax(90px, 0.7fr)) auto;
+      }
+      .field-action {
+        display: grid;
+        gap: 6px;
+        align-content: end;
+      }
+      .field-action > span {
+        font-size: 0.78rem;
+        line-height: 1.2;
+        min-height: 1.2em;
+        visibility: hidden;
+      }
+      table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+      th, td {
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid #e6eeea;
+        font-size: 0.92rem;
+        vertical-align: middle;
+      }
+      th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; }
+      td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .muted { color: var(--muted); }
+      .error { color: var(--danger); }
+      .note { margin: 12px 0 0; font-size: 0.88rem; }
+      #create-msg { margin: 10px 0 0; min-height: 1.2em; }
+      @media (max-width: 900px) {
+        .row-chamber,
+        .row-register,
+        .row-queue {
+          grid-template-columns: 1fr 1fr;
+        }
+        .field-action { grid-column: 1 / -1; }
+        .field-action > span { display: none; }
+      }
+      @media (max-width: 560px) {
+        .row-chamber,
+        .row-register,
+        .row-queue {
+          grid-template-columns: 1fr;
+        }
+      }
     </style>
   </head>
   <body>
@@ -27,40 +249,78 @@
         <strong>Clinical OS · Assistant</strong>
         <div class="muted" style="color:#b7e8d6;font-size:.85rem">Queue · serial · vitals · fees — no full chart</div>
       </div>
-      <div id="who"></div>
+      <div class="header-user" id="header-user" hidden>
+        <div id="who"></div>
+        <button type="button" class="ghost" id="logout" title="Sign out of assistant desk">
+          Log out
+        </button>
+      </div>
     </header>
+    <div id="org-banner" role="status"></div>
     <main>
       <div id="login" class="card">
-        <h2>Sign in</h2>
-        <form id="login-form">
-          <label>Email <input name="email" value="assistant@clinicalos.local" /></label>
-          <label>Password <input name="password" type="password" value="Assistant123!" /></label>
-          <button type="submit">Enter chamber desk</button>
-          <p id="login-error" class="error" hidden></p>
+        <h2 style="margin-top:0">Sign in</h2>
+        <form id="login-form" class="row" style="grid-template-columns:1fr 1fr auto; max-width:720px">
+          <label class="field"><span>Email</span><input name="email" value="assistant@clinicalos.local" /></label>
+          <label class="field"><span>Password</span><input name="password" type="password" value="Assistant123!" /></label>
+          <div class="field-action"><span>Go</span><button type="submit">Enter chamber desk</button></div>
         </form>
+        <p id="login-error" class="error" hidden></p>
       </div>
       <div id="desk" hidden>
         <div class="card">
-          <div class="row">
-            <label>Chamber
+          <div class="row row-chamber">
+            <label class="field">
+              <span>Chamber</span>
               <select id="chamber"></select>
             </label>
-            <button type="button" id="refresh">Refresh queue</button>
+            <div class="field-action">
+              <span>Action</span>
+              <button type="button" id="refresh">Refresh queue</button>
+            </div>
           </div>
         </div>
         <div class="card">
+          <h3>Register patient</h3>
+          <p class="voice-tip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically. Works in the desktop app and Chromium browsers; allow the mic once if prompted.</p>
+          <p id="voice-tip" class="voice-tip error" hidden>Voice dictation needs a microphone (desktop panel or Chromium). Check OS mic privacy settings if it fails.</p>
+          <form id="create-patient" class="row row-register">
+            <label class="field"><span>Name</span><input name="name" required placeholder="Karim Hossain" /></label>
+            <label class="field"><span>Phone</span><input name="phone" placeholder="+8801811000001" /></label>
+            <label class="field"><span>Age</span><input name="ageYears" type="number" min="0" max="120" /></label>
+            <label class="field">
+              <span>Sex</span>
+              <select name="sex">
+                <option value="">—</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="others">Others</option>
+              </select>
+            </label>
+            <div class="field-action">
+              <span>Action</span>
+              <button type="submit">Create patient</button>
+            </div>
+          </form>
+          <p id="create-msg" class="muted"></p>
+        </div>
+        <div class="card">
           <h3>Add to queue</h3>
-          <form id="add-form" class="row">
-            <label>Patient search <input id="pq" placeholder="Name or phone" /></label>
-            <label>Patient
+          <form id="add-form" class="row row-queue">
+            <label class="field"><span>Patient search</span><input id="pq" placeholder="Name or phone" value="Karim" /></label>
+            <label class="field">
+              <span>Patient</span>
               <select id="patient" required></select>
             </label>
-            <label>Fee (BDT) <input name="feeBdt" type="number" value="800" /></label>
-            <label>BP <input name="bp" placeholder="120/80" /></label>
-            <label>Pulse <input name="pulse" placeholder="78" /></label>
-            <button type="submit">Assign serial</button>
+            <label class="field"><span>Fee (BDT)</span><input name="feeBdt" type="number" value="800" /></label>
+            <label class="field"><span>BP</span><input name="bp" placeholder="120/80" /></label>
+            <label class="field"><span>Pulse</span><input name="pulse" placeholder="78" /></label>
+            <div class="field-action">
+              <span>Action</span>
+              <button type="submit">Assign serial</button>
+            </div>
           </form>
-          <p class="muted">Clinical notes / diagnosis / full Rx history are hidden in this panel (RBAC).</p>
+          <p class="muted note">Clinical notes / diagnosis / full Rx history are hidden in this panel (RBAC).</p>
         </div>
         <div class="card">
           <h3>Today’s queue</h3>

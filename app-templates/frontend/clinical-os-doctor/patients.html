@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="clinical-os-api" content="http://localhost:3001" />
+  <title>Patients · Clinical OS</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .patient-edit-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: rgba(15, 23, 22, 0.45);
+    }
+    .patient-edit-overlay[hidden] { display: none !important; }
+    .patient-edit-card {
+      width: min(520px, 100%);
+      max-height: min(90vh, 720px);
+      overflow: auto;
+      background: var(--surface, #fff);
+      border-radius: 10px;
+      border: 1px solid var(--border, #d7e0dc);
+      box-shadow: 0 18px 48px rgba(15, 35, 30, 0.18);
+      padding: 16px 18px 18px;
+    }
+    .patient-edit-card h2 {
+      margin: 0 0 4px;
+      font-size: 1.1rem;
+    }
+    .patient-edit-card .edit-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 12px;
+      margin-top: 12px;
+    }
+    .patient-edit-card label {
+      display: grid;
+      gap: 4px;
+      font-size: 0.78rem;
+      color: var(--muted, #5a6b66);
+    }
+    .patient-edit-card label.span-2 { grid-column: 1 / -1; }
+    .patient-edit-card input,
+    .patient-edit-card textarea,
+    .patient-edit-card select {
+      font: inherit;
+      padding: 7px 9px;
+      border: 1px solid var(--border, #d7e0dc);
+      border-radius: 6px;
+      background: #fff;
+      color: inherit;
+    }
+    .patient-edit-card textarea { min-height: 56px; resize: vertical; }
+    .patient-edit-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="subhead">
+    <h1>Patient registry</h1>
+    <span class="breadcrumb">Master index · search by name, mobile, or ID</span>
+    <span class="kbd-hint"><kbd>/</kbd> focus search · <kbd>Enter</kbd> open</span>
+  </div>
+
+  <main class="app-main">
+    <div class="stat-strip" id="stats"></div>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <h2>Patients</h2>
+        <span class="meta" id="result-count"></span>
+      </div>
+      <div class="panel-bd stack">
+        <div class="field-row" style="grid-template-columns: 1fr auto">
+          <div class="search-wrap">
+            <span class="icon" aria-hidden="true">⌕</span>
+            <input data-global-search id="q" type="search" placeholder="Search name, mobile…" autofocus />
+          </div>
+          <button class="btn btn-secondary" type="button" id="btn-reset-demo">Reset local demo</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data" id="patient-table">
+            <thead>
+              <tr>
+                <th>Patient</th>
+                <th>Age / Sex</th>
+                <th>Phone</th>
+                <th>Allergies</th>
+                <th>Conditions</th>
+                <th>Last visit</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="patient-edit-overlay" id="edit-overlay" hidden>
+    <form class="patient-edit-card" id="edit-form">
+      <h2 id="edit-title">Edit patient</h2>
+      <p class="small muted" id="edit-sub">Correct demographics and clinical chart fields.</p>
+      <input type="hidden" id="edit-id" />
+      <div class="edit-grid">
+        <label>Name<input id="edit-name" required /></label>
+        <label>Name (BN)<input id="edit-nameBn" /></label>
+        <label>Phone<input id="edit-phone" /></label>
+        <label>Age (years)<input id="edit-ageYears" type="number" min="0" max="120" step="1" /></label>
+        <label>Sex
+          <select id="edit-sex">
+            <option value="">—</option>
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+            <option value="Others">Others</option>
+          </select>
+        </label>
+        <label>Blood group<input id="edit-bloodGroup" placeholder="e.g. B+" /></label>
+        <label>Weight (kg)<input id="edit-weightKg" type="number" min="0" step="0.1" /></label>
+        <label>Height (cm)<input id="edit-heightCm" type="number" min="0" step="0.1" /></label>
+        <label class="span-2">Address<input id="edit-address" /></label>
+        <label class="span-2">Allergies <span class="muted">(comma-separated)</span>
+          <textarea id="edit-allergies" placeholder="Penicillin, Sulfa"></textarea>
+        </label>
+        <label class="span-2">Conditions <span class="muted">(comma-separated)</span>
+          <textarea id="edit-conditions" placeholder="Hypertension, T2DM"></textarea>
+        </label>
+        <label class="span-2">Chronic meds <span class="muted">(comma-separated)</span>
+          <textarea id="edit-chronicMeds" placeholder="Metformin 500 mg BID"></textarea>
+        </label>
+      </div>
+      <div class="patient-edit-actions">
+        <button type="button" class="btn btn-secondary" id="edit-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="edit-save">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    window.CLINICAL_OS_API_URL = window.CLINICAL_OS_API_URL || "http://localhost:3001";
+  </script>
+  <script src="data/dgda-drugs.js"></script>
+  <script src="api-client.js"></script>
+  <script src="drug-kb.js"></script>
+  <script src="demo-db.js"></script>
+  <script src="sync-engine.js"></script>
+  <script src="app.js"></script>
+  <script>
+    ClinicalOSApp.initPage("patients");
+
+    const apiMode = ClinicalOSApp.useApi();
+    const q = document.getElementById("q");
+    const tbody = document.querySelector("#patient-table tbody");
+    const resultCount = document.getElementById("result-count");
+    const stats = document.getElementById("stats");
+    const editOverlay = document.getElementById("edit-overlay");
+    const editForm = document.getElementById("edit-form");
+    let cache = [];
+    let editingId = null;
+
+    function allergyCell(p) {
+      if (!p.allergies || !p.allergies.length) return '<span class="muted">None recorded</span>';
+      return p.allergies.map((a) => `<span class="badge badge-danger">${a}</span>`).join(" ");
+    }
+
+    function splitList(raw) {
+      return String(raw || "")
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+
+    function numOrNull(raw) {
+      const s = String(raw ?? "").trim();
+      if (!s) return null;
+      const n = Number(s);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    async function renderStats() {
+      if (apiMode) {
+        const chamberId = ClinicalOSApiClient.activeChamberId();
+        let queue = [];
+        try {
+          queue = chamberId ? await ClinicalOSApiClient.listQueue(chamberId) : [];
+        } catch {
+          queue = [];
+        }
+        stats.innerHTML = `
+          <div class="stat"><div class="k">Source</div><div class="v" style="font-size:1rem">API</div></div>
+          <div class="stat"><div class="k">Listed</div><div class="v">${cache.length}</div></div>
+          <div class="stat"><div class="k">In queue</div><div class="v">${queue.filter((r) => r.status !== "done").length}</div></div>
+          <div class="stat"><div class="k">Seen today</div><div class="v">${queue.filter((r) => r.status === "done").length}</div></div>
+        `;
+        return;
+      }
+      const s = ClinicalOSDB.stats();
+      stats.innerHTML = `
+        <div class="stat"><div class="k">Patients</div><div class="v">${s.patients}</div></div>
+        <div class="stat"><div class="k">In queue</div><div class="v">${s.waiting + (s.current ? 1 : 0)}</div></div>
+        <div class="stat"><div class="k">Seen today</div><div class="v">${s.done}</div></div>
+        <div class="stat"><div class="k">Formulary</div><div class="v">${s.drugs}</div></div>
+      `;
+    }
+
+    function paintTable(list) {
+      resultCount.textContent = `${list.length} record${list.length === 1 ? "" : "s"}`;
+      tbody.innerHTML = list
+        .map((p) => `
+          <tr data-id="${p.id}" tabindex="0">
+            <td>
+              <strong>${p.name}</strong>
+              <div class="small muted mono">${String(p.id).slice(0, 8)}${p.nameBn ? " · " + p.nameBn : ""}</div>
+            </td>
+            <td>${ClinicalOSApp.ageSex(p)}</td>
+            <td class="mono">${ClinicalOSApp.formatPhone(p.phone)}</td>
+            <td>${allergyCell(p)}</td>
+            <td class="small">${(p.conditions || []).slice(0, 2).join("; ") || "—"}</td>
+            <td class="mono">${p.lastVisit || "—"}</td>
+            <td class="right" style="white-space:nowrap">
+              <button class="btn btn-sm btn-secondary" type="button" data-edit="${p.id}">Edit</button>
+              <button class="btn btn-sm" type="button" data-open="${p.id}">Open chart</button>
+            </td>
+          </tr>
+        `)
+        .join("");
+    }
+
+    async function render() {
+      if (apiMode) {
+        try {
+          cache = await ClinicalOSApiClient.searchPatients(q.value.trim());
+          paintTable(cache);
+        } catch (ex) {
+          ClinicalOSApp.toast(ex.message, "err");
+          paintTable([]);
+        }
+      } else {
+        paintTable(ClinicalOSDB.searchPatients(q.value));
+      }
+      await renderStats();
+    }
+
+    function openPatient(id) {
+      ClinicalOSDB.setActivePatient(id);
+      const name =
+        (apiMode ? cache.find((p) => p.id === id)?.name : ClinicalOSDB.patientById(id)?.name) ||
+        "patient";
+      ClinicalOSApp.toast(`Opened ${name}`, "ok");
+      location.href = "workbench.html";
+    }
+
+    function findPatient(id) {
+      if (apiMode) return cache.find((p) => p.id === id) || null;
+      return ClinicalOSDB.patientById(id);
+    }
+
+    function openEdit(id) {
+      const p = findPatient(id);
+      if (!p) {
+        ClinicalOSApp.toast("Patient not found", "err");
+        return;
+      }
+      editingId = id;
+      document.getElementById("edit-title").textContent = `Edit · ${p.name}`;
+      document.getElementById("edit-id").value = id;
+      document.getElementById("edit-name").value = p.name || "";
+      document.getElementById("edit-nameBn").value = p.nameBn || "";
+      document.getElementById("edit-phone").value = p.phone || "";
+      document.getElementById("edit-ageYears").value = p.ageYears ?? "";
+      document.getElementById("edit-sex").value = p.sex || "";
+      document.getElementById("edit-bloodGroup").value = p.bloodGroup || "";
+      document.getElementById("edit-weightKg").value = p.weightKg ?? "";
+      document.getElementById("edit-heightCm").value = p.heightCm ?? "";
+      document.getElementById("edit-address").value = p.address || "";
+      document.getElementById("edit-allergies").value = (p.allergies || []).join(", ");
+      document.getElementById("edit-conditions").value = (p.conditions || []).join(", ");
+      document.getElementById("edit-chronicMeds").value = (p.chronicMeds || []).join(", ");
+      editOverlay.hidden = false;
+      setTimeout(() => document.getElementById("edit-name").focus(), 0);
+    }
+
+    function closeEdit() {
+      editingId = null;
+      editOverlay.hidden = true;
+      editForm.reset();
+    }
+
+    async function saveEdit(e) {
+      e.preventDefault();
+      if (!editingId) return;
+      const fields = {
+        name: document.getElementById("edit-name").value.trim(),
+        nameBn: document.getElementById("edit-nameBn").value.trim(),
+        phone: document.getElementById("edit-phone").value.trim(),
+        ageYears: numOrNull(document.getElementById("edit-ageYears").value),
+        sex: document.getElementById("edit-sex").value || "",
+        bloodGroup: document.getElementById("edit-bloodGroup").value.trim(),
+        weightKg: numOrNull(document.getElementById("edit-weightKg").value),
+        heightCm: numOrNull(document.getElementById("edit-heightCm").value),
+        address: document.getElementById("edit-address").value.trim(),
+        allergies: splitList(document.getElementById("edit-allergies").value),
+        conditions: splitList(document.getElementById("edit-conditions").value),
+        chronicMeds: splitList(document.getElementById("edit-chronicMeds").value),
+      };
+      if (!fields.name) {
+        ClinicalOSApp.toast("Name is required", "warn");
+        return;
+      }
+      try {
+        if (apiMode) {
+          const updated = await ClinicalOSApiClient.updatePatient(editingId, fields);
+          const idx = cache.findIndex((p) => p.id === editingId);
+          if (idx >= 0 && updated) cache[idx] = { ...cache[idx], ...updated };
+          else if (updated) cache.unshift(updated);
+        } else {
+          ClinicalOSDB.updatePatient(editingId, fields);
+        }
+        ClinicalOSApp.toast("Patient updated", "ok");
+        closeEdit();
+        await render();
+      } catch (ex) {
+        ClinicalOSApp.toast(ex.message || "Update failed", "err");
+      }
+    }
+
+    tbody.addEventListener("click", (e) => {
+      const editBtn = e.target.closest("[data-edit]");
+      if (editBtn) {
+        openEdit(editBtn.getAttribute("data-edit"));
+        return;
+      }
+      const btn = e.target.closest("[data-open]");
+      if (btn) openPatient(btn.getAttribute("data-open"));
+    });
+
+    tbody.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const row = e.target.closest("tr[data-id]");
+        if (row) openPatient(row.getAttribute("data-id"));
+      }
+    });
+
+    editForm.addEventListener("submit", (e) => void saveEdit(e));
+    document.getElementById("edit-cancel").addEventListener("click", closeEdit);
+    editOverlay.addEventListener("click", (e) => {
+      if (e.target === editOverlay) closeEdit();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !editOverlay.hidden) {
+        e.preventDefault();
+        closeEdit();
+      }
+    });
+
+    let timer;
+    q.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void render(), apiMode ? 200 : 0);
+    });
+    document.getElementById("btn-reset-demo").addEventListener("click", () => {
+      if (apiMode) {
+        ClinicalOSApp.toast("API mode — local demo reset skipped. Sign out for local demo.", "warn");
+        return;
+      }
+      ClinicalOSDB.reset();
+      ClinicalOSApp.toast("Demo database restored", "ok");
+      void render();
+    });
+
+    void render();
+  </script>
+</body>
+</html>

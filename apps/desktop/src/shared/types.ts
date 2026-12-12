@@ -1,0 +1,86 @@
+export type SyncState = "offline" | "syncing" | "online" | "error";
+
+export interface AppInfo {
+  name: string;
+  version: string;
+  platform: NodeJS.Platform;
+  isDesktop: true;
+  electronVersion: string;
+  entry: string;
+}
+
+export interface SyncStatus {
+  state: SyncState;
+  pendingOps: number;
+  lastSyncedAt: string | null;
+  message?: string;
+}
+
+export interface PrintOptions {
+  silent?: boolean;
+  printBackground?: boolean;
+  deviceName?: string;
+}
+
+export interface LocalDbInfo {
+  path: string;
+  encrypted: true;
+  keyFingerprint: string;
+}
+
+export interface LocalOutboxItem {
+  id: string;
+  payload: string;
+  createdAt: string;
+}
+
+/** API exposed to the renderer via contextBridge */
+export interface ClinicalOSDesktopApi {
+  getAppInfo: () => Promise<AppInfo>;
+  getDataPath: () => Promise<string>;
+  getPrintRoot: () => Promise<string>;
+  /** Read a file under the print templates root (relative path only). */
+  readPrintAsset: (relativePath: string) => Promise<string>;
+  getSyncStatus: () => Promise<SyncStatus>;
+  reportSyncStatus: (status: SyncStatus) => Promise<void>;
+  print: (options?: PrintOptions) => Promise<boolean>;
+  openExternal: (url: string) => Promise<void>;
+  /** Encrypted SQLite (AES-GCM at rest) under getDataPath()/db */
+  localDbGet: (key: string) => Promise<string | null>;
+  localDbSet: (key: string, value: string) => Promise<void>;
+  localDbDelete: (key: string) => Promise<void>;
+  localDbGetOutbox: () => Promise<LocalOutboxItem[]>;
+  localDbSetOutbox: (items: LocalOutboxItem[]) => Promise<void>;
+  localDbInfo: () => Promise<LocalDbInfo>;
+  getUpdateStatus: () => Promise<{
+    status: string;
+    message: string;
+    version?: string;
+    progress?: number;
+  }>;
+  checkForUpdates: () => Promise<{
+    status: string;
+    message: string;
+    version?: string;
+    progress?: number;
+  }>;
+  /**
+   * Desktop-only dictation: prefers Chrome/Edge Web Speech (same engine as browser
+   * assistant Mic), falls back to Windows SAPI when Chrome/Edge is missing.
+   * Electron's own Chromium Web Speech usually errors with "network".
+   */
+  dictateOnce?: (opts?: { lang?: string; seconds?: number }) => Promise<{
+    ok: boolean;
+    transcript: string;
+    error?: string;
+    engine: string;
+  }>;
+}
+
+declare global {
+  interface Window {
+    clinicalOSDesktop: ClinicalOSDesktopApi;
+  }
+}
+
+export {};

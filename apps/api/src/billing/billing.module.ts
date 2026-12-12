@@ -1,0 +1,321 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Module,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { Type } from "class-transformer";
+import {
+  IsBoolean,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateIf,
+} from "class-validator";
+import { Role, SubscriptionStatus, User } from "@prisma/client";
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { Roles } from "../auth/roles.decorator";
+import { RolesGuard } from "../auth/roles.guard";
+import { PrismaService } from "../prisma/prisma.service";
+import {
+  ALL_FEATURES_ON,
+  asPlanFeatures,
+  PLAN_FEATURE_KEYS,
+  type PlanFeatures,
+} from "./plan-features";
+
+class PlanDto {
+  @IsOptional() @IsString() name?: string;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() nameBn?: string | null;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) priceBdt?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) intervalMonths?: number;
+  @IsOptional() @IsObject() features?: PlanFeatures;
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  maxDoctors?: number | null;
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  maxAssistants?: number | null;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() sortOrder?: number;
+}
+
+class CreatePlanDto {
+  @IsString() name!: string;
+  @IsOptional() @IsString() nameBn?: string;
+  @Type(() => Number) @IsInt() @Min(0) priceBdt!: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) intervalMonths?: number;
+  @IsOptional() @IsObject() features?: PlanFeatures;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) maxDoctors?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) maxAssistants?: number;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() sortOrder?: number;
+}
+
+class ActivateDto {
+  @IsOptional() @IsString() paymentNote?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) months?: number;
+}
+
+function publicPlan(row: {
+  id: string;
+  name: string;
+  nameBn: string | null;
+  priceBdt: number;
+  currency: string;
+  intervalMonths: number;
+  features: unknown;
+  maxDoctors: number | null;
+  maxAssistants: number | null;
+  sortOrder: number;
+}) {
+  return {
+    id: row.id,
+    name: row.name,
+    nameBn: row.nameBn,
+    priceBdt: row.priceBdt,
+    currency: row.currency,
+    intervalMonths: row.intervalMonths,
+    features: asPlanFeatures(row.features),
+    maxDoctors: row.maxDoctors,
+    maxAssistants: row.maxAssistants,
+    sortOrder: row.sortOrder,
+    featureKeys: [...PLAN_FEATURE_KEYS],
+  };
+}
+
+@Controller("billing")
+class BillingController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Public catalog of active plans. */
+  @Get("plans")
+  async listPublicPlans() {
+    const rows = await this.prisma.subscriptionPlan.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { priceBdt: "asc" }],
+    });
+    return rows.map(publicPlan);
+  }
+
+  @Get("plans/all")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async listAllPlans() {
+    const rows = await this.prisma.subscriptionPlan.findMany({
+      orderBy: [{ sortOrder: "asc" }, { priceBdt: "asc" }],
+    });
+    return rows.map((r) => ({ ...publicPlan(r), isActive: r.isActive, updatedAt: r.updatedAt }));
+  }
+
+  @Post("plans")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async createPlan(@Body() dto: CreatePlanDto) {
+    const features = asPlanFeatures(dto.features, ALL_FEATURES_ON);
+    const row = await this.prisma.subscriptionPlan.create({
+      data: {
+        name: dto.name.trim(),
+        nameBn: dto.nameBn?.trim() || null,
+        priceBdt: dto.priceBdt,
+        intervalMonths: dto.intervalMonths || 1,
+        features,
+        maxDoctors: dto.maxDoctors ?? null,
+        maxAssistants: dto.maxAssistants ?? null,
+        isActive: dto.isActive !== false,
+        sortOrder: dto.sortOrder ?? 100,
+      },
+    });
+    return { ...publicPlan(row), isActive: row.isActive };
+  }
+
+  @Patch("plans/:id")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async updatePlan(@Param("id") id: string, @Body() dto: PlanDto) {
+    const existing = await this.prisma.subscriptionPlan.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException("Plan not found");
+    const row = await this.prisma.subscriptionPlan.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.nameBn !== undefined ? { nameBn: dto.nameBn?.trim() || null } : {}),
+        ...(dto.priceBdt !== undefined ? { priceBdt: dto.priceBdt } : {}),
+        ...(dto.intervalMonths !== undefined ? { intervalMonths: dto.intervalMonths } : {}),
+        ...(dto.features !== undefined
+          ? { features: asPlanFeatures(dto.features, asPlanFeatures(existing.features)) }
+          : {}),
+        ...(dto.maxDoctors !== undefined ? { maxDoctors: dto.maxDoctors } : {}),
+        ...(dto.maxAssistants !== undefined ? { maxAssistants: dto.maxAssistants } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+      },
+    });
+    return { ...publicPlan(row), isActive: row.isActive };
+  }
+
+  @Get("subscriptions")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async listSubscriptions(@Query("status") status?: string) {
+    const st = status?.toUpperCase();
+    const where =
+      st && ["PENDING", "ACTIVE", "PAST_DUE", "CANCELLED"].includes(st)
+        ? { status: st as SubscriptionStatus }
+        : {};
+    const rows = await this.prisma.subscription.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      include: {
+        clinic: { select: { id: true, name: true, phone: true, inviteCode: true } },
+        plan: { select: { id: true, name: true, priceBdt: true, intervalMonths: true } },
+        activatedBy: { select: { id: true, fullName: true } },
+      },
+    });
+    return rows;
+  }
+
+  @Post("subscriptions/:id/activate")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async activate(
+    @Req() req: { user: User },
+    @Param("id") id: string,
+    @Body() dto: ActivateDto
+  ) {
+    const sub = await this.prisma.subscription.findUnique({
+      where: { id },
+      include: { plan: true, clinic: true },
+    });
+    if (!sub) throw new NotFoundException("Subscription not found");
+    const months = dto.months || sub.plan.intervalMonths || 1;
+    const start = new Date();
+    const end = new Date(start);
+    end.setMonth(end.getMonth() + months);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // One ACTIVE sub per clinic — demote siblings so entitlements stay unambiguous.
+      await tx.subscription.updateMany({
+        where: {
+          clinicId: sub.clinicId,
+          status: SubscriptionStatus.ACTIVE,
+          id: { not: id },
+        },
+        data: { status: SubscriptionStatus.CANCELLED },
+      });
+      return tx.subscription.update({
+        where: { id },
+        data: {
+          status: SubscriptionStatus.ACTIVE,
+          currentPeriodStart: start,
+          currentPeriodEnd: end,
+          paymentNote: dto.paymentNote?.trim() || sub.paymentNote,
+          activatedById: req.user.id,
+          activatedAt: start,
+        },
+        include: {
+          clinic: true,
+          plan: true,
+        },
+      });
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "subscription.activate",
+        entityType: "Subscription",
+        entityId: id,
+        meta: { clinicId: sub.clinicId, planId: sub.planId, months },
+      },
+    });
+    return updated;
+  }
+
+  @Post("subscriptions/:id/cancel")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  async cancel(@Req() req: { user: User }, @Param("id") id: string) {
+    const sub = await this.prisma.subscription.findUnique({ where: { id } });
+    if (!sub) throw new NotFoundException("Subscription not found");
+    const updated = await this.prisma.subscription.update({
+      where: { id },
+      data: { status: SubscriptionStatus.CANCELLED },
+      include: { clinic: true, plan: true },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: req.user.id,
+        action: "subscription.cancel",
+        entityType: "Subscription",
+        entityId: id,
+      },
+    });
+    return updated;
+  }
+}
+
+export async function getActiveClinicSubscription(
+  prisma: PrismaService,
+  clinicId: string | null | undefined
+) {
+  if (!clinicId) return null;
+  const now = new Date();
+  return prisma.subscription.findFirst({
+    where: {
+      clinicId,
+      status: SubscriptionStatus.ACTIVE,
+      OR: [
+        { currentPeriodEnd: null },
+        { currentPeriodEnd: { gte: now } },
+      ],
+    },
+    include: { plan: true },
+    orderBy: { activatedAt: "desc" },
+  });
+}
+
+export async function assertClinicSubscriptionActive(
+  prisma: PrismaService,
+  user: { role: Role; clinicId?: string | null }
+) {
+  if (user.role === Role.SUPER_ADMIN) return;
+  // Platform ADMIN (no clinicId) is org-wide ops — not a clinic subscriber.
+  if (user.role === Role.ADMIN && !user.clinicId) return;
+  if (
+    user.role !== Role.DOCTOR &&
+    user.role !== Role.ASSISTANT &&
+    user.role !== Role.ADMIN
+  ) {
+    return;
+  }
+  if (!user.clinicId) {
+    throw new BadRequestException(
+      "No clinic on this account — register a clinic or join with an invite code"
+    );
+  }
+  const sub = await getActiveClinicSubscription(prisma, user.clinicId);
+  if (!sub) {
+    throw new BadRequestException(
+      "Clinic subscription is inactive — Super Admin must mark payment as paid"
+    );
+  }
+}
+
+@Module({ controllers: [BillingController] })
+export class BillingModule {}
