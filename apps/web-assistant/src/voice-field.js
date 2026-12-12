@@ -41,8 +41,13 @@ function extractNumber(transcript) {
 }
 
 export function applyTranscriptToControl(el, transcript) {
-  const raw = repairSpeechTranscript(String(transcript || "").trim());
+  const engineRaw = String(transcript || "").trim();
+  const raw = repairSpeechTranscript(engineRaw);
   if (!el || !raw) return false;
+  // Remember what the mic produced (pre-repair) so “Save spelling” can teach from one Name field.
+  if (el.tagName !== "SELECT" && el.type !== "number") {
+    el.dataset.voiceLastHeard = engineRaw;
+  }
 
   if (el.tagName === "SELECT") {
     const sex = el.name === "sex" || el.dataset.voiceMode === "sex" ? normalizeSex(raw) : null;

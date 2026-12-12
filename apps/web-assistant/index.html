@@ -282,14 +282,8 @@
         </div>
         <div class="card">
           <h3>Register patient</h3>
-          <p class="voice-tip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically. Works in the desktop app and Chromium browsers; allow the mic once if prompted. Built-in BD name repairs (e.g. Murshid→Morshed); teach more below if the mic keeps misspelling.</p>
+          <p class="voice-tip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically. If the name spelling is wrong, edit it in the Name box, then click <strong>Save spelling</strong> so next time the mic learns that fix.</p>
           <p id="voice-tip" class="voice-tip error" hidden>Voice dictation needs a microphone (desktop panel or Chromium). Check OS mic privacy settings if it fails.</p>
-          <form id="voice-teach" class="row row-register" style="margin-top:8px">
-            <label class="field"><span>Mic wrote</span><input name="heard" placeholder="Murshid" autocomplete="off" /></label>
-            <label class="field"><span>Correct spelling</span><input name="wanted" placeholder="Morshed" autocomplete="off" /></label>
-            <div class="field-action"><span>Teach</span><button type="submit">Save spelling</button></div>
-          </form>
-          <p id="voice-teach-msg" class="muted"></p>
           <form id="create-patient" class="row row-register">
             <label class="field"><span>Name</span><input name="name" required placeholder="Karim Hossain" /></label>
             <label class="field"><span>Phone</span><input name="phone" placeholder="+8801811000001" /></label>
@@ -305,6 +299,7 @@
             </label>
             <div class="field-action">
               <span>Action</span>
+              <button type="button" id="save-name-spelling" class="secondary" title="Remember mic misspelling → your corrected Name">Save spelling</button>
               <button type="submit">Create patient</button>
             </div>
           </form>
