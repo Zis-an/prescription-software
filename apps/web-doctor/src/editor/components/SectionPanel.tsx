@@ -75,7 +75,7 @@ export const SectionPanel = observer(function SectionPanel() {
         <h2 id={titleId} ref={head} tabIndex={-1}>
           {mod.def.title}
           {count > 0 && <span className="rxe-count"> {count}</span>}
-          <span className="rxe-muted"> · Alt {mod.def.shortcut}</span>
+          <span className="rxe-shortcut"> · Alt {mod.def.shortcut}</span>
         </h2>
         <div className="rxe-panel-tabs" role="tablist" aria-label={`${mod.def.title} tabs`}>
           <button

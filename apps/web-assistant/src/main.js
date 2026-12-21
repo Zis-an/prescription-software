@@ -336,10 +336,18 @@ async function fillPatients(q) {
   const raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
   const patients = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
   const today = new Map(queueRows.map((r) => [r.patientId || r.patient?.id, r]));
+  const needle = query.toLowerCase();
   const ranked = [...patients].sort((a, b) => {
-    const ad = String(today.get(a.id)?.status || "").toLowerCase() === "done" ? 1 : 0;
-    const bd = String(today.get(b.id)?.status || "").toLowerCase() === "done" ? 1 : 0;
-    return ad - bd;
+    const rank = (p) => {
+      const status = String(today.get(p.id)?.status || "").toLowerCase();
+      const name = String(p.name || "").toLowerCase();
+      const phone = String(p.phone || "");
+      let score = 0;
+      if (status === "done" || status === "skipped") score += 4;
+      if (!(name.startsWith(needle) || phone.includes(query))) score += 2;
+      return score;
+    };
+    return rank(a) - rank(b);
   });
   const select = document.getElementById("patient");
   select.innerHTML = ranked
