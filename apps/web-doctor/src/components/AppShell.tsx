@@ -21,7 +21,7 @@ import {
   subscribe,
   type SyncStatus,
 } from "../sync/engine";
-import { ChamberMenu, DoctorMenu, SyncMenu } from "./HeaderMenus";
+import { ChamberMenu, DoctorMenu, MoreMenu, SyncMenu } from "./HeaderMenus";
 import { HelperDock } from "./HelperDock";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
 
@@ -151,22 +151,18 @@ export function AppShell() {
           <NavLink to="/patients" className={({ isActive }) => (isActive ? "active" : "")}>
             {tr("navPatients")}
           </NavLink>
-          {org.features.library ? (
-            <NavLink to="/library" className={({ isActive }) => (isActive ? "active" : "")}>
-              {tr("navLibrary")}
-            </NavLink>
-          ) : null}
-          <NavLink to="/print-profiles" className={({ isActive }) => (isActive ? "active" : "")}>
-            {tr("navPrintProfiles")}
-          </NavLink>
-          <NavLink to="/assistants" className={({ isActive }) => (isActive ? "active" : "")}>
-            {tr("navAssistants")}
-          </NavLink>
-          <NavLink to="/chambers" className={({ isActive }) => (isActive ? "active" : "")}>
-            {tr("navChambers")}
-          </NavLink>
+          <MoreMenu library={org.features.library} />
         </nav>
         <div className="hdr-tools">
+          {org.features.helper ? (
+            <button
+              type="button"
+              className="hdr-btn"
+              onClick={() => window.dispatchEvent(new Event("cos:toggle-support"))}
+            >
+              {tr("navSupport")}
+            </button>
+          ) : null}
           <SyncMenu sync={sync} onSync={syncNow} />
           <ChamberMenu
             session={session}

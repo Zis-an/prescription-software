@@ -118,6 +118,14 @@
         text-transform: uppercase;
         letter-spacing: 0.02em;
       }
+      body:not(.voice-on) .voice-mic,
+      body:not(.voice-on) #save-name-spelling,
+      body:not(.voice-on) .voice-tip-wrap { display: none; }
+      #sync-badge {
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #b7e8d6;
+      }
       .voice-mic {
         height: 26px;
         padding: 0 8px;
@@ -342,6 +350,7 @@
           </select>
         </label>
         <div class="header-user" id="header-user" hidden>
+          <div id="sync-badge" role="status">Online</div>
           <div id="who"></div>
           <button type="button" class="ghost" id="logout" data-i18n="logout" data-i18n-title="logoutTitle" title="Sign out of assistant desk">
             Log out
@@ -374,8 +383,24 @@
           </div>
         </div>
         <div class="card">
-          <h3 class="card-title"><span data-i18n="register">Register patient</span><span data-tip="register"></span></h3>
-          <p class="voice-tip"><span data-i18n="voiceTip">Click <strong>Mic</strong> on a field (or Alt+M while focused), speak with your headset — name, age, sex, phone, vitals, etc. fill in automatically. Shift+click Mic to switch English / বাংলা. If the name spelling is wrong, edit Name, then Save spelling.</span> <span data-tip="voice"></span></p>
+          <h3 class="card-title" id="queue-title"><span data-i18n="todaysQueue">Today’s queue</span><span data-tip="queue"></span></h3>
+          <p id="queue-count" class="muted"></p>
+          <table>
+            <thead><tr>
+              <th data-i18n="thSerial">#</th>
+              <th data-i18n="thPatient">Patient</th>
+              <th data-i18n="thPhone">Phone</th>
+              <th data-i18n="thFee">Fee</th>
+              <th data-i18n="thStatus">Status</th>
+              <th></th>
+            </tr></thead>
+            <tbody id="queue-body"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3 class="card-title"><span data-i18n="register">New patient</span><span data-tip="register"></span></h3>
+          <p class="voice-tip-wrap"><span class="voice-tip"><span data-i18n="voiceTip">Click Mic on a field, speak, then Give serial. Save spelling if the name is wrong.</span> <span data-tip="voice"></span></span></p>
+          <p class="muted" data-i18n="newPatientHint">Name, phone, age, sex. Then Give serial.</p>
           <p id="voice-tip" class="voice-tip error" hidden data-i18n="voiceTipError">Voice dictation needs a microphone (desktop panel or Chromium). Check OS mic privacy settings if it fails.</p>
           <form id="create-patient" class="row row-register">
             <label class="field"><span data-i18n="name">Name</span><input name="name" required placeholder="Karim Hossain" /></label>
@@ -392,14 +417,16 @@
             </label>
             <div class="field-action">
               <span data-i18n="action">Action</span>
+              <button type="button" id="use-voice" class="ghost" data-i18n="useVoice">Use voice</button>
               <button type="button" id="save-name-spelling" class="secondary" data-i18n="saveSpelling" title="Remember mic misspelling → your corrected Name">Save spelling</button>
-              <button type="submit" data-i18n="createPatient">Create patient</button>
+              <button type="submit" data-i18n="createPatient">Give serial</button>
             </div>
           </form>
           <p id="create-msg" class="muted"></p>
         </div>
         <div class="card">
-          <h3 class="card-title"><span data-i18n="addToQueue">Add to queue</span><span data-tip="addQueue"></span></h3>
+          <h3 class="card-title"><span data-i18n="addToQueue">Returning patient</span><span data-tip="addQueue"></span></h3>
+          <p class="muted" data-i18n="returningHint">Each match shows name, phone, age, and today’s status.</p>
           <form id="add-form" class="row row-queue">
             <label class="field"><span data-i18n="patientSearch">Patient search</span><input id="pq" placeholder="Name or phone" value="Karim" /></label>
             <label class="field">
@@ -411,23 +438,10 @@
             <label class="field"><span data-i18n="pulse">Pulse</span><input name="pulse" placeholder="78" /></label>
             <div class="field-action">
               <span data-i18n="action">Action</span>
-              <button type="submit" data-i18n="assignSerial">Assign serial</button>
+              <button type="submit" data-i18n="assignSerial">Give serial</button>
             </div>
           </form>
-        </div>
-        <div class="card">
-          <h3 class="card-title"><span data-i18n="todaysQueue">Today’s queue</span><span data-tip="queue"></span></h3>
-          <table>
-            <thead><tr>
-              <th data-i18n="thSerial">#</th>
-              <th data-i18n="thPatient">Patient</th>
-              <th data-i18n="thPhone">Phone</th>
-              <th data-i18n="thFee">Fee</th>
-              <th data-i18n="thStatus">Status</th>
-              <th></th>
-            </tr></thead>
-            <tbody id="queue-body"></tbody>
-          </table>
+          <p id="desk-msg" class="muted"></p>
         </div>
       </div>
     </main>

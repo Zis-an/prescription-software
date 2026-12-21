@@ -88,9 +88,10 @@ Header (always available after login):
 
 | Control | Purpose |
 |---|---|
-| **Workbench** | Single-screen Rx composer |
+| **Rx editor** | Today’s prescription pad |
 | **Patients** | Master patient registry |
-| **Queue** | Today’s serial list + vitals |
+| **More** | Library, print profiles, assistants, chambers |
+| **Today’s serial** | Waiting list inside the Rx editor |
 | Chamber pill | Active chamber name + your BMDC |
 | Sync chip | Online · synced / Offline |
 | **Sign out** | Back to login |
@@ -98,9 +99,9 @@ Header (always available after login):
 ### 2.2 Daily chamber routine
 
 1. Confirm **active chamber** on the header pill (pad branding and fees follow this chamber).
-2. Open **Queue** — see Waiting / Current / Done.
-3. Select the current patient → **Prescribe** / open chart on **Workbench**.
-4. Complete Rx → **Sign + print** (also **Ctrl+Enter**). Optional doctor-only allergy chips (NKDA / Penicillin / …).
+2. Open **Open today’s serial** — see Waiting / With doctor / Done.
+3. Pick the waiting patient. The prescription pad opens with that patient.
+4. Complete Rx → **Save & Print** (also **Ctrl+Enter**). Then **Next patient**. Optional doctor-only allergy chips (NKDA / Penicillin / …).
 5. After sign, WhatsApp can open with the share link and the next waiting patient can load automatically. **Share / open link** and **WhatsApp** stay available until you open another patient.
 6. Sign-in: **Remember phone & BMDC** on this PC; after one OTP, unlock with password for 30 days on that device.
 7. **Flags** chips (Pregnancy / Lactation / CKD / Hepatic) feed Phase 2 CDSS. **Labs** can be attached on the workbench; Mic **Shift+click** toggles EN/বাংলা. Only **medicine search** uses local Whisper + Ollama. Every other Mic uses Chrome/Edge. Shortcuts (?) toggles auto-WhatsApp / auto-next.

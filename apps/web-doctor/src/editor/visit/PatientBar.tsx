@@ -25,7 +25,7 @@ import { patientFacts, shortDate } from "./pastVisit";
 export const PatientBar = observer(function PatientBar() {
   const { visit, doc } = useEditor();
   const { session } = useAuth();
-  const { repeatLast, newPrescription, isSavedNow } = useVisitActions();
+  const { repeatLast, goNextPatient, isSavedNow } = useVisitActions();
   const p = visit.patient;
   const [, setDeskTick] = useState(0);
   const activeChamber =
@@ -58,7 +58,7 @@ export const PatientBar = observer(function PatientBar() {
               ? "Choose the patient to save, print or send this prescription. You can start writing first."
               : hasAssistant === "unset"
                 ? "Loading chamber desk status…"
-                : "Assistant is present — open today’s serial to prescribe. Mark Absent today under Patient if you need to add patients yourself."}
+                : "Open today’s serial, then pick the waiting patient."}
           </span>
         </div>
         <button
@@ -67,7 +67,7 @@ export const PatientBar = observer(function PatientBar() {
           onClick={() => visit.open("patient")}
           aria-keyshortcuts="F2"
         >
-          {solo ? "Search or select patient" : "Today’s serial"}
+          {solo ? "Search or select patient" : "Open today’s serial"}
         </button>
         {solo ? (
           <button type="button" className="rxe-btn rxe-btn-lg" onClick={() => visit.open("patientNew")}>
@@ -133,20 +133,20 @@ export const PatientBar = observer(function PatientBar() {
         </button>
         <button
           type="button"
-          className="rxe-btn"
-          title="Clear and start the next patient"
+          className="rxe-btn is-primary"
+          title="Open the next waiting patient"
           onClick={() => {
             void (async () => {
               if (
                 doc.isEmpty ||
                 isSavedNow() ||
-                (await getDialog().confirm("This prescription is not saved. Clear it and start a new one?", {
+                (await getDialog().confirm("This prescription is not saved. Leave it and open the next patient?", {
                   title: "Next patient",
-                  confirmText: "Clear",
+                  confirmText: "Next patient",
                   danger: true,
                 }))
               ) {
-                newPrescription();
+                await goNextPatient();
               }
             })();
           }}

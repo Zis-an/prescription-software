@@ -130,6 +130,34 @@ export function useVisitActions() {
       visit.open("patient");
     };
 
+    /** After this visit, open the next Waiting serial. If nobody is waiting, ask who is next. */
+    const goNextPatient = async () => {
+      if (visit.patient) void deleteDraft(doctorId, visit.patient.id);
+      const currentId = visit.patient?.id;
+      doc.clear();
+      visit.setPatient(null);
+      forgetOpenVisit(doctorId);
+      visit.startFrom(null);
+      ui.close();
+      if (!chamberId || doctorDoesOwnIntake(chamberId)) {
+        visit.open("patient");
+        return;
+      }
+      try {
+        const rows = await api.listQueue(chamberId);
+        const next = rows.find(
+          (row) => row.status === "waiting" && row.patient && row.patient.id !== currentId
+        );
+        if (next?.patient) {
+          selectPatient(next.patient, next);
+          return;
+        }
+      } catch {
+        /* The serial list is the fallback when the queue cannot be read. */
+      }
+      visit.open("patient");
+    };
+
     const repeatLast = () => {
       const last = visit.lastVisit;
       if (!last) return;
@@ -368,6 +396,6 @@ export function useVisitActions() {
       visit.offerDraft(null);
     };
 
-    return { startFromChart, resumeVisit, selectPatient, newPrescription, repeatLast, save, print, saveAndPrint, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
+    return { startFromChart, resumeVisit, selectPatient, newPrescription, goNextPatient, repeatLast, save, print, saveAndPrint, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
   }, [doc, ui, visit, doctorId, chamberId, chamber, doctor, toast, locale]);
 }

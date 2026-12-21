@@ -28,7 +28,15 @@ const STR = {
     refreshTip:
       "Reload today’s queue for the selected chamber from the server. Use after another desk adds patients, or if the list looks stale.",
     chamberTip: "Pick the chamber desk you are working. Queue and new serials belong to this chamber only.",
-    register: "Register patient",
+    register: "New patient",
+    newPatientHint: "Name, phone, age, sex. Then Give serial.",
+    returningHint: "Each match shows name, phone, age, and today’s status.",
+    useVoice: "Use voice",
+    voiceOff: "Voice off",
+    statusWaiting: "Waiting",
+    statusWithDoctor: "With doctor",
+    statusDone: "Done",
+    btnWithDoctor: "With doctor",
     registerTip:
       "Creates the patient and assigns today’s serial for this chamber. The doctor queue updates within a few seconds.",
     voiceTip:
@@ -43,8 +51,8 @@ const STR = {
     sexFemale: "Female",
     sexOthers: "Others",
     saveSpelling: "Save spelling",
-    createPatient: "Create patient",
-    addToQueue: "Add to queue",
+    createPatient: "Give serial",
+    addToQueue: "Returning patient",
     addTip:
       "Search any existing patient by name or phone (including prior visits), set fee and vitals, then Assign serial onto today’s waiting list for this chamber.",
     patientSearch: "Patient search",
@@ -52,7 +60,7 @@ const STR = {
     fee: "Fee (BDT)",
     bp: "BP",
     pulse: "Pulse",
-    assignSerial: "Assign serial",
+    assignSerial: "Give serial",
     todaysQueue: "Today’s queue",
     queueTip:
       "Patients checked in today for this chamber. Current = with doctor now; Done = finished. Refresh after changes from another desk.",
@@ -83,7 +91,15 @@ const STR = {
     refreshTip:
       "নির্বাচিত চেম্বারের আজকের কিউ সার্ভার থেকে আবার লোড করে। অন্য ডেস্ক রোগী যোগ করলে বা তালিকা পুরনো মনে হলে চাপুন।",
     chamberTip: "যে চেম্বারে কাজ করছেন সেটি বেছে নিন। কিউ ও নতুন সিরিয়াল শুধু এই চেম্বারের।",
-    register: "রোগী নিবন্ধন",
+    register: "নতুন রোগী",
+    newPatientHint: "নাম, ফোন, বয়স, লিঙ্গ। তারপর সিরিয়াল দিন।",
+    returningHint: "প্রতিটি মিল নাম, ফোন, বয়স ও আজকের অবস্থা দেখায়।",
+    useVoice: "ভয়েস চালু",
+    voiceOff: "ভয়েস বন্ধ",
+    statusWaiting: "অপেক্ষমাণ",
+    statusWithDoctor: "ডাক্তারের কাছে",
+    statusDone: "শেষ",
+    btnWithDoctor: "ডাক্তারের কাছে",
     registerTip:
       "রোগী তৈরি করে এই চেম্বারে আজকের সিরিয়াল দেয়। ডাক্তারের কিউ কয়েক সেকেন্ডে আপডেট হয়।",
     voiceTip:
@@ -98,8 +114,8 @@ const STR = {
     sexFemale: "মহিলা",
     sexOthers: "অন্যান্য",
     saveSpelling: "বানান সংরক্ষণ",
-    createPatient: "রোগী তৈরি",
-    addToQueue: "কিউতে যোগ",
+    createPatient: "সিরিয়াল দিন",
+    addToQueue: "ফিরতি রোগী",
     addTip:
       "নাম বা ফোন দিয়ে যেকোনো আগের রোগী খুঁজুন (আগের ভিজিটসহ), ফি ও ভাইটালস দিন, Assign serial চাপলে আজকের অপেক্ষমাণ তালিকায় যাবে।",
     patientSearch: "রোগী খোঁজা",

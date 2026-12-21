@@ -744,6 +744,11 @@ kbd {
   background: var(--brand);
 }
 
+.app-nav .hdr-menu {
+  display: inline-flex;
+  align-items: center;
+}
+
 .app-nav a:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -4px;
@@ -2783,7 +2788,11 @@ kbd {
 
 /* —— Helper dock —— */
 .helper-fab {
-  position: fixed;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
   right: 20px;
   bottom: 20px;
   z-index: 50;
@@ -2798,6 +2807,9 @@ kbd {
   background: var(--brand);
   box-shadow: var(--shadow);
   cursor: pointer;
+  height: 1px;
+  padding: 0;
+  border: 0;
 }
 
 .helper-fab:hover {
@@ -2813,7 +2825,8 @@ kbd {
 .helper-dock {
   position: fixed;
   right: 20px;
-  bottom: 62px;
+  top: 72px;
+  bottom: auto;
   z-index: 50;
   width: min(420px, calc(100vw - 24px));
   height: min(620px, calc(100vh - 100px));

@@ -19,7 +19,7 @@ export const DraftBanner = observer(function DraftBanner() {
   return (
     <div className="rxe-draft" role="status">
       <span>
-        Unsaved prescription for <strong>{d.patient.name}</strong> from {when(d.savedAt)}.
+        Old unsaved prescription from {when(d.savedAt)}. Today’s vitals are already on the pad.
       </span>
       <span className="rxe-draft-actions">
         <button type="button" className="rxe-btn is-primary" onClick={restoreDraft}>

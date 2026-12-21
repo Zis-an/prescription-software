@@ -57,6 +57,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
   const [quickShown, setQuickShown] = useState(QUICK_PAGE);
   const [genericModeState, setGenericModeState] = useState(lastGenericMode);
   const [picked, setPicked] = useState<Generic | null>(null);
+  const [chipsReady, setChipsReady] = useState(false);
   const usageTick = useSyncExternalStore(subscribeUsage, getUsageVersion);
   const input = useRef<HTMLInputElement>(null);
   /** True while the same-generic question is open, so a second Enter adds nothing. */
@@ -302,7 +303,9 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
           onChange={(e) => {
             setQuery(e.target.value);
             setCursor(0);
+            setChipsReady(true);
           }}
+          onPointerDown={() => setChipsReady(true)}
           onKeyDown={onKeyDown}
         />
         {loading && <span className="rxe-muted rxe-addbox-status">Searching…</span>}
@@ -374,7 +377,10 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
       {!genericMode && q.length > 0 && q.length < 2 && <p className="rxe-muted">Type at least 2 letters.</p>}
 
       {/* Empty box: suggested medicines (brand mode) or common generics (generic mode). */}
-      {!q && !genericMode && quickAll.length > 0 && (
+      {!q && !chipsReady && (
+        <p className="rxe-muted">Type a medicine name.</p>
+      )}
+      {!q && chipsReady && !genericMode && quickAll.length > 0 && (
         <div className="rxe-quick">
           <span className="rxe-quick-label">{quickAll.some((m) => m.used) ? "Your most used, then suggested" : "Suggested"}</span>
           <div className="rxe-chips">
@@ -395,7 +401,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
           )}
         </div>
       )}
-      {!q && genericMode && !picked && generics.length > 0 && (
+      {!q && chipsReady && genericMode && !picked && generics.length > 0 && (
         <div className="rxe-quick">
           <span className="rxe-quick-label">Common generics: pick one to see its medicines</span>
           <div className="rxe-chips">

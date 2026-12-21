@@ -152,6 +152,12 @@ export function HelperDock() {
   const busyRef = useRef(false);
 
   useEffect(() => {
+    const toggle = () => setOpen((v) => !v);
+    window.addEventListener("cos:toggle-support", toggle);
+    return () => window.removeEventListener("cos:toggle-support", toggle);
+  }, []);
+
+  useEffect(() => {
     if (!open) {
       stopSpeaking();
       stopListening();

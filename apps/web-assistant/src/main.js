@@ -95,21 +95,17 @@ async function loadOrgPublic() {
 }
 
 (function syncBadge() {
-  const el = document.createElement("div");
-  el.id = "sync-badge";
-  // pointer-events:none — must not cover Assign serial / queue actions (bottom-right).
-  el.style.cssText =
-    "position:fixed;bottom:12px;left:12px;background:#fff;border:1px solid #d7e2dd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;z-index:50;pointer-events:none";
-  document.body.appendChild(el);
+  const el = document.getElementById("sync-badge");
+  if (!el) return;
   async function tick() {
     try {
       const h = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(2000) });
       if (!h.ok) throw new Error("down");
-      el.textContent = "Online · sync ready";
-      el.style.color = "#027a48";
+      el.textContent = "Online";
+      el.style.color = "#b7e8d6";
     } catch {
-      el.textContent = "Offline · API unreachable";
-      el.style.color = "#b42318";
+      el.textContent = "Offline";
+      el.style.color = "#ffd0cb";
     }
   }
   tick();
@@ -220,24 +216,57 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   }
 });
 
+let queueRows = [];
+
+function statusLabel(status) {
+  const s = String(status || "").toLowerCase();
+  if (s === "current") return t(uiLocale, "statusWithDoctor");
+  if (s === "done") return t(uiLocale, "statusDone");
+  if (s === "skipped") return t(uiLocale, "statusDone");
+  return t(uiLocale, "statusWaiting");
+}
+
+function nextWaitingName(rows) {
+  const next = rows.find((r) => String(r.status).toLowerCase() === "waiting");
+  return next?.patient?.name || "";
+}
+
+function queueAction(r) {
+  const s = String(r.status || "").toLowerCase();
+  if (s === "waiting") {
+    return `<button type="button" class="secondary" data-id="${r.id}" data-status="current">${t(uiLocale, "btnWithDoctor")}</button>`;
+  }
+  if (s === "current") {
+    return `<button type="button" data-id="${r.id}" data-status="done">${t(uiLocale, "btnDone")}</button>`;
+  }
+  return "";
+}
+
 async function refreshQueue() {
   const chamberId = document.getElementById("chamber").value;
   if (!chamberId) return;
   const rows = await api(`/queue?chamberId=${chamberId}`);
-  const currentLabel = t(uiLocale, "btnCurrent");
-  const doneLabel = t(uiLocale, "btnDone");
-  document.getElementById("queue-body").innerHTML = rows
+  queueRows = Array.isArray(rows) ? rows : [];
+  const waiting = queueRows.filter((r) => String(r.status).toLowerCase() === "waiting").length;
+  const withDoctor = queueRows.filter((r) => String(r.status).toLowerCase() === "current").length;
+  const count = document.getElementById("queue-count");
+  if (count) {
+    count.textContent =
+      uiLocale === "bn"
+        ? `${waiting} জন অপেক্ষমাণ · ${withDoctor} জন ডাক্তারের কাছে`
+        : `${waiting} waiting · ${withDoctor} with doctor`;
+  }
+  document.getElementById("queue-body").innerHTML = queueRows
     .map(
       (r) => `<tr>
       <td>${r.serial}</td>
       <td>${r.patient.name}</td>
       <td>${r.patient.phone || "—"}</td>
       <td>${r.feeBdt ?? "—"}</td>
-      <td>${r.status}</td>
+      <td>${statusLabel(r.status)}</td>
       <td>
         <div class="actions">
-          <button type="button" class="secondary" data-id="${r.id}" data-status="current">${currentLabel}</button>
-          <button type="button" data-id="${r.id}" data-status="done">${doneLabel}</button>
+          ${queueAction(r)}
         </div>
       </td>
     </tr>`
@@ -287,6 +316,12 @@ document.getElementById("chamber").addEventListener("change", () => {
 function refreshUiChrome() {
   applyUiLocale(uiLocale);
   mountSectionTips(document, () => uiLocale);
+  const voiceBtn = document.getElementById("use-voice");
+  if (voiceBtn) {
+    voiceBtn.textContent = document.body.classList.contains("voice-on")
+      ? t(uiLocale, "voiceOff")
+      : t(uiLocale, "useVoice");
+  }
 }
 
 document.getElementById("ui-locale")?.addEventListener("change", (e) => {
@@ -300,9 +335,24 @@ async function fillPatients(q) {
   if (query.length < 2) return;
   const raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
   const patients = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
-  document.getElementById("patient").innerHTML = patients
-    .map((p) => `<option value="${p.id}">${p.name} · ${p.phone || "no phone"}</option>`)
+  const today = new Map(queueRows.map((r) => [r.patientId || r.patient?.id, r]));
+  const ranked = [...patients].sort((a, b) => {
+    const ad = String(today.get(a.id)?.status || "").toLowerCase() === "done" ? 1 : 0;
+    const bd = String(today.get(b.id)?.status || "").toLowerCase() === "done" ? 1 : 0;
+    return ad - bd;
+  });
+  const select = document.getElementById("patient");
+  select.innerHTML = ranked
+    .map((p) => {
+      const row = today.get(p.id);
+      const age = p.ageYears != null ? `${p.ageYears} y` : "";
+      const status = row ? statusLabel(row.status) : "";
+      const bits = [p.name, p.phone || "no phone", age, status].filter(Boolean);
+      return `<option value="${p.id}">${bits.join(" · ")}</option>`;
+    })
     .join("");
+  const preferred = ranked.find((p) => String(today.get(p.id)?.status || "").toLowerCase() !== "done") || ranked[0];
+  if (preferred) select.value = preferred.id;
 }
 
 let searchTimer;
@@ -353,11 +403,12 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
         patientId: created.id,
       }),
     });
-    msg.textContent = `Created ${created.name} · serial #${queued.serial} — on doctor queue now.`;
-    document.getElementById("pq").value = created.name;
-    await fillPatients(created.name);
     e.target.reset();
     await refreshQueue();
+    const next = nextWaitingName(queueRows);
+    msg.textContent = next
+      ? `Serial ${queued.serial} given for ${created.name}. Next waiting: ${next}.`
+      : `Serial ${queued.serial} given for ${created.name}.`;
   } catch (ex) {
     msg.textContent = ex.message;
   }
@@ -386,10 +437,21 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
       }),
     });
     e.target.reset();
+    document.getElementById("pq").value = "";
+    document.getElementById("patient").innerHTML = "";
     await refreshQueue();
+    const desk = document.getElementById("desk-msg");
+    const next = nextWaitingName(queueRows);
+    if (desk) desk.textContent = next ? `Serial given. Next waiting: ${next}.` : "Serial given.";
   } catch (ex) {
     alert(ex instanceof Error ? ex.message : "Could not add to queue");
   }
+});
+
+document.getElementById("use-voice")?.addEventListener("click", () => {
+  const on = document.body.classList.toggle("voice-on");
+  const btn = document.getElementById("use-voice");
+  if (btn) btn.textContent = on ? t(uiLocale, "voiceOff") : t(uiLocale, "useVoice");
 });
 
 document.getElementById("save-name-spelling")?.addEventListener("click", () => {

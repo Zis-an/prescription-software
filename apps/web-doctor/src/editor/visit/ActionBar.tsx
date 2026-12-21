@@ -21,6 +21,7 @@ export const ActionBar = observer(function ActionBar() {
   if (savedNow) status = `Saved · verify code ${visit.saved?.verifyCode ?? "—"}`;
   else if (changed) status = "Changed after saving: save again to keep the changes";
   else if (doc.isEmpty) status = "Empty prescription";
+  else if (!doc.hasWriting) status = "Not saved yet";
   else status = `Not saved · ${n} ${n === 1 ? "item" : "items"}`;
 
   return (

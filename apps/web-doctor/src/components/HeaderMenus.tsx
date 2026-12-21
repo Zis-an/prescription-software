@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { DoctorSession } from "../api/types";
 import { useLocale, useT } from "../lib/i18n";
 import { labelForChip, type SyncStatus } from "../sync/engine";
@@ -74,6 +74,44 @@ function HeaderMenu({
         </div>
       )}
     </div>
+  );
+}
+
+/** Pages used less often than the day's prescribing: kept one click inside More. */
+export function MoreMenu({ library }: { library: boolean }) {
+  const tr = useT();
+  const { pathname } = useLocation();
+  const here = ["/library", "/print-profiles", "/assistants", "/chambers"].some((path) => pathname.startsWith(path));
+  return (
+    <HeaderMenu
+      label={tr("navMore")}
+      className={here ? "is-on" : ""}
+      button={
+        <>
+          {tr("navMore")}
+          <Caret />
+        </>
+      }
+    >
+      {(close) => (
+        <>
+          {library ? (
+            <Link to="/library" className="hdr-item" onClick={close}>
+              {tr("navLibrary")}
+            </Link>
+          ) : null}
+          <Link to="/print-profiles" className="hdr-item" onClick={close}>
+            {tr("navPrintProfiles")}
+          </Link>
+          <Link to="/assistants" className="hdr-item" onClick={close}>
+            {tr("navAssistants")}
+          </Link>
+          <Link to="/chambers" className="hdr-item" onClick={close}>
+            {tr("navChambers")}
+          </Link>
+        </>
+      )}
+    </HeaderMenu>
   );
 }
 

@@ -117,6 +117,7 @@ const PatientDrawerOpen = observer(function PatientDrawerOpen({ initialTab }: { 
           </button>
         </header>
         <div className="rxe-side-drawer-body">
+          {tab === "find" ? <FindPatient solo={solo} onNew={() => setTab("new")} /> : solo ? <NewPatient /> : null}
           <ChamberIntakePrefs
             key={`${chamberId}-${prefTick}`}
             chamberId={chamberId}
@@ -125,7 +126,6 @@ const PatientDrawerOpen = observer(function PatientDrawerOpen({ initialTab }: { 
             solo={solo}
             onChange={bump}
           />
-          {tab === "find" ? <FindPatient solo={solo} onNew={() => setTab("new")} /> : solo ? <NewPatient /> : null}
         </div>
       </div>
     </div>
@@ -408,7 +408,7 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
 
       {queueShown.length > 0 && (
         <section>
-          <h3 className="rxe-list-title">{solo ? "Seen / started today" : "Waiting for you"}</h3>
+          <h3 className="rxe-list-title">{solo ? "Seen / started today" : "Pick the next waiting patient"}</h3>
           <ul className="rxe-patient-list">
             {queueShown.map((r) => (
               <li key={r.id}>

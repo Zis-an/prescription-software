@@ -29,9 +29,6 @@ export const SectionCard = observer(function SectionCard({ sectionKey }: { secti
           {def.title}
           {count > 0 && <span className="rxe-count">{count}</span>}
         </h2>
-        <span className="rxe-shortcut" aria-hidden="true">
-          Alt {def.shortcut}
-        </span>
         <button
           type="button"
           className="rxe-plus"
@@ -46,7 +43,11 @@ export const SectionCard = observer(function SectionCard({ sectionKey }: { secti
 
       {count === 0 && (
         <button type="button" className="rxe-empty-line" onClick={() => ui.open(sectionKey, "list")}>
-          Click + to add {def.title.toLowerCase()}
+          {sectionKey === "rx"
+            ? "Type a medicine name"
+            : sectionKey === "cc"
+              ? "Start with the complaint"
+              : "Add if needed"}
         </button>
       )}
 
