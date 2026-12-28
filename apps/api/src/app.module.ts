@@ -25,6 +25,7 @@ import { NotifyModule } from "./notify/notify.module";
 import { PatientsModule } from "./patients/patients.module";
 import { PrescriptionsModule } from "./prescriptions/prescriptions.module";
 import { PresetsModule } from "./presets/presets.module";
+import { PrintModule } from "./print/print.module";
 import { PrintProfilesModule } from "./print-profiles/print-profiles.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { RealtimeModule } from "./realtime/realtime.module";
@@ -50,6 +51,7 @@ import { VisitFeesModule } from "./visit-fees/visit-fees.module";
     AppointmentsModule,
     AnatomyModule,
     PrintProfilesModule,
+    PrintModule,
     PresetsModule,
     MedicinesModule,
     ChambersModule,
