@@ -90,7 +90,7 @@ export function clearAuth() {
   void import("../lib/orgControls").then((m) => m.clearOrgPublicCache?.());
 }
 
-export async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T = unknown>(path: string, options: RequestInit = {}, as: "json" | "blob" = "json"): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...((options.headers as Record<string, string>) || {}),
@@ -133,6 +133,7 @@ export async function request<T = unknown>(path: string, options: RequestInit = 
     throw new Error(finalMsg);
   }
   if (res.status === 204) return null as T;
+  if (as === "blob") return (await res.blob()) as T;
   const text = await res.text();
   if (!text) return null as T;
   try {

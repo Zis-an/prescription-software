@@ -74,12 +74,12 @@ export class EditorRoot {
         offer: this.visit.draftOffer || this.visit.draftChecking,
         json: JSON.stringify(this.doc.content),
         writing: this.doc.hasWriting,
-        savedSnap: this.visit.saved?.snapshot,
+        saved: this.visit.saved,
       }),
-      ({ patient, offer, json, writing, savedSnap }) => {
+      ({ patient, offer, json, writing, saved }) => {
         if (!patient || offer) return;
-        if (!writing || savedSnap === json) void deleteDraft(this.doctorId, patient.id);
-        else void putDraft(this.doctorId, patient, JSON.parse(json) as RxContentV2);
+        if (!writing || saved?.snapshot === json) void deleteDraft(this.doctorId, patient.id);
+        else void putDraft(this.doctorId, patient, JSON.parse(json) as RxContentV2, saved);
       },
       { delay: 800 },
     );

@@ -19,13 +19,12 @@ import { patientFacts, shortDate } from "./pastVisit";
 
 /**
  * Top of the editor: the patient, or (before one is chosen) buttons to
- * search for one or add a new one. With a patient: allergies, conditions,
- * last visit and "Repeat last visit".
+ * search for one or add a new one. With a patient: allergies, conditions
+ * and last visit.
  */
 export const PatientBar = observer(function PatientBar() {
-  const { visit, doc } = useEditor();
+  const { visit } = useEditor();
   const { session } = useAuth();
-  const { repeatLast, newPrescription, isSavedNow } = useVisitActions();
   const p = visit.patient;
   const [, setDeskTick] = useState(0);
   const activeChamber =
@@ -63,14 +62,14 @@ export const PatientBar = observer(function PatientBar() {
         </div>
         <button
           type="button"
-          className="rxe-btn is-primary rxe-btn-lg"
+          className="rxe-btn is-primary"
           onClick={() => visit.open("patient")}
           aria-keyshortcuts="F2"
         >
           {solo ? "Search or select patient" : "Today’s serial"}
         </button>
         {solo ? (
-          <button type="button" className="rxe-btn rxe-btn-lg" onClick={() => visit.open("patientNew")}>
+          <button type="button" className="rxe-btn" onClick={() => visit.open("patientNew")}>
             + Add patient
           </button>
         ) : null}
@@ -81,14 +80,11 @@ export const PatientBar = observer(function PatientBar() {
   const last = visit.lastVisit;
   return (
     <div className="rxe-patientbar">
-      <span className="rxe-avatar is-lg" aria-hidden="true">
-        {p.name.trim().charAt(0).toUpperCase() || "?"}
-      </span>
       <div className="rxe-patientbar-main">
         <div className="rxe-patientbar-line">
           <h1 className="rxe-patient-name">{p.name}</h1>
           <span className="rxe-patient-facts">{patientFacts(p)}</span>
-          {p.phone && <span className="rxe-patient-facts">· {p.phone}</span>}
+          {p.phone && <span className="rxe-patient-facts">{p.phone}</span>}
           {visit.queueRow && <span className="rxe-serial-tag">Serial {visit.queueRow.serial}</span>}
         </div>
         <div className="rxe-patientbar-line is-small">
@@ -99,61 +95,34 @@ export const PatientBar = observer(function PatientBar() {
           ) : last ? (
             <span className="rxe-muted">
               Last visit {shortDate(last.authoredOn)}
-              {last.diagnosis ? `: ${last.diagnosis.split("\n")[0]}` : ""} · {visit.pastRx.length} past
+              {last.diagnosis ? `: ${last.diagnosis.split("\n")[0]}` : ""}, {visit.pastRx.length} past
             </span>
           ) : (
             <span className="rxe-muted">First visit</span>
           )}
         </div>
       </div>
-      <div className="rxe-patientbar-actions">
-        {last && (
-          <button
-            type="button"
-            className="rxe-btn"
-            onClick={() => {
-              void (async () => {
-                if (
-                  doc.isEmpty ||
-                  (await getDialog().confirm("Replace what is written now with the last visit's prescription?", {
-                    title: "Repeat last visit",
-                    confirmText: "Replace",
-                  }))
-                ) {
-                  repeatLast();
-                }
-              })();
-            }}
-          >
-            Repeat last visit
-          </button>
-        )}
-        <button type="button" className="rxe-btn" onClick={() => visit.open("patient")} aria-keyshortcuts="F2">
-          Change patient
-        </button>
-        <button
-          type="button"
-          className="rxe-btn"
-          title="Clear and start the next patient"
-          onClick={() => {
-            void (async () => {
-              if (
-                doc.isEmpty ||
-                isSavedNow() ||
-                (await getDialog().confirm("This prescription is not saved. Clear it and start a new one?", {
-                  title: "Next patient",
-                  confirmText: "Clear",
-                  danger: true,
-                }))
-              ) {
-                newPrescription();
-              }
-            })();
-          }}
-        >
-          Next patient
-        </button>
-      </div>
     </div>
+  );
+});
+
+/** Copies the last visit's prescription, for a patient who has one. */
+export const RepeatLastButton = observer(function RepeatLastButton() {
+  const { visit, doc } = useEditor();
+  const { repeatLast } = useVisitActions();
+  if (!visit.patient || !visit.lastVisit) return null;
+  const run = async () => {
+    const sure =
+      doc.isEmpty ||
+      (await getDialog().confirm("Replace what is written now with the last visit's prescription?", {
+        title: "Repeat last visit",
+        confirmText: "Replace",
+      }));
+    if (sure) repeatLast();
+  };
+  return (
+    <button type="button" className="rxe-btn" onClick={() => void run()}>
+      Repeat last visit
+    </button>
   );
 });

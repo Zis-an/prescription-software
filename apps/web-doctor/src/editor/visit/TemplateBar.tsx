@@ -10,15 +10,14 @@ import { useEditor } from "../store/context";
 const MAX_ROWS = 30;
 
 /**
- * Templates at the top of the editor, before the patient: search and apply a
+ * Templates at the top of the editor, beside the patient: search and apply a
  * template (Enter), pick an applied one again to take it back out, edit one,
  * or create one (from a typed name, or from what is written). The groups of
- * every section are templates too; a tag says what each one fills. The
- * layout button is at the right end.
+ * every section are templates too; a tag says what each one fills.
  * Alt+T focuses the search.
  */
 export const TemplateBar = observer(function TemplateBar() {
-  const { doc, ui, visit } = useEditor();
+  const { doc, visit } = useEditor();
   const { list: templates } = useTemplates();
   const actions = useTemplateActions();
   const [q, setQ] = useState("");
@@ -88,7 +87,9 @@ export const TemplateBar = observer(function TemplateBar() {
           aria-controls="rxe-tplbar-list"
           aria-keyshortcuts="Alt+T"
           value={q}
-          placeholder={templates.length ? "Template: search or type a new name  (Alt T)" : "Template: type a name to create your first  (Alt T)"}
+          placeholder={templates.length ? "Find a template" : "Name your first template"}
+          aria-label="Template: search, or type a new name"
+          title="Alt + T"
           onFocus={() => setOpen(true)}
           onBlur={close}
           onChange={(e) => {
@@ -177,11 +178,6 @@ export const TemplateBar = observer(function TemplateBar() {
           </ul>
         )}
       </div>
-
-      <span className="rxe-tplbar-spacer" />
-      <button type="button" className={`rxe-btn${ui.layoutOpen ? " is-on" : ""}`} aria-expanded={ui.layoutOpen} onClick={() => ui.setLayoutOpen(!ui.layoutOpen)}>
-        Layout
-      </button>
     </div>
   );
 });

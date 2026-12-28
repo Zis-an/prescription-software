@@ -2,7 +2,7 @@ import { observer } from "mobx-react-lite";
 import { useEditor } from "../store/context";
 import { useVisitActions } from "./actions";
 
-const when = (iso: string) => {
+export const when = (iso: string) => {
   const d = new Date(iso);
   const sameDay = d.toDateString() === new Date().toDateString();
   return sameDay

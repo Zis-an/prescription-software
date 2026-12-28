@@ -1,9 +1,10 @@
 import { makeAutoObservable, toJS } from "mobx";
 import { applyGroup, removeGroup, type GroupContent, type GroupSection } from "../../groups/apply";
+import { formatSection } from "../format";
 import { emptyContent, upgradeContent, type FuContent, type OeFinding, type RxContentV2 } from "../content";
-import { CORE_SECTIONS, getModule, type SectionKey, type VitalKey } from "../sections";
+import { CORE_SECTIONS, getModule, getSection, type SectionKey, type VitalKey } from "../sections";
 import { VITALS_LINE_INDEX } from "../sections/onExamination/model";
-import { blockAt, formAtLine } from "../sections/specialties/forms";
+import { blockAt, figures, formAtLine } from "../sections/specialties/forms";
 
 /** Sections whose items are a plain list in content (O/E edits its findings). */
 export type ListKey = Exclude<SectionKey, "fu" | "glass">;
@@ -80,6 +81,31 @@ export class RxDocument {
     else if (key === "fu") this.content.fu = null;
     else if (key === "oe" && index === VITALS_LINE_INDEX) this.content.oe.vitals = {};
     else if (key !== "glass") this.removeItem(key, index);
+  }
+
+  /** Empties one pad section: its items, vitals, form lines and pictures. Undo puts them back. */
+  clearSection(key: SectionKey) {
+    const before = toJS(this.content);
+    const n = this.count(key);
+    const lines = formatSection(key, this.content).flatMap((g) => g.lines.map((l) => l.index));
+    const pictures = key === "oe" ? figures(this.content).flatMap((f) => f.index ?? []) : [];
+    for (const i of [...lines, ...pictures]) if (formAtLine(key, i)) this.removePadLine(key, i);
+    if (key === "fu") this.content.fu = null;
+    else if (key === "oe") this.content.oe = { vitals: {}, findings: [] };
+    else if (key !== "glass") this.list(key).splice(0);
+    this.cleared(getSection(key).title, n, before);
+  }
+
+  /** Empties one of the doctor's own list sections. */
+  clearCustomSection(sectionId: string, title: string) {
+    const before = toJS(this.content);
+    const n = this.content.custom?.[sectionId]?.length ?? 0;
+    if (n) delete this.content.custom![sectionId];
+    this.cleared(title, n, before);
+  }
+
+  private cleared(name: string, count: number, before: RxContentV2) {
+    if (count) this.lastApply = { name, added: -count, before: structuredClone(before), after: JSON.stringify(this.content) };
   }
 
   /** Moves an item up (-1) or down (+1) in its section. */

@@ -45,6 +45,15 @@ No migration, seed or setting is needed. Deploy the API with the doctor panel: i
 - [ ] Print a prescription with 15 or more medicines on the clinic's own pad and on blank paper: 2 or more pages, each with header, patient, page number and footer in place, and no empty page at the end. On a pad, load enough pads.
 - [ ] Add a picture with two marks, print it on the clinic's own A5 or A4 pad, save, and reopen the prescription.
 
+### Rx editor front and Save as PDF — `feat/rx-editor-front-ui`
+
+No migration, seed or setting is needed. Deploy the API with the doctor panel.
+
+- [ ] Run `npm ci` for the API: it has two new packages, `pdfkit` and `fontkit`.
+- [ ] Deploy the folder `apps/api/assets/fonts` with the API (the Docker image copies it). Elsewhere, start the API in `apps/api` or set `PRINT_FONT_DIR` to the folder.
+- [ ] Save a Bangla prescription as PDF and compare it with its print preview.
+- [ ] Print once with the header left out and "Keep the space" ticked, on the clinic's own paper.
+
 ### Earlier one-time data task
 
 - [ ] Check whether `scripts/fill-past-notes.mjs` has already been applied in production. If not, run it without arguments to preview, then with `--apply` to write (see `docs/DEVELOPER.md`).

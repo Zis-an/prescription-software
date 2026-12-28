@@ -5,6 +5,7 @@ import { onSignal } from "../../lib/realtime";
 import { splitNote } from "../../print-profiles/render";
 import { customItems } from "../sections/customSections";
 import { useEditor } from "../store/context";
+import { ClearButton } from "./SectionCard";
 
 /** A list section the doctor made in their print profile (Body → "+ List section"). */
 export type ProfileList = { id: string; title: string; column: 0 | 1 };
@@ -58,12 +59,10 @@ export const ProfileListCard = observer(function ProfileListCard({ list }: { lis
 
   return (
     <section className={`rxe-section${items.length === 0 ? " is-empty" : ""}`} aria-labelledby={headingId} data-section={`custom:${list.id}`}>
-      <header className="rxe-section-head">
-        <h2 id={headingId} className="rxe-section-title">
-          {list.title}
-          {items.length > 0 && <span className="rxe-count">{items.length}</span>}
-        </h2>
-      </header>
+      <h2 id={headingId} className="rxe-section-title is-plain">
+        <span>{list.title}</span>
+        {items.length > 0 && <ClearButton title={list.title} onClick={() => doc.clearCustomSection(list.id, list.title)} />}
+      </h2>
 
       {items.length > 0 && (
         <div className="rxe-section-body">
@@ -95,7 +94,7 @@ export const ProfileListCard = observer(function ProfileListCard({ list }: { lis
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Item, note — press Enter"
+          placeholder="Item, note, then Enter"
           aria-label={`Add to ${list.title}: item, then a comma and a note`}
         />
       </form>

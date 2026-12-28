@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { layoutPages } from "../pages";
-import { renderSheet, type CertificateBody, type SheetData } from "../render";
+import { renderSheet, type CertificateBody, type PrintOnce, type SheetData } from "../render";
 import type { PrintProfileConfig } from "../types";
 import "../print-profiles.css";
 
@@ -21,6 +21,7 @@ export function SheetPreview({
   maxScale = 1,
   asPrinted = false,
   certificate,
+  once,
 }: {
   cfg: PrintProfileConfig;
   data: SheetData;
@@ -33,12 +34,14 @@ export function SheetPreview({
   asPrinted?: boolean;
   /** A certificate on this letterhead, in place of the prescription. */
   certificate?: CertificateBody;
+  /** What this printing leaves out. */
+  once?: PrintOnce;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const sheet = useMemo(
-    () => renderSheet(cfg, data, { preview: true, highlightId: highlightId ?? undefined, noPlaceholders: asPrinted, certificate }),
-    [cfg, data, highlightId, asPrinted, certificate],
+    () => renderSheet(cfg, data, { preview: true, highlightId: highlightId ?? undefined, noPlaceholders: asPrinted, certificate, once }),
+    [cfg, data, highlightId, asPrinted, certificate, once],
   );
 
   useLayoutEffect(() => {

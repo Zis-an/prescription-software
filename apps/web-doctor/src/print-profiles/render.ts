@@ -38,7 +38,21 @@ export type SheetData = ReturnType<typeof buildPayload>;
 /** A certificate: its title and text (HTML from the editor, cleaned here). */
 export type CertificateBody = { title: string; html: string };
 
+/** Choices for one printing. The print profile itself does not change. */
+export type PrintOnce = {
+  /** Print the header, footer and patient row. On a pre-printed pad the header and footer are normally left out. */
+  header: boolean;
+  footer: boolean;
+  patient: boolean;
+  /** Ids of the sections to leave out. */
+  hidden: string[];
+  /** Leave what is not printed blank, so the rest stays where it was: for printing again on the same paper. */
+  keepSpace: boolean;
+};
+
 export type RenderOptions = {
+  /** This printing only. Not set: everything the profile prints. */
+  once?: PrintOnce;
   /** Printed on the profile's letterhead in place of the patient row and the prescription. */
   certificate?: CertificateBody;
   /** Preview shows pre-printed header/footer faintly and placeholders for empty sections; print does not. */
@@ -242,8 +256,12 @@ const RX_ONLY = /<p[^>]*>(?:(?!<\/p>)[\s\S])*\{\{\s*rx\.(?:verifyCode|qr|id)\s*\
 function renderBand(kind: "header" | "footer", b: BandConfig, d: SheetData, cfg: PrintProfileConfig, opts: RenderOptions) {
   if (!b.enabled) return "";
   const [, h] = pageSizeMm(cfg.page);
-  const prePrinted = cfg.page.mode === "pad";
-  const cls = `pp-band pp-${kind}${prePrinted ? (opts.preview ? " is-preprinted" : " is-reserved") : ""}`;
+  const pad = cfg.page.mode === "pad";
+  const printed = opts.once ? opts.once[kind] : !pad;
+  if (!printed && !pad && !opts.once?.keepSpace) return "";
+  // Pre-printed on the pad: its space is kept.
+  const prePrinted = pad && !printed;
+  const cls = `pp-band pp-${kind}${printed ? "" : pad && opts.preview ? " is-preprinted" : " is-reserved"}`;
   const minH = lenMm(b.minHeight, h);
   const style = [
     `grid-template-columns:${gridColumns(b.widths, b.widthUnit, b.columns)}`,
@@ -290,9 +308,11 @@ function patientValue(key: PatientFieldKey, d: SheetData): string {
   }
 }
 
-function renderPatient(cfg: PrintProfileConfig, d: SheetData) {
+function renderPatient(cfg: PrintProfileConfig, d: SheetData, once?: PrintOnce) {
   const pt = cfg.patient;
   if (!pt.enabled) return "";
+  const omitted = once?.patient === false ? " is-omitted" : "";
+  if (omitted && !once?.keepSpace) return "";
   const labelCss = textCss(pt.label, { inheritFont: cfg.page.fontFamily });
   const valueCss = textCss(pt.value, { inheritFont: cfg.page.fontFamily });
   const items = pt.fields
@@ -308,8 +328,8 @@ function renderPatient(cfg: PrintProfileConfig, d: SheetData) {
   if (!items && !code) return "";
   const style = pt.layout === "grid" ? `grid-template-columns:repeat(${pt.gridColumns},minmax(0,1fr))` : "";
   const line = pt.divider ? " has-divider" : "";
-  if (!code) return `<div class="pp-patient is-${pt.layout}${line}" style="${style}">${items}</div>`;
-  return `<div class="pp-patient-box is-${pt.barcode.place}${line}"><div class="pp-patient is-${pt.layout}" style="${style}">${items}</div>${code}</div>`;
+  if (!code) return `<div class="pp-patient is-${pt.layout}${line}${omitted}" style="${style}">${items}</div>`;
+  return `<div class="pp-patient-box is-${pt.barcode.place}${line}${omitted}"><div class="pp-patient is-${pt.layout}" style="${style}">${items}</div>${code}</div>`;
 }
 
 /** The patient's number as a barcode. A patient registered offline has no number yet, so nothing prints. */
@@ -532,6 +552,8 @@ function renderExtras(advice: BodySection, cfg: PrintProfileConfig, d: SheetData
 
 function renderSection(s: BodySection, cfg: PrintProfileConfig, d: SheetData, opts: RenderOptions, bodyOf?: (st: SectionStyle, c: Ctx) => string): string {
   if (!s.show) return "";
+  const omitted = !!opts.once?.hidden.includes(s.id);
+  if (omitted && !opts.once?.keepSpace) return "";
   const [, pageH] = pageSizeMm(cfg.page);
   const st = s.style;
   const p = resolveParts(cfg, s);
@@ -569,7 +591,7 @@ function renderSection(s: BodySection, cfg: PrintProfileConfig, d: SheetData, op
     box ? textCss(box, { cascade: true, inheritFont: cfg.page.fontFamily }) : "",
     boxCss(box ?? NO_BOX_CSS, { top: lenMm(st.spaceBefore, pageH), bottom: lenMm(st.spaceAfter, pageH) }),
   );
-  return `<section class="pp-section${hl}" data-section="${esc(s.id)}" data-part="section" style="${style}">${title}${body}</section>`;
+  return `<section class="pp-section${hl}${omitted ? " is-omitted" : ""}" data-section="${esc(s.id)}" data-part="section" style="${style}">${title}${body}</section>`;
 }
 
 function renderBody(cfg: PrintProfileConfig, d: SheetData, opts: RenderOptions) {
@@ -619,7 +641,7 @@ export function renderSheet(cfg: PrintProfileConfig, d: SheetData, opts: RenderO
     `--pp-accent:${COLOR.test(cfg.page.accent) ? cfg.page.accent : "#0b5f4b"}`,
   ].join(";");
   const inner = `padding:${f(p.top)}mm ${f(p.right)}mm ${f(p.bottom)}mm ${f(p.left)}mm;min-height:${f(h - m.top - m.bottom)}mm`;
-  const html = `<div class="pp-sheet" style="${style}"><div class="pp-inner" style="${inner}">${renderBand("header", cfg.header, d, cfg, opts)}${opts.certificate ? renderCertificate(opts.certificate, d) : renderPatient(cfg, d) + renderBody(cfg, d, opts)}${renderBand("footer", cfg.footer, d, cfg, opts)}</div></div>`;
+  const html = `<div class="pp-sheet" style="${style}"><div class="pp-inner" style="${inner}">${renderBand("header", cfg.header, d, cfg, opts)}${opts.certificate ? renderCertificate(opts.certificate, d) : renderPatient(cfg, d, opts.once) + renderBody(cfg, d, opts)}${renderBand("footer", cfg.footer, d, cfg, opts)}</div></div>`;
   return { html, css: SHEET_CSS, widthMm: w, heightMm: h };
 }
 
@@ -635,7 +657,7 @@ export const SHEET_CSS = `
 .pp-footer { break-inside: avoid; margin-top: auto; padding-top: 2.5mm; padding-bottom: 0; }
 .pp-band.is-preprinted { opacity: 0.3; }
 .pp-band.is-preprinted, .pp-band.is-reserved { flex: none; overflow: hidden; }
-.pp-band.is-reserved { visibility: hidden; }
+.pp-band.is-reserved, .is-omitted { visibility: hidden; }
 .pp-cell { min-width: 0; overflow-wrap: anywhere; }
 .pp-rich p { margin: 0; min-height: 1em; }
 .pp-rich ul, .pp-rich ol { margin: 0; padding-left: 1.2em; }

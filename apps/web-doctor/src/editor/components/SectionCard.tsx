@@ -12,7 +12,7 @@ import { RxLinePopover } from "./RxLinePopover";
 import { tabOfLine } from "./tabs";
 
 /**
- * One pad section (FEATURE_PLAN §3.1): title, count, shortcut, the + button,
+ * One pad section (FEATURE_PLAN §3.1): its title, which opens the editor,
  * and items that read as they print. Clicking an item opens the editor at it.
  * Observes only its own section, so edits elsewhere don't re-render it.
  */
@@ -30,33 +30,34 @@ export const SectionCard = observer(function SectionCard({ sectionKey }: { secti
       aria-labelledby={headingId}
       data-section={sectionKey}
     >
-      <header className="rxe-section-head">
-        <h2 id={headingId} className="rxe-section-title">
-          {def.title}
-          {count > 0 && <span className="rxe-count">{count}</span>}
-        </h2>
-        {def.shortcut && (
-          <span className="rxe-shortcut" aria-hidden="true">
-            Alt {def.shortcut}
-          </span>
-        )}
+      <h2 id={headingId} className="rxe-section-title">
         <button
           type="button"
-          className="rxe-plus"
+          className={`rxe-section-open${sectionKey === "rx" ? " is-rx" : ""}`}
+          aria-label={sectionKey === "rx" ? "Rx, add medicine" : `${def.title}, add`}
           aria-keyshortcuts={def.shortcut ? `Alt+${def.shortcut}` : undefined}
-          title={`Add to ${def.title}${def.shortcut ? ` (Alt ${def.shortcut})` : ""}`}
+          title={def.shortcut ? `${def.title} (Alt ${def.shortcut})` : def.title}
           onClick={() => ui.open(sectionKey, "list")}
         >
-          <span aria-hidden="true">+</span>
-          <span className="sr-only">Add to {def.title}</span>
+          <span>{sectionKey === "rx" ? "℞" : def.title}</span>
+          {sectionKey === "rx" ? (
+            <span className="rxe-add-med">+ Medicine</span>
+          ) : (
+            <span className="rxe-plus" aria-hidden="true">
+              +
+            </span>
+          )}
         </button>
-      </header>
-
-      {count === 0 && (
-        <button type="button" className="rxe-empty-line" onClick={() => ui.open(sectionKey, "list")}>
-          Click + to add {def.title.toLowerCase()}
-        </button>
-      )}
+        {count > 0 && (
+          <ClearButton
+            title={def.title}
+            onClick={() => {
+              doc.clearSection(sectionKey);
+              ui.sectionCleared(sectionKey);
+            }}
+          />
+        )}
+      </h2>
 
       {groups.some((g) => g.lines.length > 0) && (
         <div className="rxe-section-body">
@@ -88,6 +89,15 @@ export const SectionCard = observer(function SectionCard({ sectionKey }: { secti
     </section>
   );
 });
+
+/** Empties the whole section. Undo is in the bar at the bottom. */
+export function ClearButton({ title, onClick }: { title: string; onClick: () => void }) {
+  return (
+    <button type="button" className="rxe-clear" aria-label={`Clear all of ${title}`} title={`Clear all of ${title}`} onClick={onClick}>
+      ✕
+    </button>
+  );
+}
 
 /** What the remove button says for a line: the vitals line and follow-up clear, items remove. */
 function removeLabel(key: SectionKey, line: PadLine): string {
