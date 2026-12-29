@@ -1,8 +1,7 @@
 import { observer } from "mobx-react-lite";
-import { useEffect, useState, type FormEvent } from "react";
-import { resolveDefaultProfile } from "../../print-profiles/api";
-import { onSignal } from "../../lib/realtime";
+import { useState, type FormEvent } from "react";
 import { splitNote } from "../../print-profiles/render";
+import type { PrintProfileConfig } from "../../print-profiles/types";
 import { customItems } from "../sections/customSections";
 import { useEditor } from "../store/context";
 import { ClearButton } from "./SectionCard";
@@ -11,32 +10,12 @@ import { ClearButton } from "./SectionCard";
 export type ProfileList = { id: string; title: string; column: 0 | 1 };
 
 /**
- * The list sections of the chamber's default print profile, in print order.
+ * The list sections of a print profile, in print order.
  * Items typed into them are saved on the prescription under the section id,
  * so the profile prints them where the doctor placed the section.
  */
-export function useProfileLists(chamberId: string | null | undefined): ProfileList[] {
-  const [lists, setLists] = useState<ProfileList[]>([]);
-  useEffect(() => {
-    let live = true;
-    let sequence = 0;
-    const load = () => {
-      const mine = ++sequence;
-      void resolveDefaultProfile(chamberId).then((p) => {
-        if (!live || mine !== sequence) return;
-        const sections = p?.config.body.sections ?? [];
-        const two = p?.config.body.columns === 2;
-        setLists(sections.filter((s) => s.kind === "list" && s.show).map((s) => ({ id: s.id, title: s.title || "Notes", column: two ? s.column : 0 })));
-      });
-    };
-    load();
-    const stop = onSignal(["layout"], load);
-    return () => {
-      live = false;
-      stop();
-    };
-  }, [chamberId]);
-  return lists;
+export function profileLists({ body }: PrintProfileConfig): ProfileList[] {
+  return body.sections.filter((s) => s.kind === "list" && s.show).map((s) => ({ id: s.id, title: s.title || "Notes", column: body.columns === 2 ? s.column : 0 }));
 }
 
 /**
@@ -59,45 +38,48 @@ export const ProfileListCard = observer(function ProfileListCard({ list }: { lis
 
   return (
     <section className={`rxe-section${items.length === 0 ? " is-empty" : ""}`} aria-labelledby={headingId} data-section={`custom:${list.id}`}>
-      <h2 id={headingId} className="rxe-section-title is-plain">
-        <span>{list.title}</span>
-        {items.length > 0 && <ClearButton title={list.title} onClick={() => doc.clearCustomSection(list.id, list.title)} />}
-      </h2>
+      <div className="rxe-paper">
+        <h2 id={headingId} className="rxe-section-title is-plain">
+          <span className="rxe-section-name">{list.title}</span>
+          {items.length > 0 && <ClearButton title={list.title} onClick={() => doc.clearCustomSection(list.id, list.title)} />}
+        </h2>
 
-      {items.length > 0 && (
-        <div className="rxe-section-body">
-          <div className="rxe-group">
-            {items.map((it, i) => (
-              <div key={i} className="rxe-line-row">
-                <span className="rxe-line">
-                  <span className="rxe-line-main">
-                    <span className="rxe-line-text">{it.label}</span>
-                    {it.note && <span className="rxe-line-sub is-note">{it.note}</span>}
+        {items.length > 0 && (
+          <div className="rxe-section-body">
+            <div className="rxe-group">
+              {items.map((it, i) => (
+                <div key={i} className="rxe-line-row">
+                  <span className="rxe-line">
+                    <span className="rxe-bullet" aria-hidden="true" />
+                    <span className="rxe-line-main">
+                      <span className="rxe-line-text">{it.label}</span>
+                      {it.note && <span className="rxe-line-sub is-note">{it.note}</span>}
+                    </span>
                   </span>
-                </span>
-                <button
-                  type="button"
-                  className="rxe-line-x"
-                  aria-label={`Remove ${it.label}`}
-                  title={`Remove ${it.label}`}
-                  onClick={() => doc.removeCustomItem(list.id, i)}
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    className="rxe-line-x"
+                    aria-label={`Remove ${it.label}`}
+                    title={`Remove ${it.label}`}
+                    onClick={() => doc.removeCustomItem(list.id, i)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <form className="rxe-search rxe-list-add" onSubmit={add}>
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Item, note, then Enter"
-          aria-label={`Add to ${list.title}: item, then a comma and a note`}
-        />
-      </form>
+        <form className="rxe-search rxe-list-add" onSubmit={add}>
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Item, note, then Enter"
+            aria-label={`Add to ${list.title}: item, then a comma and a note`}
+          />
+        </form>
+      </div>
     </section>
   );
 });
