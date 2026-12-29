@@ -4867,6 +4867,7 @@ body:has(.rxe-panel) .helper-dock {
 /* Text, colours and spacing inside a section come from the print profile
    (padStyle.ts); what is set here is the sheet's own look, as in render.ts. */
 .rxe-pad {
+  --rxe-section-gap: 60px;
   color: #111;
   line-height: 1.4;
 }
@@ -4877,6 +4878,11 @@ body:has(.rxe-panel) .helper-dock {
   display: flow-root;
   padding: 4px 20px 0 var(--rxe-side);
   border-bottom: 0;
+}
+
+/* Clear space between one section and the next, on top of the profile's own. */
+.rxe-section + .rxe-section {
+  margin-top: var(--rxe-section-gap);
 }
 
 .rxe-section-title {
@@ -5283,7 +5289,7 @@ body:has(.rxe-panel) .helper-dock {
 
   .rxe-pad.cols-2 .rxe-col + .rxe-col {
     border-top: 0;
-    padding-top: 0;
+    padding-top: var(--rxe-section-gap);
   }
 
   .rxe-pad.cols-2 .rxe-col:not(:last-child) {
