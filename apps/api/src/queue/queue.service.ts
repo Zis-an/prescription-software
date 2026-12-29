@@ -28,6 +28,7 @@ import {
   QUEUE_ORDER,
   type VisitType,
 } from "./queue-rules";
+import { dropUnusedVideos, keepVideo } from "./screen-video";
 
 export const QUEUE_STATUSES = ["waiting", "current", "done", "skipped"] as const;
 type QueueStatus = (typeof QUEUE_STATUSES)[number];
@@ -523,8 +524,15 @@ export class QueueService {
       create: { chamberId, screenKey: newKey(), config },
       update: { config },
     });
+    await dropUnusedVideos(chamberId, config.videos.map((v) => v.src));
     this.realtime.queueChanged(chamberId);
     return this.setupOut(row);
+  }
+
+  /** Keeps an uploaded video for the chamber's screen. It shows once the setup that lists it is saved. */
+  async addVideo(user: User, chamberId: string, path: string) {
+    await this.assertChamberAccess(user, chamberId);
+    return { src: await keepVideo(chamberId, path) };
   }
 
   /** A new screen link; screens using the old one stop showing the queue. */

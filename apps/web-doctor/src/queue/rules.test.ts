@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { announcement, isFreshCall, movedOrder, neighbours, publicName, waitedText } from "./rules.ts";
+import { announcement, isFreshCall, movedOrder, neighbours, publicName, waitedText, youtubeId } from "./rules.ts";
 
 test("only recent calls are read aloud, on the server's clock", () => {
   const server = "2026-12-22T10:00:30.000Z";
@@ -41,4 +41,21 @@ test("publicName and waitedText", () => {
   assert.equal(waitedText("2026-12-20T09:48:30Z", now), "11 min");
   assert.equal(waitedText("2026-12-20T07:55:00Z", now), "2 h 5 min");
   assert.equal(waitedText(undefined, now), "");
+});
+
+test("a YouTube link gives its video's id", () => {
+  const id = "dQw4w9WgXcQ";
+  for (const link of [
+    `https://www.youtube.com/watch?v=${id}&list=PL1&t=30s`,
+    `https://youtu.be/${id}?si=abc`,
+    `m.youtube.com/watch?v=${id}`,
+    ` https://youtube.com/shorts/${id} `,
+    `https://www.youtube.com/live/${id}`,
+    `https://www.youtube-nocookie.com/embed/${id}`,
+  ]) {
+    assert.equal(youtubeId(link), id, link);
+  }
+  for (const link of ["", "health tips", "https://www.youtube.com/playlist?list=PL1", `https://evil.example/watch?v=${id}`, "https://youtu.be/short"]) {
+    assert.equal(youtubeId(link), null, link);
+  }
 });

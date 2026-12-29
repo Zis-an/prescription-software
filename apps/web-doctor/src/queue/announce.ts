@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { announcement } from "./rules";
 import type { PublicPatient, QueueSetup } from "./types";
 
@@ -82,14 +83,49 @@ function withSlowName(text: string, name: string): Array<{ text: string; slow?: 
 let speaking: SpeechSynthesisUtterance[] = [];
 let turn = 0;
 
+/** Whether something is being read aloud, chime included, so other sound can go quiet. */
+let talking = false;
+const listeners = new Set<() => void>();
+function setTalking(on: boolean) {
+  if (talking === on) return;
+  talking = on;
+  listeners.forEach((l) => l());
+}
+export const useTalking = () =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    () => talking,
+  );
+
+/** Voices fall silent for a moment between lines: only a longer silence is the end. */
+const QUIET_MS = 1500;
+
+/** Reads the prepared lines. Asks the browser whether it is done: its end events get lost at times. */
+function speak(s: SpeechSynthesis, mine: number) {
+  for (const u of speaking) s.speak(u);
+  const until = Date.now() + 120_000;
+  let heard = Date.now();
+  const t = window.setInterval(() => {
+    if (s.speaking || s.pending) heard = Date.now();
+    if (mine === turn && Date.now() - heard < QUIET_MS && Date.now() < until) return;
+    window.clearInterval(t);
+    if (mine === turn) setTalking(false);
+  }, 250);
+}
+
 /** Announces a call. A newer call replaces one still being read. */
 export async function announce(voice: QueueSetup["voice"], lang: QueueSetup["lang"], now: PublicPatient, next?: PublicPatient | null) {
   const mine = ++turn;
   const s = synth();
+  setTalking(true);
   s?.cancel();
   const voices = await loadVoices();
   if (mine === turn && voice.chime) await chime().catch(() => undefined);
-  if (mine !== turn || !s) return;
+  if (mine !== turn) return;
+  if (!s) return setTalking(false);
 
   const bn = pickVoice(voices, "bn");
   const en = pickVoice(voices, "en");
@@ -100,7 +136,7 @@ export async function announce(voice: QueueSetup["voice"], lang: QueueSetup["lan
   for (let i = 0; i < voice.repeat; i += 1) {
     for (const l of langs) add(l === "bn" ? voice.textBn : voice.textEn, now, l);
   }
-  if (voice.next && next) {
+  if (voice.tellNext && next) {
     for (const l of langs) add(l === "bn" ? voice.nextBn : voice.nextEn, next, l);
   }
   speaking = lines.map((line) => {
@@ -111,17 +147,19 @@ export async function announce(voice: QueueSetup["voice"], lang: QueueSetup["lan
     u.rate = line.slow ? Math.max(0.6, voice.rate * 0.8) : voice.rate;
     return u;
   });
-  for (const u of speaking) s.speak(u);
+  speak(s, mine);
 }
 
 /** Reads an announcement (not a call) in the screen's languages: Bangla text in Bangla, the rest in English. */
 export async function announceText(voice: QueueSetup["voice"], lang: QueueSetup["lang"], text: string, textBn = "") {
   const mine = ++turn;
   const s = synth();
+  setTalking(true);
   s?.cancel();
   const voices = await loadVoices();
   if (mine === turn && voice.chime) await chime().catch(() => undefined);
-  if (mine !== turn || !s) return;
+  if (mine !== turn) return;
+  if (!s) return setTalking(false);
   const bn = pickVoice(voices, "bn");
   const en = pickVoice(voices, "en");
   const isBangla = (t: string) => /[\u0980-\u09ff]/.test(t);
@@ -141,5 +179,5 @@ export async function announceText(voice: QueueSetup["voice"], lang: QueueSetup[
     u.rate = voice.rate;
     return u;
   });
-  for (const u of speaking) s.speak(u);
+  speak(s, mine);
 }

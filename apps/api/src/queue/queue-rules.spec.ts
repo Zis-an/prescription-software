@@ -30,7 +30,7 @@ test("normalizeSetup fills defaults and drops what is unsafe", () => {
     lang: "fr",
     slideSeconds: 1,
     evil: 1,
-    voice: { where: "doctor", repeat: 9, textEn: "  " },
+    voice: { where: "doctor", next: false, repeat: 9, textEn: "  " },
     slides: [
       { id: "x", title: "T", image: "data:image/png;base64,AAAA" },
       { image: "https://example.com/track.png" },
@@ -41,10 +41,30 @@ test("normalizeSetup fills defaults and drops what is unsafe", () => {
   assert.equal(s.slideSeconds, 3);
   assert.equal(s.voice.repeat, 3);
   assert.equal(s.voice.where, "screen");
+  assert.equal(s.voice.tellNext, true);
+  assert.equal(normalizeSetup({ voice: { tellNext: false } }).voice.tellNext, false);
   assert.equal(s.voice.textEn, DEFAULT_SETUP.voice.textEn);
   assert.equal("evil" in s, false);
   assert.deepEqual(s.slides.map((x) => x.image), ["data:image/png;base64,AAAA", "", ""]);
   assert.equal(normalizeSetup({ slides: Array(40).fill({}) }).slides.length, MAX_SLIDES);
+});
+
+test("screen videos: only stored files and YouTube ids are kept", () => {
+  const file = "0f8fad5b-d9cb-469f-a165-70867728950e.mp4";
+  const s = normalizeSetup({
+    videos: [
+      { id: "a", kind: "file", src: file, title: "Hand washing" },
+      { id: "b", kind: "youtube", src: "dQw4w9WgXcQ", on: false },
+      { id: "c", kind: "file", src: "../../secret.mp4" },
+      { id: "d", kind: "youtube", src: "https://evil.example/x" },
+    ],
+    video: { sound: false, volume: 900 },
+  });
+  assert.deepEqual(s.videos, [
+    { id: "a", kind: "file", src: file, title: "Hand washing", on: true },
+    { id: "b", kind: "youtube", src: "dQw4w9WgXcQ", title: "", on: false },
+  ]);
+  assert.deepEqual(s.video, { sound: false, volume: 100 });
 });
 
 test("feeFor charges each visit type its own fee", () => {

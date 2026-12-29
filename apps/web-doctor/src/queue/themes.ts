@@ -13,8 +13,8 @@ export const DEFAULT_THEME = THEMES[0].theme;
 export const sameTheme = (a: ScreenTheme, b: ScreenTheme) => a.panel === b.panel && a.accent === b.accent && a.bg === b.bg && a.ink === b.ink;
 
 export const LAYOUTS: Array<{ id: ScreenLayout; name: string; hint: string }> = [
-  { id: "doctor-left", name: "Doctor and queue", hint: "Doctor card on the left, queue on the right" },
-  { id: "doctor-right", name: "Queue and doctor", hint: "Queue on the left, doctor card on the right" },
+  { id: "doctor-left", name: "Doctor and queue", hint: "Doctor card and videos on the left, queue on the right" },
+  { id: "doctor-right", name: "Queue and doctor", hint: "Queue on the left, doctor card and videos on the right" },
   { id: "slides", name: "Queue and slides", hint: "Health tips or services beside the queue" },
   { id: "queue", name: "Queue only", hint: "The largest numbers" },
 ];

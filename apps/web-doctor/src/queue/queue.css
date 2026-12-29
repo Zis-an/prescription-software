@@ -889,6 +889,75 @@ h2.q-card-head {
   background: #cfe3db;
 }
 
+/* Setup: videos */
+.qs-thumb {
+  position: relative;
+  border-style: solid;
+  background: #000;
+}
+
+.qs-thumb video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qs-thumb img {
+  object-fit: cover;
+}
+
+.qs-thumb span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 25%);
+  color: #fff;
+  font-size: 1.3rem;
+}
+
+.qs-add-video,
+.qs-add-video form,
+.qs-upload,
+.qs-volume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.qs-add-video form {
+  flex: 1 1 260px;
+  flex-wrap: nowrap;
+}
+
+.qs-add-video .q-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.qs-upload span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.qs-upload progress {
+  flex: 1 1 140px;
+  accent-color: var(--brand);
+}
+
+.qs-volume input {
+  width: 180px;
+  accent-color: var(--brand);
+}
+
+.qs-volume output {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 /* Setup: colours */
 .qs-themes {
   display: flex;

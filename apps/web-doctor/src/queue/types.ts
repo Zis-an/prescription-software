@@ -45,6 +45,10 @@ export type QueueSetup = {
   nextCount: number;
   slideSeconds: number;
   slides: QueueSlide[];
+  /** Played one after another without end under the doctor's name (doctor layouts). */
+  videos: ScreenVideo[];
+  /** Sound of the videos; calls always mute them. */
+  video: { sound: boolean; volume: number };
   voice: {
     on: boolean;
     chime: boolean;
@@ -52,7 +56,7 @@ export type QueueSetup = {
     rate: number;
     textEn: string;
     textBn: string;
-    next: boolean;
+    tellNext: boolean;
     nextEn: string;
     nextBn: string;
   };
@@ -60,6 +64,10 @@ export type QueueSetup = {
 };
 
 export const MAX_SLIDES = 12;
+export const MAX_VIDEOS = 30;
+
+/** A video on the doctor's side: an uploaded file (`src` = its stored name) or one on YouTube (`src` = its id). */
+export type ScreenVideo = { id: string; kind: "file" | "youtube"; src: string; title: string; on: boolean };
 
 export type SetupResult = { screenKey: string; config: QueueSetup; version: string };
 

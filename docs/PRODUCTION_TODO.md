@@ -30,7 +30,7 @@ This PR adds no database migration of its own.
 ### Patient records, barcode scan and reports — `feat/patient-records-reports`
 
 - [ ] Apply the migrations `20261228100000_patient_records` (numbers every existing patient and adds the attachment and certificate tables) and `20261229100000_patient_delete`. The migration step above covers both.
-- [ ] Keep patient attachments on permanent storage. `docker-compose.yml` keeps them in `apps/api/uploads`; elsewhere set `ATTACHMENT_UPLOAD_DIR` to a permanent folder the API can write to.
+- [ ] Keep patient attachments on permanent storage. `docker-compose.yml` keeps them in `apps/api/uploads`; elsewhere set `ATTACHMENT_UPLOAD_DIR` to a permanent folder the API can write to. The same goes for waiting-room videos (`SCREEN_VIDEO_DIR`, up to 2 GB per chamber).
 - [ ] If the scaled setup (`docker-compose.scale.yml`) is used, first give all API servers one shared attachment folder. It has none now, so a file uploaded to one server is missing on the other and is lost when the container is recreated.
 - [ ] Add the attachment folder to the backups, together with the database.
 - [ ] Over HTTPS, scan a printed patient barcode with a phone camera and with a USB scanner. Browsers block the camera without HTTPS.

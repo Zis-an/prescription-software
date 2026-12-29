@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { announce, announceText } from "./announce";
+import { announce, announceText, useTalking } from "./announce";
 import { apiBase } from "../api/client";
-import { getScreen, getScreenSetup } from "./api";
+import { getScreen, getScreenSetup, videoUrl } from "./api";
 import { ScreenView } from "./ScreenView";
 import { isFreshCall } from "./rules";
 import type { QueueSetup, ScreenData } from "./types";
@@ -18,6 +18,8 @@ export function ScreenPage() {
   const [data, setData] = useState<ScreenData | null>(null);
   const [error, setError] = useState("");
   const [started, setStarted] = useState(false);
+  /** A call is being read: videos go quiet. */
+  const talking = useTalking();
   const lastCall = useRef<string | null | undefined>(undefined);
   const lastPause = useRef<string | null | undefined>(undefined);
 
@@ -138,7 +140,14 @@ export function ScreenPage() {
 
   return (
     <div className="scr-page">
-      <ScreenView config={setup.config} chamberName={setup.chamberName} data={data} offline={!!error} />
+      <ScreenView
+        config={setup.config}
+        chamberName={setup.chamberName}
+        data={data}
+        offline={!!error}
+        videoSrc={(file) => videoUrl(key, file)}
+        audible={started && setup.config.video.sound && !talking}
+      />
       {!started && (
         <button
           type="button"
@@ -149,7 +158,7 @@ export function ScreenPage() {
             setStarted(true);
             void document.documentElement.requestFullscreen?.().catch(() => undefined);
             if (voice.on && window.speechSynthesis) {
-              void announce({ ...voice, repeat: 1, next: false, textEn: "Sound is on.", textBn: "শব্দ চালু আছে।" }, lang, { serial: 0, name: "", nameBn: "" });
+              void announce({ ...voice, repeat: 1, tellNext: false, textEn: "Sound is on.", textBn: "শব্দ চালু আছে।" }, lang, { serial: 0, name: "", nameBn: "" });
             }
           }}
         >
