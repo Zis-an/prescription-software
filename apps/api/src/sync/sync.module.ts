@@ -27,7 +27,8 @@ import { clinicDay } from "../appointments/follow-up";
 import { visitDateFromClient } from "../common/visit-date";
 import { patientAccess, patientWhereFor } from "../patients/patient-access";
 import { callNextIfAutomatic, lockQueue } from "../queue/queue-flow";
-import { loadEffectiveOrgControls } from "../org/org.module";
+import { loadEffectiveOrgControls, offlineRxLimit } from "../org/org.module";
+import { featureOn, lockedSpecialtySection } from "../org/feature-locks";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { parseContentV2, toLegacy } from "../prescriptions/content";
@@ -240,7 +241,7 @@ class SyncController {
 
     for (const op of body.ops || []) {
       try {
-        const result = await this.applyOp(op, actorId, req.user);
+        const result = await this.applyOp(op, actorId, req.user, controls);
         ackedIds.push(op.id);
         if (result.chamberId) chambers.add(result.chamberId);
         if (result.patientId) patients.add(result.patientId);
@@ -383,16 +384,25 @@ class SyncController {
             ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
           };
 
-    const [patients, prescriptions, queue] = await Promise.all([
+    const deletedWhere = { ...patientWhere, deletedAt: { not: null } };
+    const [patients, deletedPatients, prescriptions, queue] = await Promise.all([
       this.prisma.patient.findMany({
         where: patientWhere,
         orderBy: { updatedAt: "asc" },
         take: limit,
       }),
+      // Tombstones only: the client drops the patient and never sees the name again.
+      this.prisma.patient.findMany({
+        where: deletedWhere,
+        orderBy: { updatedAt: "asc" },
+        take: limit,
+        select: { id: true, deletedAt: true, updatedAt: true },
+      }),
       this.prisma.prescription.findMany({
         where: {
           updatedAt: { gte: sinceDate },
           status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
+          patient: { deletedAt: null },
           ...(doctorId ? { doctorId } : {}),
           ...(clinicAdmin ? { doctor: { clinicId: req.user.clinicId } } : {}),
           ...(req.user.role === Role.ASSISTANT
@@ -408,7 +418,7 @@ class SyncController {
       }),
       queueWhere
         ? this.prisma.queueItem.findMany({
-            where: queueWhere,
+            where: { ...queueWhere, patient: { deletedAt: null } },
             orderBy: { updatedAt: "asc" },
             take: limit,
             include: {
@@ -437,15 +447,20 @@ class SyncController {
 
     const stamps = [
       ...patients.map((p) => p.updatedAt.getTime()),
+      ...deletedPatients.map((p) => p.updatedAt.getTime()),
       ...prescriptions.map((p) => p.updatedAt.getTime()),
       ...queue.map((q) => q.updatedAt.getTime()),
     ];
     const hitLimit =
-      patients.length >= limit || prescriptions.length >= limit || queue.length >= limit;
+      patients.length >= limit ||
+      deletedPatients.length >= limit ||
+      prescriptions.length >= limit ||
+      queue.length >= limit;
     // When one collection hits `take`, advance only to the earliest truncated
     // tail so the other collections are not skipped on the next pull.
     const truncatedTails = [
       patients.length >= limit ? patients[patients.length - 1]?.updatedAt.getTime() : null,
+      deletedPatients.length >= limit ? deletedPatients[deletedPatients.length - 1]?.updatedAt.getTime() : null,
       prescriptions.length >= limit ? prescriptions[prescriptions.length - 1]?.updatedAt.getTime() : null,
       queue.length >= limit ? queue[queue.length - 1]?.updatedAt.getTime() : null,
     ].filter((n): n is number => typeof n === "number");
@@ -466,7 +481,14 @@ class SyncController {
         queue: "last_write_wins",
         prescriptions: "signed_immutable_idempotent",
       },
-      patients,
+      patients: [
+        ...patients,
+        ...deletedPatients.map((p) => ({
+          id: p.id,
+          deletedAt: p.deletedAt?.toISOString() ?? null,
+          updatedAt: p.updatedAt.toISOString(),
+        })),
+      ],
       prescriptions,
       queue,
     };
@@ -527,7 +549,8 @@ class SyncController {
   private async applyOp(
     op: SyncOpDto,
     actorId: string,
-    user: User
+    user: User,
+    controls: Awaited<ReturnType<typeof loadEffectiveOrgControls>>,
   ): Promise<{ conflict?: ConflictRow; chamberId?: string; patientId?: string }> {
     const p = op.payload || {};
     switch (op.type) {
@@ -806,6 +829,13 @@ class SyncController {
         const pushed = Array.isArray(p.lines) ? (p.lines as Record<string, unknown>[]) : [];
         const lines = pushed.length || !legacy ? pushed : (legacy.lines as unknown as Record<string, unknown>[]);
         if (!lines.length && !content) throw new Error("prescription.sign requires at least one line");
+        // Same limit as POST /prescriptions/sign, whichever list carries the medicines.
+        const most = await offlineRxLimit(this.prisma, signedAt);
+        if (Math.max(lines.length, legacy?.lines.length ?? 0) > most) {
+          throw new Error(`Prescription limited to ${most} medicine lines by Super Admin`);
+        }
+        const lockedSection = lockedSpecialtySection(content, controls);
+        if (lockedSection) throw new Error(`${lockedSection} is locked by Super Admin or your clinic plan`);
 
         const clientShare = p.shareToken ? String(p.shareToken) : "";
         const clientVerify = p.verifyCode ? String(p.verifyCode) : "";
@@ -869,22 +899,25 @@ class SyncController {
         }
         if (!signed) throw new Error("Could not allocate a prescription verify code");
         // The follow-up appointment (A-01); the prescription is saved either way.
-        await this.appointments
-          .fromPrescription({
-            doctorId,
-            patientId,
-            chamberId: signed.chamberId,
-            prescriptionId: signed.id,
-            signedAt: signed.signedAt ?? new Date(),
-            dates: [legacy?.followUpDate, p.followUpDate],
-          })
-          .catch((e) => console.error("follow-up appointment failed", signed.id, e));
+        if (controls.appointmentsEnabled) {
+          await this.appointments
+            .fromPrescription({
+              doctorId,
+              patientId,
+              chamberId: signed.chamberId,
+              prescriptionId: signed.id,
+              signedAt: signed.signedAt ?? new Date(),
+              dates: [legacy?.followUpDate, p.followUpDate],
+            })
+            .catch((e) => console.error("follow-up appointment failed", signed.id, e));
+        }
         return {};
       }
       case "doctorGroup.upsert":
       case "doctorGroup.delete":
       case "doctorGroup.used": {
         if (user.role !== Role.DOCTOR) throw new Error("Only doctors have groups and templates");
+        if (!featureOn(controls, "doctorItems")) throw new Error("Templates, groups, and My items are locked by Super Admin or your clinic plan");
         const r =
           op.type === "doctorGroup.upsert"
             ? await this.doctorGroups.upsert(actorId, p)
@@ -908,6 +941,7 @@ class SyncController {
       case "doctorItem.delete":
       case "doctorItem.used": {
         if (user.role !== Role.DOCTOR) throw new Error("Only doctors have saved terms and doses");
+        if (!featureOn(controls, "doctorItems")) throw new Error("Templates, groups, and My items are locked by Super Admin or your clinic plan");
         const r =
           op.type === "doctorItem.put"
             ? await this.doctorItems.put(actorId, p)

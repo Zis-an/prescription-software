@@ -4,6 +4,7 @@ import { contentForGroup } from "../../groups/apply";
 import { useEditor } from "../store/context";
 import { blocking, rxAlerts } from "../safety/rxSafety";
 import { useVisitActions } from "./actions";
+import { getOrgPublicCached } from "../../lib/orgControls";
 import { usePopMenu } from "./usePopMenu";
 
 type Act = { label: string; run: () => void; disabled?: boolean; title?: string };
@@ -37,6 +38,8 @@ export const ActionBar = observer(function ActionBar({ chamberId }: { chamberId:
     disabled: !doc.hasWriting,
     title: nothing ?? "Name this prescription and keep it as a template",
   };
+  // The administrator can lock templates.
+  const templates = getOrgPublicCached().features.doctorItems !== false;
   const sms: Act = { label: "Send SMS", run: () => visit.open("sms") };
   const preview: Act = { label: "Print preview", run: () => visit.open("preview"), title: "Ctrl + P" };
   const more: Act[] = [
@@ -89,7 +92,7 @@ export const ActionBar = observer(function ActionBar({ chamberId }: { chamberId:
         )}
       </div>
       {button(draft, "is-quiet in-wide")}
-      {button(template, "is-quiet in-wide")}
+      {templates && button(template, "is-quiet in-wide")}
       {button(sms, "is-quiet in-wide")}
       {button(preview, "in-mid")}
       <button type="button" className="rxe-btn" disabled={busy || savedNow} onClick={() => void save()}>
@@ -107,7 +110,7 @@ export const ActionBar = observer(function ActionBar({ chamberId }: { chamberId:
             {chamberId && <ChamberDayCloseControl chamberId={chamberId} compact />}
             {more.map((a) => item(a))}
             {item(sms, "from-wide")}
-            {item(template, "from-wide")}
+            {templates && item(template, "from-wide")}
             {item(draft, "from-wide")}
             {item(preview, "from-mid")}
           </div>

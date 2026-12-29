@@ -27,6 +27,7 @@ import { clinicDay } from "../appointments/follow-up";
 import { MessageRetryService } from "../notify/message-retry.service";
 import { RateLimiter } from "../common/rate-limit";
 import { loadEffectiveOrgControls } from "../org/org.module";
+import { assertFeature, featureOn, lockedSpecialtySection } from "../org/feature-locks";
 import { PrismaService } from "../prisma/prisma.service";
 import { patientWhereFor } from "../patients/patient-access";
 import { maskPhone } from "../common/mask-phone";
@@ -117,6 +118,7 @@ class PrescriptionsController {
         ...(patientId ? { patientId } : {}),
         ...doctorScope,
         ...clinicScope,
+        patient: { deletedAt: null },
         status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
         ...(createdFrom ? { createdAt: { gte: createdFrom } } : {}),
       },
@@ -174,6 +176,10 @@ class PrescriptionsController {
     const lines: MedLineDto[] = dto.lines?.length || !legacy ? dto.lines ?? [] : legacy.lines;
     if (lines.length > controls.maxRxLines) {
       throw new BadRequestException(`Prescription limited to ${controls.maxRxLines} medicine lines by Super Admin`);
+    }
+    const lockedSection = lockedSpecialtySection(content, controls);
+    if (lockedSection) {
+      throw new ServiceUnavailableException(`${lockedSection} is locked by Super Admin or your clinic plan`);
     }
 
     let rx: Awaited<ReturnType<typeof this.prisma.prescription.create>> & {
@@ -248,7 +254,7 @@ class PrescriptionsController {
     // The follow-up appointment (A-01). The prescription is saved either way.
     let followUp: AppointmentResult = { status: "none" };
     try {
-      followUp = await this.appointments.fromPrescription({
+      if (controls.appointmentsEnabled) followUp = await this.appointments.fromPrescription({
         doctorId: req.user.id,
         patientId: dto.patientId,
         chamberId: dto.chamberId,
@@ -412,14 +418,18 @@ class PrescriptionsController {
         "Prescription sharing is temporarily locked by Super Admin or your clinic plan"
       );
     }
+    const channelPrefEarly = dto.channel || "sms";
+    if ((channelPrefEarly === "whatsapp" || channelPrefEarly === "both") && !featureOn(controls, "whatsapp")) {
+      throw new ServiceUnavailableException("WhatsApp is locked by Super Admin or your clinic plan");
+    }
     const rx = await this.prisma.prescription.findUnique({
       where: { id },
       include: {
-        patient: { select: { id: true, name: true, phone: true } },
+        patient: { select: { id: true, name: true, phone: true, deletedAt: true } },
         doctor: { select: { id: true, fullName: true } },
       },
     });
-    if (!rx || !rx.shareToken || rx.status !== PrescriptionStatus.SIGNED) {
+    if (!rx || !rx.shareToken || rx.status !== PrescriptionStatus.SIGNED || rx.patient.deletedAt) {
       throw new NotFoundException("Signed prescription not found");
     }
     if (req.user.role === Role.DOCTOR && rx.doctorId !== req.user.id) {

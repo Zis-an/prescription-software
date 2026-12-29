@@ -80,12 +80,13 @@ const EditorScreen = observer(function EditorScreen() {
         </div>
       </header>
       <DraftBanner />
-      <div className="rxe-spotlight">
-        <PharmaSpotlight variant="editor" />
-      </div>
 
       <div className="rxe-stage">
         <Pad chamberId={chamberId} />
+        {/* Right after the pad, so the Rx is reached without scrolling past an ad. */}
+        <div className="rxe-spotlight">
+          <PharmaSpotlight variant="editor" />
+        </div>
         <SectionPanel />
         <LayoutDrawer />
       </div>
