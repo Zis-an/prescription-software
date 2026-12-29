@@ -638,7 +638,7 @@ export function WorkbenchPage() {
       // Promote waiting/called into consult; leave current/done alone.
       const st = String(target.status).toLowerCase();
       if (st === "waiting" || st === "called") {
-        await api.updateQueueStatus(target.id, "current");
+        await api.bringIntoRoom(target.id);
         if (gen !== selectGenRef.current) return;
         await refreshQueue();
       }

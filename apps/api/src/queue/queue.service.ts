@@ -359,7 +359,7 @@ export class QueueService {
   async update(
     user: User,
     id: string,
-    body: { status?: string; feeBdt?: number; vitalsJson?: Prisma.InputJsonObject; visitType?: string }
+    body: { status?: string; silent?: boolean; feeBdt?: number; vitalsJson?: Prisma.InputJsonObject; visitType?: string }
   ) {
     const { chamberId } = await this.rowFor(user, id);
     const nextStatus = body.status !== undefined ? normalizeQueueStatus(body.status) : undefined;
@@ -382,8 +382,9 @@ export class QueueService {
         });
       }
       const back = nextStatus === "waiting" && existing.status !== "waiting";
-      // Bringing someone into the room is a call, so the screen and the voice announce it.
-      const calling = nextStatus === "current" && existing.status !== "current";
+      // Bringing someone in from the queue is a call, so the screen and the voice announce it.
+      // Opening them to write (`silent`) is not: with no call time, an earlier call is not read again either.
+      const entering = nextStatus === "current" && existing.status !== "current";
       await tx.queueItem.update({
         where: { id },
         data: {
@@ -392,10 +393,11 @@ export class QueueService {
           vitalsJson: body.vitalsJson,
           visitType: body.visitType,
           ...(back ? { position: await frontPosition(tx, day) } : {}),
-          ...(calling ? called() : {}),
+          ...(entering ? { calledAt: null } : {}),
+          ...(entering && !body.silent ? called() : {}),
         },
       });
-      if (calling) await markRoomIn(tx, chamberId, existing.patientId);
+      if (entering) await markRoomIn(tx, chamberId, existing.patientId);
       else if (existing.status === "current" && nextStatus && nextStatus !== "current") {
         await markLeftRoom(tx, chamberId, [existing.patientId], nextStatus === "done" ? "completed" : "confirmed");
       }

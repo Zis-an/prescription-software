@@ -162,8 +162,9 @@ export function useVisitActions() {
       void loadPast(p.id);
       // Opening a waiting patient brings them into the room: the queue shows them as "Now seeing"
       // and their appointment as "Room in". Whoever was in goes back to the front of the queue.
+      // Silent: only the queue's own call buttons are read aloud.
       if (queueRow && queueRow.status === "waiting" && chamberId) {
-        void api.updateQueueStatus(queueRow.id, "current").catch(() => undefined);
+        void api.bringIntoRoom(queueRow.id).catch(() => undefined);
       }
     };
 

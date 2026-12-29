@@ -30,7 +30,7 @@ test("normalizeSetup fills defaults and drops what is unsafe", () => {
     lang: "fr",
     slideSeconds: 1,
     evil: 1,
-    voice: { repeat: 9, textEn: "  " },
+    voice: { where: "doctor", repeat: 9, textEn: "  " },
     slides: [
       { id: "x", title: "T", image: "data:image/png;base64,AAAA" },
       { image: "https://example.com/track.png" },
@@ -40,6 +40,7 @@ test("normalizeSetup fills defaults and drops what is unsafe", () => {
   assert.equal(s.lang, "both");
   assert.equal(s.slideSeconds, 3);
   assert.equal(s.voice.repeat, 3);
+  assert.equal(s.voice.where, "screen");
   assert.equal(s.voice.textEn, DEFAULT_SETUP.voice.textEn);
   assert.equal("evil" in s, false);
   assert.deepEqual(s.slides.map((x) => x.image), ["data:image/png;base64,AAAA", "", ""]);

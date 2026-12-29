@@ -95,7 +95,7 @@ export class AppointmentsService {
   /**
    * Brings the patient into the room: today's serial (given now when they
    * have none) becomes the queue's current patient. Whoever was in goes back
-   * to the front of the waiting list.
+   * to the front of the waiting list. Not a call: nothing is read aloud.
    */
   private async bringIn(user: User, a: { patientId: string; chamberId: string | null; date: Date; visitType: string | null }, chamberId?: string) {
     if (a.date.toISOString().slice(0, 10) !== clinicDay(new Date())) {
@@ -108,7 +108,7 @@ export class AppointmentsService {
         where: { chamberId: where, patientId: a.patientId, visitDate: { in: todayVisitDateCandidates() }, status: { in: ["waiting", "current"] } },
         select: { id: true, status: true },
       })) ?? (await this.queue.create(user, { chamberId: where, patientId: a.patientId, visitType: a.visitType ?? undefined }));
-    if (row.status !== "current") await this.queue.update(user, row.id, { status: "current" });
+    if (row.status !== "current") await this.queue.update(user, row.id, { status: "current", silent: true });
   }
 
   /**

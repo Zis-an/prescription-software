@@ -306,9 +306,7 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
             <Switch label="Read calls aloud" on={c.voice.on} onChange={(on) => voice({ on })} />
             {c.voice.on && (
               <>
-                <Row label="Play from">
-                  <Choice value={c.voice.where} onChange={(where) => voice({ where })} options={[["doctor", "Doctor's computer"], ["screen", "Waiting-room screen"], ["both", "Both"]]} />
-                </Row>
+                <p className="q-muted">Calls are read only on the waiting-room screen (Live preview). Keep it open, and click it once to turn the sound on.</p>
                 <Switch label="Chime before the call" on={c.voice.chime} onChange={(chime) => voice({ chime })} />
                 <Row label="Read each call">
                   <Choice value={String(c.voice.repeat)} onChange={(n) => voice({ repeat: Number(n) })} options={[["1", "Once"], ["2", "Twice"], ["3", "3 times"]]} />

@@ -36,6 +36,8 @@ class UpdateQueueDto {
   @IsOptional()
   @IsIn([...QUEUE_STATUSES, "called", "in_consult", "completed", "finished"])
   status?: string;
+  /** With status "current": into the room without a call, so nothing is read aloud. */
+  @IsOptional() @IsBoolean() silent?: boolean;
   @IsOptional() @IsInt() @Min(0) feeBdt?: number;
   @IsOptional() @IsObject() vitalsJson?: Prisma.InputJsonObject;
   @IsOptional() @IsIn([...VISIT_TYPES]) visitType?: string;

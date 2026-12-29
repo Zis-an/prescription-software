@@ -88,7 +88,8 @@ export type QueueSetupConfig = {
   slides: QueueSlide[];
   voice: {
     on: boolean;
-    where: "doctor" | "screen" | "both";
+    /** Only the waiting-room screen reads calls aloud; setups saved with another place are moved to it. */
+    where: "screen";
     chime: boolean;
     repeat: number;
     rate: number;
@@ -120,7 +121,7 @@ export const DEFAULT_SETUP: QueueSetupConfig = {
   slides: [],
   voice: {
     on: true,
-    where: "doctor",
+    where: "screen",
     chime: true,
     repeat: 1,
     rate: 0.9,
@@ -205,7 +206,7 @@ export function normalizeSetup(raw: unknown): QueueSetupConfig {
     slides,
     voice: {
       on: bool(v.on, d.voice.on),
-      where: pick(v.where, ["doctor", "screen", "both"] as const, d.voice.where),
+      where: "screen",
       chime: bool(v.chime, d.voice.chime),
       repeat: Math.round(num(v.repeat, 1, 3, d.voice.repeat)),
       rate: num(v.rate, 0.6, 1.3, d.voice.rate),

@@ -778,6 +778,14 @@ export async function updateQueueStatus(id: string, status: string) {
   });
 }
 
+/** Into the room because the doctor opened them, not called: nothing is read aloud. */
+export async function bringIntoRoom(id: string) {
+  return request(`/queue/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "current", silent: true }),
+  });
+}
+
 export async function prescriptionsForPatient(patientId: string): Promise<Prescription[]> {
   const rows = await request<Array<Record<string, unknown>>>(
     `/prescriptions?patientId=${encodeURIComponent(patientId)}&take=30`

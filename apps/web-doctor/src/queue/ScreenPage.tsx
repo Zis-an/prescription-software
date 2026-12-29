@@ -55,7 +55,7 @@ export function ScreenPage() {
         // Only new, recent calls: after a long break in the connection the patient in the room was called long ago.
         if (call && before !== undefined && call !== before && isFreshCall(d.now?.calledAt, d.serverTime)) {
           const { voice, lang } = mine!.config;
-          if (voice.on && voice.where !== "doctor") void announce(voice, lang, d.now!, d.next[0]);
+          if (voice.on) void announce(voice, lang, d.now!, d.next[0]);
         }
         if (call || before === undefined) lastCall.current = call;
         // A new announcement is read once, as the voice setup allows.
@@ -63,7 +63,7 @@ export function ScreenPage() {
         const pauseKey = p?.startedAt ?? null;
         if (p && lastPause.current !== undefined && pauseKey !== lastPause.current && p.speak && isFreshCall(p.startedAt, d.serverTime)) {
           const { voice, lang } = mine!.config;
-          if (voice.on && voice.where !== "doctor") void announceText(voice, lang, p.text, p.textBn);
+          if (voice.on) void announceText(voice, lang, p.text, p.textBn);
         }
         lastPause.current = pauseKey;
       } catch (e) {
@@ -148,12 +148,12 @@ export function ScreenPage() {
             const { voice, lang } = setup.config;
             setStarted(true);
             void document.documentElement.requestFullscreen?.().catch(() => undefined);
-            if (voice.on && voice.where !== "doctor" && window.speechSynthesis) {
+            if (voice.on && window.speechSynthesis) {
               void announce({ ...voice, repeat: 1, next: false, textEn: "Sound is on.", textBn: "শব্দ চালু আছে।" }, lang, { serial: 0, name: "", nameBn: "" });
             }
           }}
         >
-          <span>{setup.config.voice.on && setup.config.voice.where !== "doctor" ? "Click anywhere for full screen and sound" : "Click anywhere for full screen"}</span>
+          <span>{setup.config.voice.on ? "Click anywhere for full screen and sound" : "Click anywhere for full screen"}</span>
         </button>
       )}
     </div>

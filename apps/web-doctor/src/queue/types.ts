@@ -47,7 +47,6 @@ export type QueueSetup = {
   slides: QueueSlide[];
   voice: {
     on: boolean;
-    where: "doctor" | "screen" | "both";
     chime: boolean;
     repeat: number;
     rate: number;
