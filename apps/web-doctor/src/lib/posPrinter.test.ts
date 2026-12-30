@@ -90,3 +90,28 @@ test("after choosing a device that cannot print, the next try asks again", async
     if (was) Object.defineProperty(globalThis, "navigator", was);
   }
 });
+
+test("a missing adapter and a device without printer services are named plainly", async () => {
+  const gatt = {
+    connected: false,
+    connect: async () => ((gatt.connected = true), gatt),
+    disconnect: () => void (gatt.connected = false),
+    getPrimaryServices: async () => {
+      throw Object.assign(new Error("No Services matching UUID found in Device."), { name: "NotFoundError" });
+    },
+  };
+  let off = true;
+  const requestDevice = async () => {
+    if (off) throw Object.assign(new Error("Bluetooth adapter not available."), { name: "NotFoundError" });
+    return { id: "Watch", name: "Watch", gatt, addEventListener: () => undefined };
+  };
+  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { bluetooth: { requestDevice } } });
+  try {
+    await assert.rejects(connectPrinter({ choose: true }), /Bluetooth is off or missing/);
+    off = false;
+    await assert.rejects(connectPrinter({ choose: true }), /cannot be printed/);
+  } finally {
+    if (was) Object.defineProperty(globalThis, "navigator", was);
+  }
+});

@@ -220,14 +220,23 @@ function remember(id) {
   }
 }
 
+/** Where data goes on ISSC printers, which list a writable settings channel before it. */
+const DATA_CHANNELS = ["49535343-8841-43f4-a8d4-ecbe34729bb3"];
+
 async function findChannel(server) {
-  for (const service of await server.getPrimaryServices()) {
+  const services = await server.getPrimaryServices().catch((e) => {
+    // The browser's answer when the device has none of the services above.
+    if (e?.name === "NotFoundError") return [];
+    throw e;
+  });
+  for (const service of services) {
     // Some services refuse to be listed: try the next.
     const all = await service.getCharacteristics().catch(() => []);
-    const c = all.find((x) => x.properties.write || x.properties.writeWithoutResponse);
+    const writable = all.filter((x) => x.properties.write || x.properties.writeWithoutResponse);
+    const c = writable.find((x) => DATA_CHANNELS.includes(x.uuid)) ?? writable[0];
     if (c) return c;
   }
-  throw Object.assign(new Error("This device cannot be printed to over Bluetooth. Choose another, or use the computer's printer."), { final: true });
+  throw Object.assign(new Error("This device cannot be printed to over Bluetooth. Choose another, or use the computer's printer."), { final: true, noService: !services.length });
 }
 
 /** The device did not work: the next try offers the list again. */
@@ -250,7 +259,8 @@ function open() {
         return;
       } catch (e) {
         channel = null;
-        if (e.final) {
+        // A printer just connected may not have listed its services yet.
+        if (e.final && (!e.noService || n === 2)) {
           forget();
           throw e;
         }
@@ -281,7 +291,9 @@ export async function connectPrinter({ choose = false } = {}) {
     try {
       use(await bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES }));
     } catch (e) {
-      if (e?.name === "NotFoundError") throw new Error("No printer was chosen.");
+      if (e?.name === "NotFoundError") {
+        throw new Error(/adapter not available/i.test(e.message) ? "Bluetooth is off or missing on this computer. Turn it on, or use the computer's printer." : "No printer was chosen.");
+      }
       // The browser asks only right after a click.
       if (e?.name === "SecurityError") throw new Error("Connect the printer, then print again.");
       throw e;
@@ -322,13 +334,17 @@ async function sendBluetooth(bytes, slow) {
   const answered = c.properties.write && !!c.writeValueWithResponse;
   // Without an answer from the printer, large or quick packets get lost.
   const size = slow ? 20 : answered ? 180 : 100;
-  for (let i = 0; i < bytes.length; i += size) {
-    const part = bytes.slice(i, i + size);
-    if (answered) await c.writeValueWithResponse(part);
-    else {
-      await (c.writeValueWithoutResponse ? c.writeValueWithoutResponse(part) : c.writeValue(part));
-      await sleep(slow ? 15 : 10);
+  try {
+    for (let i = 0; i < bytes.length; i += size) {
+      const part = bytes.slice(i, i + size);
+      if (answered) await c.writeValueWithResponse(part);
+      else {
+        await (c.writeValueWithoutResponse ? c.writeValueWithoutResponse(part) : c.writeValue(part));
+        await sleep(slow ? 15 : 10);
+      }
     }
+  } catch {
+    throw new Error("The printer stopped taking data. Check that it is on and near, then print again. If this keeps happening, turn on \"Print slowly\".");
   }
 }
 

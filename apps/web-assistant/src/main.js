@@ -593,7 +593,9 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
           },
         }),
       });
-      form.reset();
+      // Only the entry is cleared. Resetting the whole form would jump to the
+      // first patient in the list, and the next entry or Files would go to them.
+      for (const name of ["feeBdt", "bp", "pulse"]) form.elements[name].value = form.elements[name].defaultValue;
       delete form.elements.feeBdt.dataset.usual;
       showBookedFee();
       await refreshQueue().catch(() => {});

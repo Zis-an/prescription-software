@@ -98,6 +98,8 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     els.queue.querySelectorAll("button[data-reprint]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
+          // At the click: the browser opens its printer list only then.
+          await readyPrinter();
           const rec = await api(`/visit-fees/receipts/${encodeURIComponent(btn.dataset.reprint)}`);
           await printReceipt(rec);
         } catch (ex) {

@@ -23,8 +23,8 @@ export function installBluetoothChooser(contents: WebContents): void {
       if (!contents.isDestroyed()) answer?.("");
       return;
     }
-    // Devices without a name show their address: listed last.
-    const named = (d: Found) => (d.deviceName && !/^([0-9a-f]{2}[:-]){5}/i.test(d.deviceName) ? 0 : 1);
+    // Devices without a name show their address, alone or as "Unknown or Unsupported Device (…)": listed last.
+    const named = (d: Found) => (d.deviceName && !/^(([0-9a-f]{2}[:-]){5}|unknown or unsupported device)/i.test(d.deviceName) ? 0 : 1);
     const list = [...found].sort((a, b) => named(a) - named(b)).slice(0, MOST);
     const { response } = await dialog.showMessageBox(win, {
       type: "question",
