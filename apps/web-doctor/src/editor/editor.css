@@ -5614,14 +5614,18 @@ body:has(.rxe-dial-list) .helper-fab {
   padding-left: 24px;
 }
 
-/* On the pad: left of the bullet, so the words keep their place. */
+/* On the pad: in the margin, left of the bullet or number, so the words keep their place. */
 .rxe-pad .rxe-line-row > .drag-grip {
   position: absolute;
-  top: 50%;
-  left: 0;
+  top: 0;
+  left: -13px;
   width: 14px;
   height: 26px;
-  margin-top: -13px;
+}
+
+.rxe-pad .rxe-line-row.is-dragging {
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 28, 24, 0.16);
 }
 
 .rxe-mcard-head > .drag-grip {

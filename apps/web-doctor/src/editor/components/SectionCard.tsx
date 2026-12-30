@@ -1,5 +1,6 @@
 import { observer } from "mobx-react-lite";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
+import { RowGrip, SortableList, SortableRow } from "../../components/Sortable";
 import { formatSection, VITALS_LINE_INDEX, type PadLine } from "../format";
 import type { Highlight } from "../content";
 import { getSection, type SectionKey } from "../sections";
@@ -7,15 +8,18 @@ import { splitNote } from "../../print-profiles/render";
 import { teethParts } from "../sections/specialties/dentistry/teeth";
 import { TeethText } from "../sections/specialties/dentistry/TeethText";
 import { PadPictures } from "../sections/specialties/pictures/PadPictures";
+import { itemId } from "../sections/shared/itemId";
 import { markAt, paint, segsOf } from "../sections/shared/highlight";
 import type { LineTable } from "../sections/shared/padFormat";
 import { useEditor } from "../store/context";
+import type { ListKey } from "../store/RxDocument";
 import { RxLinePopover } from "./RxLinePopover";
 import { tabOfLine } from "./tabs";
 
 /**
  * One pad section (FEATURE_PLAN §3.1): its title, which opens the editor,
- * and items that read as they print. Clicking an item opens the editor at it.
+ * and items that read as they print. Clicking an item opens the editor at it;
+ * the dots before it drag it to another place in its group.
  * Observes only its own section, so edits elsewhere don't re-render it.
  */
 export const SectionCard = observer(function SectionCard({ sectionKey }: { sectionKey: SectionKey }) {
@@ -25,6 +29,16 @@ export const SectionCard = observer(function SectionCard({ sectionKey }: { secti
   const count = doc.count(sectionKey);
   const active = ui.isActive(sectionKey);
   const headingId = `rxe-h-${sectionKey}`;
+  // Follow-up and glasses are one line each: nothing to put in order.
+  const listKey: ListKey | null = sectionKey === "fu" || sectionKey === "glass" ? null : sectionKey;
+  const items: object[] = !listKey ? [] : listKey === "oe" ? doc.content.oe.findings : doc.content[listKey];
+  /** Lines that are items of the list, not vitals or a specialty form. */
+  const isItem = (l: PadLine) => l.index >= 0 && l.index < items.length;
+  const move = (slots: number[], from: number, to: number) => {
+    if (!listKey) return;
+    doc.reorder(listKey, slots, from, to);
+    ui.itemMoved(listKey, slots, from, to);
+  };
 
   return (
     <section
@@ -64,29 +78,35 @@ export const SectionCard = observer(function SectionCard({ sectionKey }: { secti
 
         {groups.some((g) => g.lines.length > 0) && (
           <div className="rxe-section-body">
-            {groups.map((g, gi) => (
-              <div key={g.label ?? gi} className="rxe-group">
-                {g.label && <div className="rxe-group-label">{g.label}</div>}
-                {g.lines.map((line) => (
-                  <PadLineButton
-                    key={line.index}
-                    line={line}
-                    split={NOTED.has(sectionKey) && line.index !== VITALS_LINE_INDEX}
-                    marks={markAt(sectionKey, doc.content, line.index)}
-                    rxNote={sectionKey === "rx" ? doc.content.rx[line.index]?.note : undefined}
-                    highlighted={ui.isHighlighted(sectionKey, line.index)}
-                    // A medicine opens in place, under its line (DigitalRx); other sections open their panel.
-                    onOpen={() => (sectionKey === "rx" && line.index >= 0 ? ui.openRxLine(line.index) : ui.open(sectionKey, tabOfLine(sectionKey, line.index, doc.content), line.index))}
-                    inPlace={sectionKey === "rx" && ui.rxLine === line.index}
-                    onRemove={() => {
-                      doc.removePadLine(sectionKey, line.index);
-                      ui.itemRemoved(sectionKey, line.index);
-                    }}
-                    removeLabel={removeLabel(sectionKey, line)}
-                  />
-                ))}
-              </div>
-            ))}
+            {groups.map((g, gi) => {
+              const slots = g.lines.filter(isItem).map((l) => l.index);
+              return (
+                <div key={g.label ?? gi} className="rxe-group">
+                  {g.label && <div className="rxe-group-label">{g.label}</div>}
+                  <SortableList ids={slots.map((i) => itemId(items[i]))} onMove={(from, to) => move(slots, from, to)}>
+                    {g.lines.map((line) => (
+                      <PadLineButton
+                        key={isItem(line) ? itemId(items[line.index]) : line.index}
+                        sortId={isItem(line) ? itemId(items[line.index]) : undefined}
+                        line={line}
+                        split={NOTED.has(sectionKey) && line.index !== VITALS_LINE_INDEX}
+                        marks={markAt(sectionKey, doc.content, line.index)}
+                        rxNote={sectionKey === "rx" ? doc.content.rx[line.index]?.note : undefined}
+                        highlighted={ui.isHighlighted(sectionKey, line.index)}
+                        // A medicine opens in place, under its line (DigitalRx); other sections open their panel.
+                        onOpen={() => (sectionKey === "rx" && line.index >= 0 ? ui.openRxLine(line.index) : ui.open(sectionKey, tabOfLine(sectionKey, line.index, doc.content), line.index))}
+                        inPlace={sectionKey === "rx" && ui.rxLine === line.index}
+                        onRemove={() => {
+                          doc.removePadLine(sectionKey, line.index);
+                          ui.itemRemoved(sectionKey, line.index);
+                        }}
+                        removeLabel={removeLabel(sectionKey, line)}
+                      />
+                    ))}
+                  </SortableList>
+                </div>
+              );
+            })}
           </div>
         )}
         {sectionKey === "oe" && <PadPictures />}
@@ -127,6 +147,7 @@ function removeLabel(key: SectionKey, line: PadLine): string {
 }
 
 function PadLineButton({
+  sortId,
   line,
   split,
   marks,
@@ -137,6 +158,8 @@ function PadLineButton({
   onRemove,
   removeLabel: label,
 }: {
+  /** The item's id among the draggable ones; none for a line that stays where it is. */
+  sortId?: string;
   line: PadLine;
   /** The text is an item and its note. */
   split: boolean;
@@ -152,7 +175,7 @@ function PadLineButton({
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   return (
-    <div className={`rxe-line-row${highlighted ? " is-highlighted" : ""}`}>
+    <LineRow sortId={sortId} name={line.text} className={`rxe-line-row${highlighted ? " is-highlighted" : ""}`}>
     <button
       ref={ref}
       type="button"
@@ -182,7 +205,17 @@ function PadLineButton({
       ✕
     </button>
     {inPlace && <RxLinePopover anchor={ref} index={line.index} />}
-    </div>
+    </LineRow>
+  );
+}
+
+function LineRow({ sortId, name, className, children }: { sortId?: string; name: string; className: string; children: ReactNode }) {
+  if (!sortId) return <div className={className}>{children}</div>;
+  return (
+    <SortableRow id={sortId} name={name} as="div" className={className}>
+      <RowGrip />
+      {children}
+    </SortableRow>
   );
 }
 
