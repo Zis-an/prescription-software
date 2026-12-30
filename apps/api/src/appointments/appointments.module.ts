@@ -28,6 +28,7 @@ import { patientWhereFor } from "../patients/patient-access";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { todayVisitDateCandidates } from "../common/visit-date";
+import { syncBookedSerials, type SyncOptions } from "../queue/booked-serial";
 import { QueueModule } from "../queue/queue.module";
 import { QueueService } from "../queue/queue.service";
 import { feeFor, VISIT_TYPES } from "../queue/queue-rules";
@@ -113,6 +114,15 @@ export class AppointmentsService {
     if (row.status !== "current") await this.queue.update(user, row.id, { status: "current", silent: true });
   }
 
+  /** Gives, moves or takes back the queue serial after a booking changed. The booking stands even when this fails: opening the queue gives it then. */
+  private async syncSerials(patientId: string, doctorId: string, opts?: SyncOptions) {
+    try {
+      for (const c of await syncBookedSerials(this.prisma, { patientId, doctorId }, opts)) this.realtime.queueChanged(c, "appointments");
+    } catch (e) {
+      console.error("booked serial failed", patientId, e);
+    }
+  }
+
   /**
    * Keeps the visit's follow-up appointment in step with its prescription:
    * booked or moved when a follow-up date is set, cancelled when it is
@@ -125,6 +135,7 @@ export class AppointmentsService {
     try {
       return await this.saveFollowUp(rx);
     } finally {
+      await this.syncSerials(rx.patientId, rx.doctorId);
       this.realtime.appointmentChanged(rx.doctorId, rx.chamberId);
     }
   }
@@ -245,6 +256,7 @@ export class AppointmentsService {
       }
       throw err;
     }
+    await this.syncSerials(dto.patientId, doctorId);
     this.realtime.appointmentChanged(doctorId, dto.chamberId);
     return (await this.withArrived([row]))[0];
   }
@@ -292,11 +304,16 @@ export class AppointmentsService {
       }
       throw err;
     }
+    const open = (s: string) => (OPEN_STATUSES as string[]).includes(s);
+    const priced = dto.visitType !== undefined || dto.feeBdt !== undefined || dto.discountBdt !== undefined;
+    // A missed visit is stored as confirmed, so confirming it again counts too.
+    const reopened = dto.status === "confirmed" && (!open(was.status) || moving);
+    await this.syncSerials(was.patientId, was.doctorId, { refresh: priced ? id : undefined, reopened: reopened ? id : undefined });
     this.realtime.appointmentChanged(was.doctorId, was.chamberId);
     return (await this.withArrived([row]))[0];
   }
 
-  /** Adds whether the patient got a serial on the appointment's day. */
+  /** Adds the serial of the appointment's day, and its visit fee receipt once paid. */
   private async withArrived(rows: Row[]) {
     const days = [...new Set(rows.map((r) => r.date.getTime()))].map((t) => new Date(t));
     const doctorIds = [...new Set(rows.map((r) => r.doctorId))];
@@ -307,19 +324,26 @@ export class AppointmentsService {
             patientId: { in: rows.map((r) => r.patientId) },
             chamber: { users: { some: { userId: { in: doctorIds } } } },
           },
-          select: { patientId: true, visitDate: true, chamberId: true },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            serial: true,
+            status: true,
+            appointmentId: true,
+            patientId: true,
+            visitDate: true,
+            chamberId: true,
+            visitFeeReceipts: { where: { status: "ISSUED" }, select: { id: true, invoiceNo: true } },
+          },
         })
       : [];
-    const cameAny = new Set(here.map((q) => `${q.patientId}:${q.visitDate.toISOString().slice(0, 10)}`));
-    const cameChamber = new Set(
-      here.map((q) => `${q.patientId}:${q.visitDate.toISOString().slice(0, 10)}:${q.chamberId}`),
-    );
     const today = clinicDay(new Date());
     return rows.map((a) => {
       const date = a.date.toISOString().slice(0, 10);
-      const arrived = a.chamberId
-        ? cameChamber.has(`${a.patientId}:${date}:${a.chamberId}`)
-        : cameAny.has(`${a.patientId}:${date}`);
+      // Its own serial, else one the patient got at the desk that day.
+      const row =
+        here.find((q) => q.appointmentId === a.id) ??
+        here.filter((q) => q.patientId === a.patientId && q.visitDate.getTime() === a.date.getTime() && (!a.chamberId || q.chamberId === a.chamberId)).pop();
       return {
         id: a.id,
         date,
@@ -330,7 +354,9 @@ export class AppointmentsService {
         feeBdt: a.feeBdt,
         discountBdt: a.discountBdt ?? 0,
         note: a.note ?? "",
-        arrived,
+        arrived: !!row,
+        queue: row ? { id: row.id, chamberId: row.chamberId, serial: row.serial, status: row.status } : null,
+        receipt: row?.visitFeeReceipts[0] ?? null,
         chamberId: a.chamberId,
         prescriptionId: a.prescriptionId,
         patient: a.patient,
