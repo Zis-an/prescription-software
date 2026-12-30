@@ -1,5 +1,7 @@
 import { observer } from "mobx-react-lite";
+import { RowGrip, SortableList, SortableRow } from "../../../../components/Sortable";
 import { ItemRows } from "../../shared/ItemRows";
+import { moved } from "../../shared/reorder";
 import { daysBetween, todayIso } from "../../shared/padFormat";
 import type { SectionEditorProps } from "../../types";
 import { formatFollowUp } from "../format";
@@ -46,13 +48,18 @@ export const FollowUpEditor = observer(function FollowUpEditor(props: SectionEdi
           onAdd={(s) => !texts.includes(s.label) && doc.setFollowUp({ texts: [...texts, s.label] })}
         />
         {texts.length > 0 && (
-          <div className="rxe-chips">
-            {texts.map((t) => (
-              <button key={t} type="button" lang="bn" className="rxe-chip is-on" title="Remove" onClick={() => doc.setFollowUp({ texts: texts.filter((x) => x !== t) })}>
-                {t} ×
-              </button>
-            ))}
-          </div>
+          <SortableList wrap ids={[...texts]} onMove={(from, to) => doc.setFollowUp({ texts: moved(texts, from, to) })}>
+            <div className="rxe-chips">
+              {texts.map((t) => (
+                <SortableRow key={t} as="span" id={t} name={t} className="rxe-chip-pair">
+                  <RowGrip />
+                  <button type="button" lang="bn" className="rxe-chip is-on" title="Remove" onClick={() => doc.setFollowUp({ texts: texts.filter((x) => x !== t) })}>
+                    {t} ×
+                  </button>
+                </SortableRow>
+              ))}
+            </div>
+          </SortableList>
         )}
       </div>
       <ItemRows format={formatFollowUp} {...props} empty="No follow-up yet." />
