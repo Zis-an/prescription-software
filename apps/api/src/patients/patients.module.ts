@@ -27,6 +27,7 @@ import { todayVisitDateCandidates } from "../common/visit-date";
 import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
+import { syncBookedSerials } from "../queue/booked-serial";
 import { patientWhereFor } from "./patient-access";
 import { patientNoFrom } from "./patient-number";
 
@@ -245,7 +246,8 @@ class PatientsController {
             (SELECT max(r.signed_at) FROM prescriptions r
               WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId} AND r.status IN ('SIGNED', 'SUPERSEDED')),
             (SELECT max(q.created_at) FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
-              WHERE q.patient_id = p.id AND uc.user_id = ${doctorId})
+              WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
+                AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')))
           ) AS last_seen
         ) s
         WHERE ${where}
@@ -325,7 +327,8 @@ class PatientsController {
         },
       }),
       this.prisma.queueItem.findMany({
-        where: { patientId: id, chamber: { users: { some: { userId: doctorId } } } },
+        // A booked serial is a visit once the patient has been in.
+        where: { patientId: id, chamber: { users: { some: { userId: doctorId } } }, OR: [{ appointmentId: null }, { status: { in: ["current", "done"] } }] },
         orderBy: { createdAt: "desc" },
         take: CHART_MAX,
         include: { chamber: { select: { id: true, name: true } } },
@@ -536,7 +539,8 @@ class PatientsController {
       const patient = await tx.patient.findFirst({ where: { AND: [{ id }, patientWhereFor(req.user)] }, select: { name: true } });
       if (!patient) throw new NotFoundException("Patient not found");
       const queued = await tx.queueItem.findFirst({
-        where: { patientId: id, visitDate: { in: todayVisitDateCandidates() }, status: { in: ["waiting", "current"] } },
+        // A booking's own waiting serial goes with the booking, below.
+        where: { patientId: id, visitDate: { in: todayVisitDateCandidates() }, OR: [{ status: "current" }, { status: "waiting", appointmentId: null }] },
         select: { serial: true },
       });
       if (queued) throw new ConflictException(`${patient.name} is in today's queue (serial ${queued.serial}). Finish or skip that visit first.`);
@@ -546,6 +550,7 @@ class PatientsController {
       });
       await tx.patient.update({ where: { id }, data: { deletedAt: new Date() } });
     });
+    await syncBookedSerials(this.prisma, { patientId: id }).catch((e) => console.error("booked serial failed", id, e));
     void this.realtime.patientChanged(id);
     return { ok: true };
   }
