@@ -5,6 +5,8 @@ import { isBlocked, leftOutText } from "../../../../catalog/blocklist";
 import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
 import { FieldInputs } from "../../shared/FieldInputs";
+import { noteTarget } from "../../shared/noteTarget";
+import type { Suggestion } from "../../shared/recentTerms";
 import { ItemRows } from "../../shared/ItemRows";
 import type { HxSubType, SectionEditorProps } from "../../types";
 import { formatHistory } from "../format";
@@ -12,7 +14,7 @@ import { HX_SUBTYPES } from "../meta";
 import { historyCounts, newHistoryItem } from "../model";
 import { INV_COMMON } from "../../investigation/suggestions";
 import { HX_COMMON } from "../suggestions";
-import { DrugSearch, drugItemLabel } from "./DrugSearch";
+import { DrugSearch, drugItemLabel, type DrugPick } from "./DrugSearch";
 import { useToast } from "../../../../lib/toast";
 import { parseSlots } from "../../medicine/dose";
 import { rxLineFromPick } from "../../medicine/model";
@@ -83,6 +85,22 @@ export const HistoryEditor = observer(function HistoryEditor(props: SectionEdito
       skipped ? "err" : "ok",
     );
   };
+  const make = (s: Suggestion) => newHistoryItem(subType, s.label);
+  const add = (s: Suggestion) => {
+    const at = doc.addItem("hx", make(s));
+    open(at);
+    return at;
+  };
+  const drugItem = (m: DrugPick) => ({
+    ...newHistoryItem("drug", drugItemLabel(m)),
+    // Kept so the line can be copied to Rx as the same medicine.
+    fields: (m.generic ? { generic: m.generic, brand: m.brand, form: m.form, strength: m.strength, ...(m.id ? { medicineId: m.id } : {}) } : {}) as Record<string, string>,
+  });
+  const addDrug = (m: DrugPick) => {
+    const at = doc.addItem("hx", drugItem(m));
+    open(at);
+    return at;
+  };
   return (
     <div className="rxe-panel-stack">
       {types.length > 1 && (
@@ -99,17 +117,13 @@ export const HistoryEditor = observer(function HistoryEditor(props: SectionEdito
       {subType === "drug" ? (
         <DrugSearch
           added={doc.content.hx.filter((x) => x.subType === "drug").map((x) => x.label)}
-          onAdd={(m) =>
-            open(
-              doc.addItem("hx", {
-                ...newHistoryItem("drug", drugItemLabel(m)),
-                // Kept so the line can be copied to Rx as the same medicine.
-                fields: m.generic
-                  ? { generic: m.generic, brand: m.brand, form: m.form, strength: m.strength, ...(m.id ? { medicineId: m.id } : {}) }
-                  : {},
-              }),
-            )
-          }
+          onAdd={addDrug}
+          notes={{
+            section: "hx.drug",
+            item: drugItemLabel,
+            read: (m) => doc.findItem("hx", drugItem(m))?.note,
+            write: (m, note) => doc.updateItem("hx", addDrug(m), { note: note || undefined }),
+          }}
         />
       ) : <AddBox
         key={subType}
@@ -123,7 +137,8 @@ export const HistoryEditor = observer(function HistoryEditor(props: SectionEdito
           sttMode: "chrome",
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
-        onAdd={(s) => open(doc.addItem("hx", newHistoryItem(subType, s.label)))}
+        onAdd={add}
+        notes={noteTarget(doc, "hx", `hx.${subType}`, make, add)}
       />}
       <ItemRows
           {...props}

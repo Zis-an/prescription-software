@@ -1,3 +1,4 @@
+import { observer } from "mobx-react-lite";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { searchMedicines } from "../../../../api/client";
 import { BLOCKED_TEXT, catalogBlocker, isBlocked } from "../../../../catalog/blocklist";
@@ -6,6 +7,7 @@ import { listUsage } from "../../../../catalog/medicineDb";
 import { withOwnMedicines } from "../../../../catalog/ownMedicines";
 import { getOrgPublicCached, getOrgPublicVersion, subscribeOrgPublic } from "../../../../lib/orgControls";
 import { FloatList } from "../../shared/FloatList";
+import { ItemNoteMenu, NoteButton, opensNotes, useNoteMenu, type NoteTarget } from "../../shared/NoteMenu";
 import { PickMark } from "../../shared/PickMark";
 import { focusSelected, readTyped, useSelectOnClick } from "../../shared/searchBox";
 import { formLabel } from "../../medicine/format";
@@ -35,10 +37,12 @@ export function drugItemLabel(m: DrugPick): string {
  * doctor's most used medicines. Enter
  * adds the highlighted medicine, or the text as typed; the search stays, selected.
  */
-export function DrugSearch({ onAdd, added, bare = false, prescribing = false, label = "Search a medicine the patient takes", placeholder = "Type a medicine the patient takes (brand or generic), e.g. amlodipine" }: {
+export const DrugSearch = observer(function DrugSearch({ onAdd, added, notes, bare = false, prescribing = false, label = "Search a medicine the patient takes", placeholder = "Type a medicine the patient takes (brand or generic), e.g. amlodipine" }: {
   onAdd: (m: DrugPick) => void;
   /** Labels already in the drug history: their suggestions show ticked. */
   added: string[];
+  /** Notes can be chosen on a suggestion. */
+  notes?: NoteTarget<DrugPick>;
   /** The medicine is prescribed, so a blocked name cannot be typed either. History keeps it: what a patient takes must be recordable. */
   prescribing?: boolean;
   /** The search box alone, without the doctor's most used medicines. */
@@ -61,6 +65,8 @@ export function DrugSearch({ onAdd, added, bare = false, prescribing = false, la
   const field = useRef<HTMLDivElement>(null);
   const selectOnClick = useSelectOnClick(input);
   const listId = useId();
+  const menu = useNoteMenu<DrugPick>({ input, inList: ".rxe-addbox-field, .rxe-suggest", onLeave: () => setOpen(false) });
+  const noteButton = (m: DrugPick, id: string, short?: boolean) => notes && <NoteButton menu={menu} of={m} id={id} name={drugItemLabel(m)} text={notes.read(m)} short={short} />;
   const q = query.trim();
   const addedKeys = new Set(added.map((l) => l.trim().toLowerCase()));
   const isAdded = (m: DrugPick) => addedKeys.has(drugItemLabel(m).trim().toLowerCase());
@@ -140,6 +146,9 @@ export function DrugSearch({ onAdd, added, bare = false, prescribing = false, la
     } else if (e.key === "ArrowUp" && options.length) {
       e.preventDefault();
       setCursor((at - 1 + options.length) % options.length);
+    } else if (notes && open && options.length && opensNotes(e)) {
+      e.preventDefault();
+      document.getElementById(listId)?.querySelector<HTMLElement>(".is-on .rxe-notebtn")?.click();
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (!open) setOpen(!!q);
@@ -171,7 +180,7 @@ export function DrugSearch({ onAdd, added, bare = false, prescribing = false, la
           placeholder={placeholder}
           {...selectOnClick}
           onClick={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
+          onBlur={() => !menu.open && setOpen(false)}
           onChange={(e) => {
             setQuery(readTyped(e));
             setDone(false);
@@ -190,8 +199,8 @@ export function DrugSearch({ onAdd, added, bare = false, prescribing = false, la
               key={o.typed ? `typed:${o.brand}` : `${o.id ?? ""}|${o.brand}|${o.form}|${o.strength}`}
               role="option"
               aria-selected={i === at}
-              className={`${i === at ? "is-on" : ""}${!o.typed && isAdded(o) ? " is-added" : ""}`}
-              onMouseEnter={() => setCursor(i)}
+              className={`${i === at ? "is-on" : ""}${!o.typed && isAdded(o) ? " is-added" : ""}${notes ? " has-notebtn" : ""}`}
+              onMouseEnter={() => !menu.open && setCursor(i)}
               onClick={() => add(o)}
             >
               {o.typed ? (
@@ -206,8 +215,10 @@ export function DrugSearch({ onAdd, added, bare = false, prescribing = false, la
                     {o.sponsored && <small className="rxe-sponsored">Sponsored</small>}
                   </span>
                   <small className="rxe-muted">{[o.generic, o.company].filter(Boolean).join(" · ")}</small>
+                  {notes?.read(o) && <small className="rxe-suggest-note">{notes.read(o)}</small>}
                 </>
               )}
+              {noteButton(o, `list:${o.typed ? "typed:" : ""}${drugItemLabel(o)}`)}
             </li>
           ))}
         </FloatList>
@@ -217,14 +228,18 @@ export function DrugSearch({ onAdd, added, bare = false, prescribing = false, la
           <span className="rxe-quick-label">Your most used, then suggested</span>
           <div className="rxe-chips">
             {quick.map((m) => (
-              <button key={`${m.brand}|${m.form}|${m.strength}`} type="button" className={`rxe-chip${isAdded(m) ? " is-added" : ""}`} title={m.generic} onClick={() => add(m)}>
-                <PickMark added={isAdded(m)} />
-                <span>{drugLabel(m)}</span>
-              </button>
+              <span key={`${m.brand}|${m.form}|${m.strength}`} className={notes ? "rxe-chip-pair" : "rxe-chip-solo"}>
+                <button type="button" className={`rxe-chip${isAdded(m) ? " is-added" : ""}`} title={m.generic} onClick={() => add(m)}>
+                  <PickMark added={isAdded(m)} />
+                  <span>{drugLabel(m)}</span>
+                </button>
+                {noteButton(m, `chip:${drugLabel(m)}`, true)}
+              </span>
             ))}
           </div>
         </div>
       )}
+      {menu.open && notes && <ItemNoteMenu key={menu.open.key} menu={menu} target={notes} />}
     </div>
   );
-}
+});
