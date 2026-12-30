@@ -729,6 +729,7 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-31 | New Clinical OS logo: the name (`logo-full.svg`, `logo-full-dark.svg`) in the doctor header and the doctor and admin logins, its C (`logo.svg`, `icon.png`) as tab and desktop icon |
 | 2026-12-31 | Every doctor gets a default print profile named after their chamber |
 | 2026-12-31 | Rx editor: ⓘ beside the patient's name opens their information; a found patient's previous prescriptions show before the visit starts |
 | 2026-12-30 | A doctor's patient search lists the same patients as the Patients list |

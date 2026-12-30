@@ -180,12 +180,11 @@ export function AppShell() {
         </div>
       ) : null}
       <header className="app-header">
-        <div className="brand">
-          <div className="brand-mark">
-            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={32} height={32} />
-          </div>
-          <strong className="brand-text">{tr("brand")}</strong>
-        </div>
+        <picture className="brand">
+          {/* Narrow windows: the icon alone. */}
+          <source media="(max-width: 1080px)" srcSet={`${import.meta.env.BASE_URL}logo.svg`} />
+          <img src={`${import.meta.env.BASE_URL}logo-full.svg`} alt={tr("brand")} />
+        </picture>
         <nav className="app-nav">
           <NavLink to="/rx-editor" className={({ isActive }) => (isActive ? "active" : "")}>
             {tr("navRxEditor")}
