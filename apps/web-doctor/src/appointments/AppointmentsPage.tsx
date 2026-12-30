@@ -13,7 +13,8 @@ import { typeLabel } from "../queue/useQueueActions";
 import { changeAppointment } from "./api";
 import { BookDialog } from "./BookDialog";
 import { ReceiptDialog } from "./ReceiptDialog";
-import { addDays, clinicToday, clock, dayText, monthOf, rangeOf } from "./days";
+import { DateRangePicker } from "./DateRangePicker";
+import { clinicToday, clock, dayText, rangeOf } from "./days";
 import "../queue/queue.css";
 import "./appointments.css";
 
@@ -78,13 +79,6 @@ export function AppointmentsPage() {
   const shown = rows?.filter((a) => !status || a.status === status) ?? [];
   const days = [...new Set(shown.map((a) => a.date))];
   const count = (s: AppointmentStatus) => rows?.filter((a) => a.status === s).length ?? 0;
-
-  const presets: [string, string, string][] = [
-    ["Today", today, today],
-    ["Tomorrow", addDays(today, 1), addDays(today, 1)],
-    ["Next 7 days", today, addDays(today, 6)],
-    ["This month", ...monthOf(today)],
-  ];
 
   const setStatus = async (a: Appointment, next: AppointmentStatus) => {
     if (next === a.status) return;
@@ -153,23 +147,7 @@ export function AppointmentsPage() {
       ) : (
         <>
           <section className="q-card ap-range" aria-label="Filter by date and status">
-            <div className="ap-quick">
-              {presets.map(([text, f, t]) => (
-                <button key={text} type="button" className={`ap-chip${from === f && to === t ? " is-on" : ""}`} aria-pressed={from === f && to === t} onClick={() => go({ from: f, to: t })}>
-                  {text}
-                </button>
-              ))}
-            </div>
-            <div className="ap-dates">
-              <label>
-                From
-                <input className="q-input ap-date" type="date" value={from} onChange={(e) => e.target.value && go({ from: e.target.value, to: e.target.value > to ? e.target.value : to })} />
-              </label>
-              <label>
-                To
-                <input className="q-input ap-date" type="date" value={to} min={from} onChange={(e) => e.target.value && go({ to: e.target.value })} />
-              </label>
-            </div>
+            <DateRangePicker from={from} to={to} today={today} onChange={(f, t) => go({ from: f, to: t })} />
             <label className="ap-pick">
               Status
               <select className={`q-input${status ? " is-set" : ""}`} value={status ?? ""} onChange={(e) => go({ status: (e.target.value || null) as AppointmentStatus | null })}>

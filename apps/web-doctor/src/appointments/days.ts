@@ -20,11 +20,14 @@ export function clock(time: string): string {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (d: string | null | undefined): d is string => !!d && DAY.test(d) && !Number.isNaN(Date.parse(d));
 
+/** Most days from the first of a range to its last. */
+const MAX_SPAN = 91;
+
 /** The days the list shows: today when nothing (or nonsense) is asked, `to` never before `from`, at most 92 days. */
 export function rangeOf(from: string | null | undefined, to: string | null | undefined, today: string): { from: string; to: string } {
   const f = isDay(from) ? from : isDay(to) ? to : today;
   let t = isDay(to) && to >= f ? to : f;
-  if (t > addDays(f, 91)) t = addDays(f, 91);
+  if (t > addDays(f, MAX_SPAN)) t = addDays(f, MAX_SPAN);
   return { from: f, to: t };
 }
 
@@ -32,4 +35,26 @@ export function rangeOf(from: string | null | undefined, to: string | null | und
 export function monthOf(day: string): [string, string] {
   const first = `${day.slice(0, 7)}-01`;
   return [first, addDays(addDays(first, 32).slice(0, 7) + "-01", -1)];
+}
+
+/** The weeks (Sunday first) that hold a month, as whole weeks. */
+export function monthGrid(day: string): string[] {
+  const [first, last] = monthOf(day);
+  const weekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+  const from = addDays(first, -weekday(first));
+  const to = addDays(last, 6 - weekday(last));
+  const days = [from];
+  while (days[days.length - 1] < to) days.push(addDays(days[days.length - 1], 1));
+  return days;
+}
+
+/**
+ * A click on a day in the calendar. `start` is the day clicked before, if a
+ * range can still be made with it. The same day again keeps the single day; a
+ * day too far off starts over.
+ */
+export function pickDay(start: string | null, day: string): { from: string; to: string; start: string | null } {
+  if (!start) return { from: day, to: day, start: day };
+  const [from, to] = start < day ? [start, day] : [day, start];
+  return to > addDays(from, MAX_SPAN) ? { from: day, to: day, start: day } : { from, to, start: null };
 }
