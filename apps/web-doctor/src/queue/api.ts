@@ -1,6 +1,6 @@
 import { apiBase, getToken, mapQueueRow, request } from "../api/client";
 import { DEFAULT_THEME } from "./themes";
-import type { BookedPatient, QueueBoard, QueuePause, QueueSetup, ScreenData, SetupResult, VisitType } from "./types";
+import type { BookedPatient, PublicPatient, QueueBoard, QueuePause, QueueSetup, ScreenData, SetupResult, SpokenName, VisitType, VoiceScript } from "./types";
 
 type Raw = Record<string, unknown>;
 const post = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -39,6 +39,7 @@ export function withDefaults(c: Partial<QueueSetup>): QueueSetup {
     slides: c.slides ?? [],
     videos: c.videos ?? [],
     video: { sound: true, volume: 40, ...c.video },
+    voice: { ...full.voice, online: c.voice?.online ?? true, speaker: c.voice?.speaker ?? "female" },
   };
 }
 const fixSetup = <T extends { config: QueueSetup }>(r: T): T => ({ ...r, config: withDefaults(r.config) });
@@ -100,6 +101,18 @@ export async function openLiveScreen(chamberId: string, screenKey?: string) {
     throw e;
   }
 }
+
+/** A prepared announcement. Failing is expected now and then, so it stays out of the error log. */
+export async function getScreenVoice(key: string, what: "call" | "pause" | "hello", signal: AbortSignal, part: string, call = ""): Promise<VoiceScript> {
+  const res = await fetch(`${apiBase()}/queue-screen/${encodeURIComponent(key)}/voice?what=${what}&part=${part}&call=${encodeURIComponent(call)}`, { signal, cache: "no-store" });
+  if (!res.ok) throw new Error("No voice");
+  return (await res.json()) as VoiceScript;
+}
+
+export const testVoice = (body: { chamberId: string; config?: Pick<QueueSetup, "voice" | "lang" | "names">; now: PublicPatient; next?: PublicPatient; nameOnly?: boolean; part?: "first" | "rest" }, signal: AbortSignal) =>
+  request<VoiceScript>("/queue/voice/test", { ...post(body), signal });
+export const getSpokenName = (id: string, spell = "") => request<SpokenName>(`/queue/${id}/name${spell ? `?spell=${encodeURIComponent(spell)}` : ""}`);
+export const saveSpokenName = (id: string, nameBn: string) => request<SpokenName>(`/queue/${id}/name`, post({ nameBn }, "PUT"));
 
 export const getScreen = (key: string) => request<ScreenData>(`/queue-screen/${encodeURIComponent(key)}`);
 export const getScreenSetup = async (key: string) =>

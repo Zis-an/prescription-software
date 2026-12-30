@@ -13,6 +13,7 @@ import { AddPatientDialog } from "./AddPatientDialog";
 import { useToast } from "../lib/toast";
 import { AnnounceDialog, pauseText } from "./AnnounceDialog";
 import { openLiveScreen } from "./api";
+import { PronounceDialog } from "./PronounceDialog";
 import { waitedText } from "./rules";
 import { currentRow, refreshQueue, useQueue, waitingRows } from "./store";
 import { VISIT_TYPES, type BookedPatient } from "./types";
@@ -29,6 +30,7 @@ export function QueuePage() {
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [announcing, setAnnouncing] = useState(false);
+  const [pronouncing, setPronouncing] = useState<QueueRow | null>(null);
   const [now, setNow] = useState(Date.now);
   const [, redraw] = useState(0);
 
@@ -144,6 +146,9 @@ export function QueuePage() {
               <button type="button" className="btn q-on-dark" disabled={act.busy || !!pause} onClick={() => void act.callRow(current)}>
                 Call again
               </button>
+              <button type="button" className="btn q-on-dark" title="Bangla pronunciation" onClick={() => setPronouncing(current)}>
+                Pronunciation
+              </button>
               <button type="button" className="btn q-on-dark" disabled={act.busy} onClick={() => void act.skip(current)}>
                 Not here
               </button>
@@ -168,6 +173,7 @@ export function QueuePage() {
             now={now}
             act={act}
             paused={!!pause}
+            onPronounce={setPronouncing}
             empty={solo ? "Nobody is booked or waiting today. Use “Add patient” to give a serial." : "Nobody is booked or waiting today. Patients appear here with their serial when they are booked."}
           />
 
@@ -196,6 +202,7 @@ export function QueuePage() {
         </>
       )}
 
+      {pronouncing && <PronounceDialog chamberId={chamberId} row={pronouncing} onClose={() => setPronouncing(null)} />}
       {announcing && <AnnounceDialog act={act} onClose={() => setAnnouncing(false)} />}
       {adding && <AddPatientDialog chamberId={chamberId} act={act} inQueue={new Set([...waiting, ...(current ? [current] : [])].map((r) => r.patientId))} onClose={() => setAdding(false)} />}
     </div>
@@ -209,7 +216,7 @@ type Item = { key: string; row: QueueRow; booked?: undefined } | { key: string; 
  * Dropping a row saves the new order at once; a patient keeps the serial number they were told.
  * Bookings without a chamber come last until they are given a serial or dragged into place.
  */
-function TodayList({ waiting, booked, now, act, paused, empty }: { waiting: QueueRow[]; booked: BookedPatient[]; now: number; act: QueueActions; paused: boolean; empty: string }) {
+function TodayList({ waiting, booked, now, act, paused, empty, onPronounce }: { waiting: QueueRow[]; booked: BookedPatient[]; now: number; act: QueueActions; paused: boolean; empty: string; onPronounce: (r: QueueRow) => void }) {
   /** The new order while it is being saved. */
   const [draft, setDraft] = useState<string[] | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -252,7 +259,7 @@ function TodayList({ waiting, booked, now, act, paused, empty }: { waiting: Queu
         <SortableContext items={keys} strategy={verticalListSortingStrategy} disabled={act.busy}>
           <ul className="q-rows">
             {keys.map((key, i) => (
-              <SortableRow key={key} item={byKey.get(key)!} now={now} act={act} paused={paused} isFirst={i === 0} toFront={() => toFront(key)} />
+              <SortableRow key={key} item={byKey.get(key)!} now={now} act={act} paused={paused} isFirst={i === 0} toFront={() => toFront(key)} onPronounce={onPronounce} />
             ))}
           </ul>
         </SortableContext>
@@ -323,7 +330,7 @@ function BookedBody({ b, grip }: { b: BookedPatient; grip?: ReactNode }) {
   );
 }
 
-function SortableRow({ item, now, act, paused, isFirst, toFront }: { item: Item; now: number; act: QueueActions; paused: boolean; isFirst: boolean; toFront: () => void }) {
+function SortableRow({ item, now, act, paused, isFirst, toFront, onPronounce }: { item: Item; now: number; act: QueueActions; paused: boolean; isFirst: boolean; toFront: () => void; onPronounce: (r: QueueRow) => void }) {
   const s = useSortable({ id: item.key });
   const name = item.row ? (item.row.patient?.name ?? "patient") : item.booked.patient.name;
   const grip = (
@@ -371,6 +378,9 @@ function SortableRow({ item, now, act, paused, isFirst, toFront }: { item: Item;
             Change to {t === "new" ? "new patient" : typeLabel(t).toLowerCase()}
           </button>
         ))}
+        <button type="button" role="menuitem" onClick={() => onPronounce(row)}>
+          Bangla pronunciation
+        </button>
         <button type="button" role="menuitem" onClick={() => act.openRx(row)}>
           Write Rx
         </button>

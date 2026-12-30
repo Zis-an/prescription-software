@@ -6,8 +6,8 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { getDialog } from "../lib/dialog";
 import { useToast } from "../lib/toast";
-import { announce, hasBanglaVoice } from "./announce";
-import { getSetup, newScreenLink, openLiveScreen, saveSetup, screenUrl, videoUrl } from "./api";
+import { announce, hasBanglaVoice, stopAnnouncing, unlockSound } from "./announce";
+import { getSetup, newScreenLink, openLiveScreen, saveSetup, screenUrl, testVoice, videoUrl } from "./api";
 import { publicName } from "./rules";
 import { ScreenView } from "./ScreenView";
 import { Grip, Row, Switch } from "./setupParts";
@@ -106,7 +106,16 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
   const videoSrc = (file: string) => videoUrl(saved.screenKey, file);
   const dirty = JSON.stringify(c) !== JSON.stringify(saved.config);
 
-  useEffect(() => void hasBanglaVoice().then(setBangla), []);
+  const [testing, setTesting] = useState(false);
+  const testRun = useRef(0);
+  const [tryName, setTryName] = useState("");
+  const [heard, setHeard] = useState("");
+  const natural = initial.onlineVoice !== false && c.voice.online;
+
+  useEffect(() => {
+    void hasBanglaVoice().then(setBangla);
+    return stopAnnouncing;
+  }, []);
 
   useEffect(() => {
     if (dirty) drafts.set(chamberId, c);
@@ -142,6 +151,23 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
 
   const people = SAMPLE.map((p) => ({ serial: p.serial, name: publicName(p.name, c.names), nameBn: publicName(p.nameBn, c.names) }));
   const sample: ScreenData = { version: "", now: { ...people[0], call: "sample" }, next: people.slice(1), waiting: 6 };
+
+  const playTest = async () => {
+    unlockSound();
+    const mine = ++testRun.current;
+    const typed = tryName.trim();
+    const who = typed ? { serial: SAMPLE[0].serial, name: typed, nameBn: "" } : SAMPLE[0];
+    const shown = { ...who, name: publicName(who.name, c.names), nameBn: publicName(who.nameBn, c.names) };
+    setTesting(true);
+    setHeard("");
+    const used = await announce(c.voice, c.lang, shown, people[1], async (signal, part) => {
+      const s = await testVoice({ chamberId, config: { voice: c.voice, lang: c.lang, names: c.names }, now: who, next: SAMPLE[1], part }, signal);
+      setHeard(s.clips[0]?.text ?? "");
+      return s;
+    });
+    if (mine === testRun.current) setTesting(false);
+    if (natural && used === "device") toast("The natural voice is not available right now, so this computer's voice read the call.", "err");
+  };
 
   // A packaged desktop app runs from a file, which a TV cannot open.
   const shareable = window.location.protocol.startsWith("http");
@@ -336,6 +362,19 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
             {c.voice.on && (
               <>
                 <p className="q-muted">Calls are read only on the waiting-room screen (Live preview). Keep it open, and click it once to turn the sound on.</p>
+                {initial.onlineVoice !== false && (
+                  <Switch
+                    label="Natural Bangla voice"
+                    hint="Names typed in English letters are read in Bangla. The call text, with the patient's name, goes to Microsoft's online voice service (or Google's as a backup). Off: only this computer's own voices."
+                    on={c.voice.online}
+                    onChange={(online) => voice({ online })}
+                  />
+                )}
+                {natural && (
+                  <Row label="Speaker">
+                    <Choice value={c.voice.speaker} onChange={(speaker) => voice({ speaker })} options={[["female", "Female"], ["male", "Male"]]} />
+                  </Row>
+                )}
                 <Switch label="Chime before the call" on={c.voice.chime} onChange={(chime) => voice({ chime })} />
                 <Row label="Read each call">
                   <Choice value={String(c.voice.repeat)} onChange={(n) => voice({ repeat: Number(n) })} options={[["1", "Once"], ["2", "Twice"], ["3", "3 times"]]} />
@@ -351,16 +390,33 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
                 <Switch label="Also tell the next patient to be ready" hint="Read once, after the call" on={c.voice.tellNext} onChange={(tellNext) => voice({ tellNext })} />
                 {c.voice.tellNext && c.lang !== "en" && <Words lang="bn" label="Next patient in Bangla" value={c.voice.nextBn} onChange={(nextBn) => voice({ nextBn })} />}
                 {c.voice.tellNext && c.lang !== "bn" && <Words lang="en" label="Next patient in English" value={c.voice.nextEn} onChange={(nextEn) => voice({ nextEn })} />}
-                {c.lang !== "en" && bangla === false && (
+                {c.lang !== "en" && !natural && bangla === false && (
                   <p className="qs-warn">
                     This computer has no Bangla voice, so calls here are read in English. Open the app or the screen in Microsoft Edge, or add a Bangla voice in the computer's language settings.
                   </p>
                 )}
-                <div>
-                  <button type="button" className="btn btn-secondary" onClick={() => void announce(c.voice, c.lang, people[0], people[1])}>
-                    Play a test call
+                {c.names !== "none" && (
+                  <label className="qs-field">
+                    Try a name
+                    <input className="q-input" maxLength={120} value={tryName} placeholder={SAMPLE[0].name} onChange={(e) => setTryName(e.target.value)} />
+                  </label>
+                )}
+                <div className="qs-btns">
+                  <button type="button" className="btn btn-secondary" onClick={() => void playTest()}>
+                    {testing ? "Play again" : "Play a test call"}
                   </button>
+                  {testing && (
+                    <button type="button" className="btn btn-ghost" onClick={() => stopAnnouncing()}>
+                      Stop
+                    </button>
+                  )}
                 </div>
+                {heard && (
+                  <p className="q-muted" role="status">
+                    {heard}
+                  </p>
+                )}
+                {c.lang !== "en" && <p className="q-muted">If a name sounds wrong, correct it on the Queue page: open ⋯ beside the patient and choose “Bangla pronunciation”.</p>}
               </>
             )}
           </section>

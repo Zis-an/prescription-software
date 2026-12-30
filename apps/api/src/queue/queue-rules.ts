@@ -106,6 +106,9 @@ export type QueueSetupConfig = {
     on: boolean;
     /** Only the waiting-room screen reads calls aloud; setups saved with another place are moved to it. */
     where: "screen";
+    /** A natural voice made online (see queue-voice.ts). Off: only this computer's own voices. */
+    online: boolean;
+    speaker: "female" | "male";
     chime: boolean;
     repeat: number;
     rate: number;
@@ -140,6 +143,8 @@ export const DEFAULT_SETUP: QueueSetupConfig = {
   voice: {
     on: true,
     where: "screen",
+    online: true,
+    speaker: "female",
     chime: true,
     repeat: 1,
     rate: 0.9,
@@ -237,6 +242,8 @@ export function normalizeSetup(raw: unknown): QueueSetupConfig {
     voice: {
       on: bool(v.on, d.voice.on),
       where: "screen",
+      online: bool(v.online, d.voice.online),
+      speaker: pick(v.speaker, ["female", "male"] as const, d.voice.speaker),
       chime: bool(v.chime, d.voice.chime),
       repeat: Math.round(num(v.repeat, 1, 3, d.voice.repeat)),
       rate: num(v.rate, 0.6, 1.3, d.voice.rate),

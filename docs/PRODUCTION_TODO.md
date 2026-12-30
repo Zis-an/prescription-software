@@ -1,10 +1,21 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. Appointments get their queue serial when booked (new `queue_items.appointment_id`), and receipts print on POS printers.
+Last updated: 2026-12-30. The queue voice now uses a natural Bangla voice made by the API (new package `msedge-tts` and `apps/api/assets/names`).
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Natural Bangla queue voice
+
+No migration or seed is needed. An older API still works with the new panel, using the device's voices.
+
+- [ ] Run `npm ci` for the API: it has a new package, `msedge-tts`.
+- [ ] Deploy `apps/api/assets/names` with the API (the Docker image copies it). Elsewhere, start the API in `apps/api` or set `QUEUE_NAMES_DIR`.
+- [ ] Allow outbound HTTPS from the API server to `speech.platform.bing.com` and `translate.google.com`.
+- [ ] Decide whether call text with patient names may go to these free, unofficial voice services. They are on by default; set `QUEUE_VOICE=off` to keep calls on the device, and mention the service in the privacy terms if it stays on.
+- [ ] Publish the doctor panel and a Windows desktop release.
+- [ ] On the production server, play a test call in Queue → Setup. Some hosting providers' addresses are refused by the Edge service; check the API log for `queue voice:` warnings.
 
 ### Company staff desk — `feat/company-staff-admin`
 

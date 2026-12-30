@@ -20,13 +20,14 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import { Prisma, Role, User } from "@prisma/client";
 import { unlink } from "node:fs/promises";
 import type { Response } from "express";
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, isUUID, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, isUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from "class-validator";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { patientFor } from "../patients/patient-access";
 import { RealtimeService } from "../realtime/realtime.service";
 import { topic } from "../realtime/signals";
+import { Type } from "class-transformer";
 import { VISIT_TYPES } from "./queue-rules";
 import { VIDEO_FILE, videoDir, videoUpload } from "./screen-video";
 import { QUEUE_STATUSES, QueueService } from "./queue.service";
@@ -84,6 +85,26 @@ class PauseDto {
   /** Minutes to pause; null or left out = until resumed. */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) @Max(240) minutes?: number | null;
   @IsOptional() @IsBoolean() speak?: boolean;
+}
+
+class SpokenDto {
+  @IsInt() @Min(0) @Max(99999) serial!: number;
+  @IsString() @MaxLength(120) name!: string;
+  @IsString() @MaxLength(120) nameBn!: string;
+}
+
+class TestVoiceDto {
+  @IsUUID() chamberId!: string;
+  /** The setup being edited; left out, the saved one. */
+  @IsOptional() @IsObject() config?: Record<string, unknown>;
+  @IsObject() @ValidateNested() @Type(() => SpokenDto) now!: SpokenDto;
+  @IsOptional() @ValidateNested() @Type(() => SpokenDto) next?: SpokenDto;
+  @IsOptional() @IsBoolean() nameOnly?: boolean;
+  @IsOptional() @IsIn(["all", "first", "rest"]) part?: "all" | "first" | "rest";
+}
+
+class SpokenNameDto {
+  @IsString() @MaxLength(120) nameBn!: string;
 }
 
 class ChamberDto {
@@ -153,6 +174,23 @@ class QueueController {
     }
   }
 
+  @Post("voice/test")
+  testVoice(@Req() req: Authed, @Body() dto: TestVoiceDto) {
+    return this.queue.testVoice(req.user, dto);
+  }
+
+  @Get(":id/name")
+  spokenName(@Req() req: Authed, @Param("id") id: string, @Query("spell") spell?: string) {
+    if (!isUUID(id)) throw new NotFoundException("Queue item not found");
+    return this.queue.spokenNameOf(req.user, id, typeof spell === "string" ? spell.trim() : undefined);
+  }
+
+  @Put(":id/name")
+  saveSpokenName(@Req() req: Authed, @Param("id") id: string, @Body() dto: SpokenNameDto) {
+    if (!isUUID(id)) throw new NotFoundException("Queue item not found");
+    return this.queue.saveSpokenName(req.user, id, dto.nameBn);
+  }
+
   @Post("pause")
   pause(@Req() req: Authed, @Body() dto: PauseDto) {
     return this.queue.pause(req.user, dto);
@@ -212,6 +250,13 @@ class QueueScreenController {
   @Get(":key/setup")
   setup(@Param("key") key: string) {
     return this.queue.screenSetup(key);
+  }
+
+  /** The current call, the announcement or a greeting, ready to be read aloud. */
+  @Get(":key/voice")
+  voice(@Param("key") key: string, @Query("what") what?: string, @Query("call") call?: string, @Query("part") part?: string) {
+    if (what !== "call" && what !== "pause" && what !== "hello") throw new BadRequestException("what must be call, pause or hello");
+    return this.queue.screenVoice(key, what, typeof call === "string" ? call : undefined, part === "first" || part === "rest" ? part : "all");
   }
 
   /** A video of this screen, in parts as the browser asks. A stored file never changes, so it may be cached. */

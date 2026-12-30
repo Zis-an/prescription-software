@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { announce, announceText, useTalking } from "./announce";
+import { announce, announceText, unlockSound, useTalking } from "./announce";
 import { apiBase } from "../api/client";
-import { getScreen, getScreenSetup, videoUrl } from "./api";
+import { getScreen, getScreenSetup, getScreenVoice, videoUrl } from "./api";
 import { ScreenView } from "./ScreenView";
 import { isFreshCall } from "./rules";
 import type { QueueSetup, ScreenData } from "./types";
@@ -57,7 +57,7 @@ export function ScreenPage() {
         // Only new, recent calls: after a long break in the connection the patient in the room was called long ago.
         if (call && before !== undefined && call !== before && isFreshCall(d.now?.calledAt, d.serverTime)) {
           const { voice, lang } = mine!.config;
-          if (voice.on) void announce(voice, lang, d.now!, d.next[0]);
+          if (voice.on) void announce(voice, lang, d.now!, d.next[0], (signal, part) => getScreenVoice(key, "call", signal, part, call));
         }
         if (call || before === undefined) lastCall.current = call;
         // A new announcement is read once, as the voice setup allows.
@@ -65,7 +65,7 @@ export function ScreenPage() {
         const pauseKey = p?.startedAt ?? null;
         if (p && lastPause.current !== undefined && pauseKey !== lastPause.current && p.speak && isFreshCall(p.startedAt, d.serverTime)) {
           const { voice, lang } = mine!.config;
-          if (voice.on) void announceText(voice, lang, p.text, p.textBn);
+          if (voice.on) void announceText(voice, lang, p.text, p.textBn, (signal, part) => getScreenVoice(key, "pause", signal, part));
         }
         lastPause.current = pauseKey;
       } catch (e) {
@@ -157,8 +157,9 @@ export function ScreenPage() {
             const { voice, lang } = setup.config;
             setStarted(true);
             void document.documentElement.requestFullscreen?.().catch(() => undefined);
-            if (voice.on && window.speechSynthesis) {
-              void announce({ ...voice, repeat: 1, tellNext: false, textEn: "Sound is on.", textBn: "শব্দ চালু আছে।" }, lang, { serial: 0, name: "", nameBn: "" });
+            if (voice.on) {
+              unlockSound();
+              void announce({ ...voice, repeat: 1, tellNext: false, textEn: "Sound is on.", textBn: "শব্দ চালু আছে।" }, lang, { serial: 0, name: "", nameBn: "" }, null, (signal, part) => getScreenVoice(key, "hello", signal, part));
             }
           }}
         >

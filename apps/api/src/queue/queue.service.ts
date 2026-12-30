@@ -28,8 +28,12 @@ import {
   pauseActive,
   publicName,
   QUEUE_ORDER,
+  type QueueSetupConfig,
   type VisitType,
 } from "./queue-rules";
+import { RateLimiter } from "../common/rate-limit";
+import { isBangla } from "./bangla-names";
+import { callLines, GREETING, prepareVoice, spokenName, textLines, voiceAvailable, voiceScript, type Part, type Spoken } from "./queue-voice";
 import { dropUnusedVideos, keepVideo } from "./screen-video";
 
 export const QUEUE_STATUSES = ["waiting", "current", "done", "skipped"] as const;
@@ -73,6 +77,7 @@ export class QueueService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    private readonly limits: RateLimiter,
   ) {}
 
   async assertChamberAccess(user: User, chamberId: string) {
@@ -523,7 +528,7 @@ export class QueueService {
   // Setup and the waiting-room screen
 
   private setupOut(row: { screenKey: string; config: unknown; updatedAt: Date }) {
-    return { screenKey: row.screenKey, config: normalizeSetup(row.config), version: row.updatedAt.toISOString() };
+    return { screenKey: row.screenKey, config: normalizeSetup(row.config), version: row.updatedAt.toISOString(), onlineVoice: voiceAvailable() };
   }
 
   async getSetup(user: User, chamberId: string) {
@@ -646,6 +651,17 @@ export class QueueService {
     const setup = await this.byKey(key);
     await this.assertScreenOpen(setup.chamberId);
     const config = normalizeSetup(setup.config);
+    const screen = await this.screenOf(setup, config);
+    // While a screen is open, the next calls are voiced ahead of time.
+    if (config.voice.on && config.voice.online && screen.next.length) {
+      const { voice, lang } = config;
+      const lines = [0, 1, 2].flatMap((i) => (screen.next[i] ? callLines(voice, lang, screen.next[i], screen.next[i + 1]).lines : []));
+      prepareVoice(setup.chamberId, [...lines.filter((l) => l.lang === "bn"), ...lines.filter((l) => l.lang === "en")], voice);
+    }
+    return screen;
+  }
+
+  private async screenOf(setup: { chamberId: string; updatedAt: Date }, config: QueueSetupConfig) {
     const rows = await this.prisma.queueItem.findMany({
       where: {
         chamberId: setup.chamberId,
@@ -671,5 +687,73 @@ export class QueueService {
       waiting: waiting.length,
       pause: await this.pauseOf(setup.chamberId),
     };
+  }
+
+  // Voice
+
+  /** What the screen reads aloud now. Only what it shows can be read, so the link cannot be used to voice other text. */
+  async screenVoice(key: string, what: string, call?: string, part: Part = "all") {
+    const setup = await this.byKey(key);
+    await this.assertScreenOpen(setup.chamberId);
+    const config = normalizeSetup(setup.config);
+    const { voice, lang } = config;
+    if (!voice.on) return { clips: [], play: [] };
+    await this.limits.enforce(`queue-voice:${setup.chamberId}`, 60, 60_000, "Too many announcements");
+    if (what === "hello") return voiceScript(textLines(lang, GREETING.en, GREETING.bn), voice, undefined, part);
+    const screen = await this.screenOf(setup, config);
+    if (what === "pause") {
+      if (!screen.pause?.speak) return { clips: [], play: [] };
+      return voiceScript(textLines(lang, screen.pause.text, screen.pause.textBn), voice, undefined, part);
+    }
+    if (!screen.now || (call && call !== screen.now.call)) return { clips: [], play: [] };
+    return voiceScript(callLines(voice, lang, screen.now, screen.next[0]), voice, undefined, part);
+  }
+
+  /** A test call with the setup being edited, or one name on its own. */
+  async testVoice(user: User, dto: { chamberId: string; config?: Record<string, unknown>; now: Spoken; next?: Spoken; nameOnly?: boolean; part?: Part }) {
+    await this.assertCanChange(user, dto.chamberId);
+    await this.limits.enforce(`queue-voice-test:${user.id}`, 30, 60_000, "Too many test calls");
+    const raw = dto.config ?? (await this.prisma.queueSetup.findUnique({ where: { chamberId: dto.chamberId }, select: { config: true } }))?.config;
+    const { voice, lang, names } = normalizeSetup(raw);
+    if (dto.nameOnly) {
+      const text = spokenName(dto.now, "bn");
+      return voiceScript({ lines: text ? [{ lang: "bn", text }] : [], play: text ? [0] : [] }, voice);
+    }
+    const shown = (p: Spoken): Spoken => ({ serial: p.serial, name: publicName(p.name, names), nameBn: publicName(p.nameBn, names) });
+    return voiceScript(callLines(voice, lang, shown(dto.now), dto.next && shown(dto.next)), voice, undefined, dto.part);
+  }
+
+  private async nameOf(user: User, id: string) {
+    const row = await this.rowFor(user, id);
+    const patient = await this.prisma.patient.findFirst({
+      where: { AND: [{ id: row.patientId }, patientWhereFor(user)] },
+      select: { id: true, name: true, nameBn: true },
+    });
+    if (!patient) throw new NotFoundException("Patient not found");
+    return { row, patient };
+  }
+
+  private nameOut(p: { name: string; nameBn: string | null }) {
+    return { name: p.name, nameBn: p.nameBn ?? "", suggested: spokenName({ name: p.name, nameBn: "" }, "bn") };
+  }
+
+  /** How a queued patient's name is read in Bangla. */
+  /** `spell`: a respelling in English letters, for staff without a Bangla keyboard. */
+  async spokenNameOf(user: User, id: string, spell?: string) {
+    const out = this.nameOut((await this.nameOf(user, id)).patient);
+    return spell ? { ...out, suggested: spokenName({ name: spell.slice(0, 120), nameBn: "" }, "bn") } : out;
+  }
+
+  /** Corrects the Bangla spelling of a queued patient's name. Empty goes back to the automatic one. */
+  async saveSpokenName(user: User, id: string, nameBn: string) {
+    const { row, patient } = await this.nameOf(user, id);
+    const controls = await loadEffectiveOrgControls(this.prisma, user);
+    if (!controls.patientRegisterEnabled) throw new ServiceUnavailableException("Patient updates are temporarily locked by Super Admin or your clinic plan");
+    const text = nameBn.normalize("NFC").replace(/\s+/g, " ").trim();
+    if (text && (!isBangla(text) || /[A-Za-z]/.test(text))) throw new BadRequestException("Write the name in Bangla letters");
+    const saved = await this.prisma.patient.update({ where: { id: patient.id }, data: { nameBn: text || null }, select: { name: true, nameBn: true } });
+    void this.realtime.patientChanged(patient.id);
+    this.realtime.queueChanged(row.chamberId);
+    return this.nameOut(saved);
   }
 }

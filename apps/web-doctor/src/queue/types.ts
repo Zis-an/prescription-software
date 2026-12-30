@@ -51,6 +51,9 @@ export type QueueSetup = {
   video: { sound: boolean; volume: number };
   voice: {
     on: boolean;
+    /** A natural voice made online. Off: only this computer's own voices. */
+    online: boolean;
+    speaker: "female" | "male";
     chime: boolean;
     repeat: number;
     rate: number;
@@ -69,7 +72,13 @@ export const MAX_VIDEOS = 30;
 /** A video on the doctor's side: an uploaded file (`src` = its stored name) or one on YouTube (`src` = its id). */
 export type ScreenVideo = { id: string; kind: "file" | "youtube"; src: string; title: string; on: boolean };
 
-export type SetupResult = { screenKey: string; config: QueueSetup; version: string };
+/** `onlineVoice` is false when the server makes no audio. */
+export type SetupResult = { screenKey: string; config: QueueSetup; version: string; onlineVoice?: boolean };
+
+/** `audio` is base64 MP3; without it this computer reads `text`. */
+export type VoiceClip = { lang: "en" | "bn"; text: string; audio: string | null; speed: number; later?: boolean };
+export type VoiceScript = { clips: VoiceClip[]; play: number[] };
+export type SpokenName = { name: string; nameBn: string; suggested: string };
 
 export type BookedPatient = {
   id: string;
