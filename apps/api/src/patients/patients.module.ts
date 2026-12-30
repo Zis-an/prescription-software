@@ -29,7 +29,7 @@ import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { syncBookedSerials } from "../queue/booked-serial";
-import { CLINICAL_FIELDS, patientWhereFor } from "./patient-access";
+import { CLINICAL_FIELDS, ownPatients, patientWhereFor } from "./patient-access";
 import { patientNoFrom } from "./patient-number";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -43,7 +43,7 @@ const SIGNED = ["SIGNED", "SUPERSEDED"] as const;
  * A doctor's own patients: registered by them, prescribed for by them, booked
  * with them, or given a serial in a chamber no other doctor uses. A serial does
  * not name its doctor, so in a shared chamber it does not make a patient theirs.
- * `p` is the patients table.
+ * `p` is the patients table. Keep in step with `ownPatients` in patient-access.ts.
  */
 const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
   p.owner_doctor_id = ${doctorId}
@@ -558,7 +558,8 @@ class PatientsController {
     }
     if (!UUID.test(id)) throw new NotFoundException("Patient not found");
     await this.prisma.$transaction(async (tx) => {
-      const patient = await tx.patient.findFirst({ where: { AND: [{ id }, patientWhereFor(req.user)] }, select: { name: true } });
+      // Only their own: a patient who is just in the shared queue today is another doctor's to delete.
+      const patient = await tx.patient.findFirst({ where: { id, deletedAt: null, OR: ownPatients(req.user.id) }, select: { name: true } });
       if (!patient) throw new NotFoundException("Patient not found");
       const queued = await tx.queueItem.findFirst({
         // A booking's own waiting serial goes with the booking, below.

@@ -1,4 +1,5 @@
 import { Prisma, Role, User } from "@prisma/client";
+import { todayVisitDateCandidates } from "../common/visit-date";
 
 /** Not shown to assistants. */
 export const CLINICAL_FIELDS = { weightKg: true, heightCm: true, bloodGroup: true, chronicMeds: true, allergies: true, conditions: true } as const;
@@ -9,13 +10,50 @@ export function patientFor<T extends object>(user: Pick<User, "role">, patient: 
   return Object.fromEntries(Object.entries(patient).filter(([k]) => !(k in CLINICAL_FIELDS))) as T;
 }
 
-/** Prisma filter: patients this caller may search, open, or prescribe for. Deleted patients are never among them. */
-export function patientWhereFor(user: User): Prisma.PatientWhereInput {
-  return { AND: [{ deletedAt: null }, patientAccess(user)] };
+/**
+ * A doctor's own patients: registered or prescribed for by them, booked with
+ * them, or given a serial in a chamber no other doctor uses. Keep in step with
+ * `minePatient` in patients.module.ts, the same rule in SQL.
+ */
+export function ownPatients(doctorId: string): Prisma.PatientWhereInput[] {
+  return [
+    { ownerDoctorId: doctorId },
+    { prescriptions: { some: { doctorId } } },
+    { appointments: { some: { doctorId, status: { not: "cancelled" } } } },
+    { queueItems: { some: { chamber: { users: { some: { userId: doctorId }, none: { userId: { not: doctorId }, user: { role: Role.DOCTOR } } } } } } },
+  ];
 }
 
-/** The same patients with the deleted ones, for a prescription written offline before the patient was deleted. */
-export function patientAccess(user: User): Prisma.PatientWhereInput {
+/**
+ * Prisma filter: patients this caller may search, open, or prescribe for.
+ * Deleted patients are never among them. `at` is when the work was done, for
+ * what was written offline and arrives on a later day.
+ */
+export function patientWhereFor(user: User, at?: Date): Prisma.PatientWhereInput {
+  return { AND: [{ deletedAt: null }, patientAccess(user, at)] };
+}
+
+/**
+ * Patients a prescription written offline is accepted for. Wider than
+ * patientAccess: the computer may still hold a chamber or clinic patient from
+ * before, and a prescription already given to a patient must not be lost.
+ * Also decides who is told that a patient was deleted.
+ */
+export function offlineRxAccess(user: User): Prisma.PatientWhereInput {
+  if (user.role !== Role.DOCTOR) return patientAccess(user);
+  return {
+    OR: [
+      patientAccess(user),
+      { queueItems: { some: { chamber: { users: { some: { userId: user.id } } } } } },
+      ...(user.clinicId
+        ? [{ ownerDoctor: { clinicId: user.clinicId } }, { queueItems: { some: { chamber: { users: { some: { user: { clinicId: user.clinicId } } } } } } }]
+        : []),
+    ],
+  };
+}
+
+/** The same patients with the deleted ones. */
+export function patientAccess(user: User, at = new Date()): Prisma.PatientWhereInput {
   if (user.role === Role.SUPER_ADMIN || (user.role === Role.ADMIN && !user.clinicId)) return {};
 
   if (user.role === Role.ADMIN && user.clinicId) {
@@ -29,18 +67,15 @@ export function patientAccess(user: User): Prisma.PatientWhereInput {
   }
 
   if (user.role === Role.DOCTOR) {
-    const or: Prisma.PatientWhereInput[] = [
-      { ownerDoctorId: user.id },
-      { prescriptions: { some: { doctorId: user.id } } },
-      { queueItems: { some: { chamber: { users: { some: { userId: user.id } } } } } },
-    ];
-    if (user.clinicId) {
-      or.push({ ownerDoctor: { clinicId: user.clinicId } });
-      or.push({
-        queueItems: { some: { chamber: { users: { some: { user: { clinicId: user.clinicId } } } } } },
-      });
-    }
-    return { OR: or };
+    return {
+      OR: [
+        ...ownPatients(user.id),
+        // A serial does not name its doctor: in a shared chamber the patient is open to its doctors that day only.
+        { queueItems: { some: { visitDate: { in: todayVisitDateCandidates(at) }, chamber: { users: { some: { userId: user.id } } } } } },
+        // Work this doctor has begun stays open until it is signed or dropped.
+        { rxDrafts: { some: { doctorId: user.id, deletedAt: null } } },
+      ],
+    };
   }
 
   if (user.role === Role.ASSISTANT) {

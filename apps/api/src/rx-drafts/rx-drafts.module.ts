@@ -54,7 +54,7 @@ export class RxDraftsService implements OnModuleInit, OnModuleDestroy {
     const ignored: DraftResult = { id: w.id, version: w.version, applied: false };
     if (draftExpired(w.savedAt)) return ignored;
 
-    const patient = await this.prisma.patient.findFirst({ where: { AND: [{ id: w.patientId }, patientWhereFor(user)] }, select: { id: true } });
+    const patient = await this.prisma.patient.findFirst({ where: { AND: [{ id: w.patientId }, patientWhereFor(user, w.savedAt)] }, select: { id: true } });
     // Deleted or no longer this doctor's patient: retrying cannot help.
     if (!patient) return ignored;
 
