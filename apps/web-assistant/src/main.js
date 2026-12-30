@@ -6,6 +6,7 @@ import { mountSectionTips } from "./section-tip.js";
 import { enableVoiceFields, teachNameFix } from "./voice-field.js";
 import { mountAssistantAccounts } from "./accounts-pos.js";
 import { createFilesDialog } from "./attachments.js";
+import { dragQueue } from "./queue-drag.js";
 import { connectRealtime, isLive } from "./realtime.js";
 import { createSession } from "../../shared/session.mjs";
 
@@ -295,6 +296,23 @@ function goLive() {
     : null;
 }
 
+/** Saves the calling order after a drop, then shows the queue as the server has it. */
+async function saveQueueOrder(ids) {
+  const chamberId = document.getElementById("chamber").value;
+  queueAsk++; // a list asked for before the drop would undo it on screen
+  try {
+    await api("/queue/order", { method: "POST", body: JSON.stringify({ chamberId, items: ids.map((id) => `q:${id}`) }) });
+  } catch (ex) {
+    alert(ex instanceof Error ? ex.message : "Could not save the order");
+  }
+  await refreshQueue().catch(() => {});
+}
+
+const queueDrag = dragQueue(document.getElementById("queue-body"), {
+  onOrder: (ids) => void saveQueueOrder(ids),
+  onEnd: () => void refreshQueue().catch(() => {}),
+});
+
 let queueAsk = 0;
 async function refreshQueue() {
   const chamberId = document.getElementById("chamber").value;
@@ -302,12 +320,20 @@ async function refreshQueue() {
   const ask = ++queueAsk;
   const rows = await api(`/queue?chamberId=${chamberId}`);
   if (ask !== queueAsk) return; // a newer load is on its way
+  if (queueDrag.busy()) return; // redrawn after the drop
   const currentLabel = t(uiLocale, "btnCurrent");
   const doneLabel = t(uiLocale, "btnDone");
+  const gripLabel = t(uiLocale, "queueDrag");
+  // A redraw, also one from a live update, keeps the grip in focus: the arrow keys go on working.
+  const focused = document.activeElement?.dataset?.grip;
   document.getElementById("queue-body").innerHTML = rows
     .map(
-      (r) => `<tr>
-      <td>${esc(r.serial)}</td>
+      (r) => `<tr${r.status === "waiting" ? ` data-waiting="${esc(r.id)}"` : ""}>
+      <td class="q-serial">${
+        r.status === "waiting"
+          ? `<button type="button" class="q-grip" data-grip="${esc(r.id)}" title="${esc(gripLabel)}" aria-label="${esc(`${gripLabel}: ${r.patient.name}`)}">⠿</button>`
+          : ""
+      }${esc(r.serial)}${r.appointment?.time ? `<small>${esc(r.appointment.time)}</small>` : ""}</td>
       <td>${esc(r.patient.name)}</td>
       <td>${esc(r.patient.phone || "—")}</td>
       <td>${esc(r.feeBdt ?? "—")}</td>
@@ -322,6 +348,7 @@ async function refreshQueue() {
     </tr>`
     )
     .join("");
+  if (focused) document.querySelector(`#queue-body [data-grip="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 
   document.querySelectorAll("#queue-body button[data-files]").forEach((btn) => {
     btn.addEventListener("click", () => void files.open({ id: btn.dataset.files, name: btn.dataset.name }));
@@ -385,6 +412,7 @@ filesBtn?.addEventListener("click", () => {
 function refreshUiChrome() {
   if (filesBtn) filesBtn.textContent = files.label();
   applyUiLocale(uiLocale);
+  accountsPos.relabel?.();
   mountSectionTips(document, () => uiLocale);
 }
 

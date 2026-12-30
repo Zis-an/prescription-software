@@ -221,6 +221,21 @@
       }
       th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; }
       td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .q-serial { white-space: nowrap; }
+      .q-serial small { display: block; color: var(--muted); }
+      button.q-grip {
+        height: 32px;
+        margin-right: 6px;
+        padding: 0 8px;
+        background: none;
+        color: var(--muted);
+        cursor: grab;
+        touch-action: none;
+      }
+      button.q-grip:focus-visible { outline: 2px solid var(--accent); }
+      tr.is-held { background: #eef5f1; box-shadow: 0 2px 8px rgba(15, 28, 24, 0.18); user-select: none; }
+      tr.is-held .q-grip { cursor: grabbing; }
+      .prn-slow { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; }
       .muted { color: var(--muted); }
       .error { color: var(--danger); }
       .note { margin: 12px 0 0; font-size: 0.88rem; }
@@ -441,6 +456,7 @@
             <div class="field"><span data-i18n="posChange">Change to patient</span><strong id="pos-change">—</strong></div>
             <div class="field-action"><span>Action</span><button type="button" id="pos-collect" data-i18n="posCollect">Collect and print invoice</button></div>
           </div>
+          <div class="row" id="pos-printer" style="margin-top:12px"></div>
         </div>
         <div class="card">
           <h3 class="card-title"><span data-i18n="todaysQueue">Today’s queue</span><span data-tip="queue"></span></h3>
