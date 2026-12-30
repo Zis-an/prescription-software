@@ -725,7 +725,7 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
-| 2026-12-30 | Correct the owner name in the handbook from Kawsar to Zisan |
+| 2026-12-30 | Correct the owner name in the handbook to Zisan |
 | 2026-12-30 | Admin panel grouped menu, i-button help, and beginner-friendly company screens |
 | 2026-12-30 | Add company staff roles and doctor journey desk to web-admin |
 | 2026-12-29 | Merge Anik admin search, cards, spotlights, blocklist, plan registration, and row-action modals |
