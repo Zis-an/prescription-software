@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Production deployment to-do list
 
-Kawsar's standing order: keep [`docs/PRODUCTION_TODO.md`](docs/PRODUCTION_TODO.md) up to date. It is the source of truth for Clinical OS production deployment tasks.
+Zisan's standing order: keep [`docs/PRODUCTION_TODO.md`](docs/PRODUCTION_TODO.md) up to date. It is the source of truth for Clinical OS production deployment tasks.
 
 ## Keep the list current
 
@@ -13,12 +13,16 @@ Kawsar's standing order: keep [`docs/PRODUCTION_TODO.md`](docs/PRODUCTION_TODO.m
 - Add any new production task to `docs/PRODUCTION_TODO.md` in the same commit, update its "Last updated" line, and commit and push it with the change.
 - Review the list regularly, especially when reviewing or merging PRs and when planning a release.
 
-## When Kawsar starts a production deployment
+## Do not mention this in chat yet
 
-- Read `docs/PRODUCTION_TODO.md` first, check for newer changes that need production actions, and remind Kawsar of all pending to-dos before deploying.
-- Perform the pending and recurring deployment actions as part of that deployment. If a manual action by Kawsar is required, tell him exactly what to do.
+There is no live server yet. Until Zisan starts a production deployment, do **not** mention pending production tasks, migrations, attachment folders, or "not deployed" status in chat. That reminder creates confusion. Keep the to-do list updated in the background. Talk about those tasks only after Zisan starts a production deployment.
+
+## When Zisan starts a production deployment
+
+- Read `docs/PRODUCTION_TODO.md` first, check for newer changes that need production actions, and remind Zisan of all pending to-dos before deploying.
+- Perform the pending and recurring deployment actions as part of that deployment. If a manual action by Zisan is required, tell him exactly what to do.
 - Mark tasks completed only after verifying them in production. Record the date and deployed commit in the deployment history.
-- At the end, tell Kawsar what was completed and what remains.
+- At the end, tell Zisan what was completed and what remains.
 
 ## Redis cache troubleshooting
 

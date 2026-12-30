@@ -521,5 +521,5 @@ Revisions come from one sequence per kind (`catalog_rev_seq`, `doctor_data_rev_s
 | 4 | Which specialties get seeded presets for Dec 31? | General, cardiology, diabetology, gynaecology |
 | 5 | Who writes the clinical seed content (terms, groups, dose rules) and checks it clinically? | Needs a named doctor reviewer |
 | 6 | "Save and print" status: keep `DRAFT` + `printedAt`, or add a `FINAL` status? | `DRAFT` + `printedAt` (no sign in scope) |
-| 7 | Must the client confirm that Save and print and follow-up appointments are in the Dec 31 reveal? (`CLIENT_DELIVERY_DEC31.md` shows print only) | Confirm with Kawsar before Phase 3 work starts |
+| 7 | Must the client confirm that Save and print and follow-up appointments are in the Dec 31 reveal? (`CLIENT_DELIVERY_DEC31.md` shows print only) | Confirm with Zisan before Phase 3 work starts |
 | 8 | Are score weights (§7.2) fine to start with? | Yes, tune from pilot data |

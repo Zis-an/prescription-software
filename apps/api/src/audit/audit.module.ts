@@ -4,6 +4,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { PrismaService } from "../prisma/prisma.service";
+import { AuditRetentionService } from "./audit-retention.service";
 
 @Controller("audit")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -62,5 +63,5 @@ class AuditController {
   }
 }
 
-@Module({ controllers: [AuditController] })
+@Module({ controllers: [AuditController], providers: [AuditRetentionService] })
 export class AuditModule {}

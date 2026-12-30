@@ -4,7 +4,7 @@
 **Product:** Unified Clinical Practice Platform for Bangladesh  
 **Tagline:** One Doctor. One Patient Record. Every Chamber.  
 **Status:** Phase 1 skeleton in progress — doctor JWT shares Postgres with admin/assistant  
-**Last reviewed:** 2026-12-29  
+**Last reviewed:** 2026-12-30  
 
 > **Keep this document current.** After any meaningful change (new module, DB wiring, IPC, schema, dependency, or runtime path), update the narrative sections below **and** run `python scripts/sync-developer-doc.py`. Cursor agents are instructed to do this automatically via `.cursor/rules/update-developer-doc.mdc`.
 
@@ -38,7 +38,7 @@ Related docs:
 
 Clinical OS is an **offline-first clinical practice platform** aimed at Bangladeshi private chambers: fast prescribing, multi-chamber patient history, DGDA drug search, CDSS alerts, RBAC for assistants, and print/digital Rx share.
 
-This repository is a **logical multi-folder monorepo** (not a root npm workspace). **PostgreSQL** (native local install by default) is the primary shared database. The **NestJS API** (`apps/api`) provides JWT RBAC for six roles and Super Admin–controlled medicine search ranking (including per-doctor **pharma bind**). Role-specific Vite panels live under `apps/web-*`, including a **React/Vite doctor shell** (`apps/web-doctor`). **Default doctor home** after login is the v4 **Rx editor** (`/#/rx-editor`) with groups/templates, offline catalogue, print profiles, and safety checks; the older **Classic workbench** remains at `/#/workbench` (Mic, DGDA search, pharma-bind ranking intact). Electron defaults to the React doctor (`apps/web-doctor`); set `CLINICAL_OS_DOCTOR_UI=html` for the legacy prototype. IPC bridge unchanged. JWT login loads queue/patients and signs via `POST /prescriptions/sign` (also accepts RxContentV2 `content`). Local demo fallback remains on the HTML login page. Docker Compose is **optional**. Plan/docs: `docs/prescription-editor/`.
+This repository is a **logical multi-folder monorepo** (not a root npm workspace). **PostgreSQL** (native local install by default) is the primary shared database. The **NestJS API** (`apps/api`) provides JWT RBAC for clinic roles and company staff roles, and Super Admin–controlled medicine search ranking (including per-doctor **pharma bind**). Role-specific Vite panels live under `apps/web-*`, including a **React/Vite doctor shell** (`apps/web-doctor`). **Default doctor home** after login is the v4 **Rx editor** (`/#/rx-editor`) with groups/templates, offline catalogue, print profiles, and safety checks; the older **Classic workbench** remains at `/#/workbench` (Mic, DGDA search, pharma-bind ranking intact). Electron defaults to the React doctor (`apps/web-doctor`); set `CLINICAL_OS_DOCTOR_UI=html` for the legacy prototype. IPC bridge unchanged. JWT login loads queue/patients and signs via `POST /prescriptions/sign` (also accepts RxContentV2 `content`). Local demo fallback remains on the HTML login page. Docker Compose is **optional**. Plan/docs: `docs/prescription-editor/`.
 
 ---
 
@@ -66,7 +66,7 @@ prescription/
 ├── apps/
 │   ├── api/                     # ★ NestJS + Prisma API
 │   ├── desktop/                 # Electron doctor shell
-│   ├── web-admin/               # SUPER_ADMIN / ADMIN (+ Plans / Subscriptions / Releases)
+│   ├── web-admin/               # SUPER_ADMIN / ADMIN / company staff (+ Plans / Subscriptions / Releases)
 │   ├── web-assistant/           # ASSISTANT panel
 │   ├── web-patient/             # PATIENT share view
 │   ├── web-pharmacy/            # PHARMACIST verify
@@ -159,7 +159,7 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 - **Waiting-room screen** (`/#/screen/:key`, no login): `GET /queue-screen/:key` returns only serials and names as the setup allows. Setup per chamber (`queue_setups`, page `/queue/setup`): slides (image, title, description; images inline, 12 at most), language, names, notice, voice texts. **Videos** (`VideoSetup.tsx`, `VideoLoop.tsx`; doctor layouts only): up to 30 uploaded MP4/WebM files or YouTube links (`config.videos`) play under a short doctor strip, one after another without end; a video that fails or stands still is passed over and a paused one is started again. They start muted (browser rule), get sound after the first press (`config.video`: `sound`, `volume`), are muted while a call is read, and keep playing during an announcement. The setup preview is always muted. Uploads: `POST /queue/setup/:chamberId/videos` (300 MB each, 2 GB per chamber, type read from the bytes) into `SCREEN_VIDEO_DIR` (default `uploads/screen-videos`); the screen streams them from `GET /queue-screen/:key/video/:file` with byte ranges. Saving the setup deletes files it no longer lists, once they are a day old. YouTube does not play in the desktop app's own window (no web address). Voice uses the browser's own voices; Bangla needs a Bangla voice on that device, otherwise English is read. The patient's name is spoken as its own, slower phrase. After each call the next waiting patient is asked to be ready (`voice.tellNext`, on by default). **LAN test:** `node scripts/queue-test-day.mjs --web http://<LAN-IP>:5180` fills today's Green Life queue with 15 patients (Bangla names), turns the TV voice on, and prints the doctor and TV links; serve the panel with `npx vite --host 0.0.0.0 --port 5180` in `apps/web-doctor` (the `/api` proxy reaches the API on the host). On plain-http network addresses the setup page's **Copy link** and offline Rx codes fall back from `navigator.clipboard` / `crypto.randomUUID`.
 - **Patient and assistant scope:** `GET /patients`, `GET/PATCH /patients/:id`, and doctor sign require a visible patient (doctor: own, clinic, or chamber queue; assistant: chamber patients). A doctor can hide a patient with `DELETE /patients/:id`. The row stays, with `deletedAt` set, and the patient's prescriptions, payments, files and certificates stay in the database. Hidden patients drop out of search, the chart, today's queue, appointments, the prescription list, fee visits and sync. Sync sends only the id so a computer that already stored the patient removes the local copy. A prescription already shared with the patient can still be opened by its link. Doctors may lock or reassign only assistants they created or who share a chamber. Same-day follow-up dates book an appointment. Support is hidden on Patients pages so it does not cover names or Repeat.
 - **Desktop patient / pharmacy Rx views:** Electron patient and pharmacy panels (`window.clinicalOSDesktop`) render a fuller pad. Browser panels use the web pad from Anik’s merge (chamber header, clinical notes, medicines, advice, follow-up, verify code, PDF download, and print). Share/verify JSON includes demographics, chamber, specialty, allergies, and verify clinical fields used by both surfaces. Desktop **Print** prints the calling panel window. Desktop patient **Download PDF** uses `clinical-os:save-pdf` (Chromium `printToPDF` + save dialog) so Bengali text stays intact.
-- **Classic → Rx port status** (Zaman layout primary; keep Kawsar capabilities inside Rx):
+- **Classic → Rx port status** (Zaman layout primary; keep Zisan capabilities inside Rx):
 
 | Capability | Status in Rx editor |
 |---|---|
@@ -201,7 +201,11 @@ Live SMS credit + `AUTH_OTP_MODE=live`, external BMDC partner URL, and productio
 
 **Local networking note:** API listens on `0.0.0.0:3001` (override with `API_HOST`). All Vite panels bind `127.0.0.1` and default API URL is `http://127.0.0.1:3001` so Windows IPv6-only `localhost`/`::1` mismatches do not show false “API unreachable” badges.
 
-**Demo seed:** `npx prisma db seed` (default `MEDICINE_SEED_LIMIT=0` = full DGDA ~50k drugs). Also seeds 8 specialty doctors, 5 assistants, 3 pharmacists, 2 admins + SUPER_ADMIN, 5 chambers with staff links, multi-allergy patients with weight/height/blood group/address/`chronicMeds`, today’s queue (statuses `waiting`/`current`/`done`), signed Rx samples, doctor favorites, library, and org banner. `GET /patients/:id` merges stored `chronicMeds` with brands from recent signed Rx.
+**Demo seed:** `npx prisma db seed` (default `MEDICINE_SEED_LIMIT=0` = full DGDA ~50k drugs). Also seeds 8 specialty doctors, 5 assistants, 3 pharmacists, 2 admins + SUPER_ADMIN, company staff (`sales@`, `agent@`, `callcenter@`, `support@`, `analytics@`, `billing@` at `clinicalos.local`), 5 chambers with staff links, multi-allergy patients with weight/height/blood group/address/`chronicMeds`, today’s queue (statuses `waiting`/`current`/`done`), signed Rx samples, doctor favorites, library, and org banner. `GET /patients/:id` merges stored `chronicMeds` with brands from recent signed Rx.
+
+**Company staff desk (web-admin):** Sales, Agent, Call center, Support, Analytics, and Billing are company roles beside clinic `ADMIN` and `SUPER_ADMIN`. They sign in to `apps/web-admin` and only see their desk. Super Admin and platform Admin keep the existing clinic tools and also see the company desk. Clinic Admin cannot open `/company/*`. Records live on the server: `company_doctors` (Lead → Demo → Trial → Confirmed → Regular → Irregular → Churned → Won back), `company_calls`, and `company_tickets`. Journey status does not lock clinic login. Agent referral codes can be entered on store clinic register. Analytics returns totals only, shown as summary cards, journey counts, and 14-day use bars. Billing can list subscriptions and payments and confirm a subscription; plan editing stays Super Admin. Apply migration `20261230120000_company_staff`. Doctor and assistant panels are unchanged.
+
+**Admin panel help:** The left menu is grouped (Start here, Company work, Clinic setup, Medicines and content, Help and system). A role only sees the pages for that job, and empty groups stay hidden. Clinic Admin does not see company pages, Super Admin pages, Doctor library, or Doctor word lists. Everyday names: **Sponsor medicines**, **Doctor word lists**, **Fix mismatched records**, **Clinic locks and settings**, **Help someone sign in**. Dashboard and company Today's desk start with **Do this next** buttons that open the waiting page. Each page has a short line under the title, one search box, and a circular **i** button (`apps/web-admin/src/help.js`) for the longer instructions. Pages keep a gap between that line, the search box, and the cards below. **Upload preset lists** sits in a bordered panel with a framed column for one file and one for a folder. Edits stay in modals, with space between each label, field, and button; lock, hide, and delete ask for confirmation. Messages stay in plain language (no `.env`, `dry-run`, or raw status codes). **EN / বাংলা** (`cos.admin.lang`, `apps/web-admin/src/admin-i18n.js`) covers the whole admin panel, including the login screen. Switching language paints the current page once; it does not keep rewriting the page in a loop. The login screen uses the same split layout as doctor sign-in: a green product panel on the left and the email form on the right. **EN / বাংলা** sits in the sign-in card header. The left menu scrolls on its own; language and **Log out** stay at the bottom of the sidebar. The online/sync status sits above those buttons, not on top of them. Company screens use plain step names, search, and step filters. Doctor journey lists records first; **Add a lead** and **Add staff** open modals. Today's calls shows why each row is due and a phone link. Role names in the header, Users, and Activity log are written in plain language. The activity log is paged. Sync rows older than 30 days are removed, other rows older than 1 year are removed, and account-creation rows stay because doctor assistant lists still use them. `AUDIT_SYNC_RETENTION_DAYS` and `AUDIT_RETENTION_DAYS` change those periods; `AUDIT_RETENTION=0` turns the cleanup off.
 
 **Authz / sync / ops hardening:** Queue requires `chamberId` + membership; serial allocation retries on unique collision; `PATCH /patients/:id` covers demographics + clinical chart (`weightKg`/`heightCm`/`bloodGroup`/`address`/`chronicMeds`/allergies/conditions — assistants cannot change clinical chart arrays); one `current` per chamber/day; `PATCH /queue/:id` to `done` calls the next waiting patient only when the chamber's queue setup has `autoCall` on (default off: staff press Call next); clinicians’ chambers membership-scoped; clinic ADMIN chamber/patient/Rx/sync scope; Rx sign doctor-only and chamber-assigned; sync allergy-safe upserts (incl. clinical fields) + assistant pull scope; `called`→`current`; maintenanceMode blocks mutating API (Super Admin + auth/health/share exempt); OTP demo cannot bypass without prior `requestOtp`, forced `live` in production; admin Login code help desk shows **full** OTP codes for SUPER_ADMIN and platform ADMIN; clinic ADMIN sees last-two masking and only that clinic’s phones. Login OTP email goes only to the account email, never a caller-supplied hint; anonymous `GET /medicines/search` rate-limited; JWT refuses a missing, `dev-secret`, `change-me…` or under-32-character secret in production, and both compose files need `JWT_SECRET` in `.env`. Login, OTP request and registration are limited per IP, and wrong passwords per account (10 per 15 minutes), counted in Redis, or per process without it; limits use `req.ip`, so `TRUST_PROXY_HOPS` (default 1) must match the proxies in front of the API. Doctor client: 401 clears session, a network or server error keeps the doctor signed in, outbox hydrate gated/merged, `syncPush` lock honored. OTP login looks up the account by the submitted phone only and always verifies the code against that account phone; doctors must send BMDC. Public `POST /auth/otp/request` no longer returns the account email. Assistants do not receive clinic invite codes from `/auth/me` or `/billing/me`. Assistant `GET /sync/pull` prescriptions are limited to assigned chambers. Pharmacist FHIR export requires the Rx verify code. New pharmacy verify codes are 16 hex characters; public verify masks the patient phone to the last four digits. Clinic ADMIN may create/re-role only doctors and assistants. Chamber default fees cannot be negative. Sync pull cursors do not skip a collection that hit `take`. Sync `queue.upsert` rejects a second waiting/current row for the same patient and day, and skipping the current patient auto-calls the next one when that chamber setup asks for it. Sync `patient.upsert` binds a new chart to a doctor the caller may use and does not reassign ownership on a later update. Clinic ADMIN patient create without a chamber is owned by a doctor of that clinic. HTTP and sync sign retry a colliding verify code or share token. Rx pad dates use the Bangladesh clinic day (UTC+6).
 
@@ -216,7 +220,7 @@ _This block is regenerated by `scripts/sync-developer-doc.py`. Do not hand-edit 
 |---|---|---|---|---|
 | clinical-os-api | `apps/api` | NestJS + Prisma API, RBAC, medicines, notify SMS/WA, PostgreSQL | Implemented (foundation) | yes |
 | clinical-os-desktop | `apps/desktop` | Electron main/preload, IPC, encrypted SQLite, packaging | Implemented (Phase 0) | yes |
-| web-admin | `apps/web-admin` | SUPER_ADMIN / ADMIN panel (users, chambers, drug ranking, doctor library) | Implemented (foundation) | yes |
+| web-admin | `apps/web-admin` | SUPER_ADMIN / ADMIN / company staff panel (users, chambers, doctor journey, calls, tickets, billing) | Implemented (foundation) | yes |
 | web-assistant | `apps/web-assistant` | Assistant queue/serial/vitals/fees panel (desktop visit-fee POS till) | Implemented (foundation) | yes |
 | web-patient | `apps/web-patient` | Patient Rx share pad with PDF download and print | Implemented | yes |
 | web-pharmacy | `apps/web-pharmacy` | Pharmacy verify panel with full dispense view | Implemented | yes |
@@ -281,7 +285,7 @@ flowchart TB
 | Role | Panel | Notes |
 |---|---|---|
 | `SUPER_ADMIN` | `apps/web-admin` | Users, chambers, **medicine boost/rank**, **plans / subscriptions / releases**, audit |
-| `ADMIN` | `apps/web-admin` | Users/chambers/audit; ranking view-only (no plan pricing) |
+| `ADMIN` | `apps/web-admin` | Clinic Admin: users, chambers, medicine catalog (view), Help someone sign in, Fix mismatched records, audit. Platform Admin also sees the company desk. Ranking view-only (no plan pricing) |
 | _(public)_ | `apps/web-store` | Download installer, register clinic, join staff |
 | `DOCTOR` | `apps/web-doctor` (+ Desktop) | Default **Rx editor** + **Assistants** / **Chambers** in nav; patient/queue/follow-ups/signature/Mic inside editor; JWT prescribe; Library/Helper/Anatomy; **Print profiles**; classic workbench + Page Setting redirected; HTML via `CLINICAL_OS_DOCTOR_UI=html`. **Accounts** (`/#/accounts`, web + desktop): visit-fee till, invoices, day close, income. Rx (web + desktop) has **Close today’s chamber day** |
 | `ASSISTANT` | `apps/web-assistant` | Queue/serial/vitals/fees; patient sex includes Others; field headset dictation (Mic / Alt+M, Chrome/Edge only) + name spelling teach; Vite `/api` proxy + dynamic `apiBase()` (desktop inject); Electron Mic uses `dictateOnce` `mode=chrome`. Desktop assistant shows the visit-fee POS when the doctor assigns collection to the assistant |
@@ -456,7 +460,7 @@ npm run dev
 
 **Desktop Windows installer:** NSIS targets **x64 only** (`ClinicalOS-Setup-*.exe`). “This app can’t run on your PC” usually means the download was incomplete/corrupt (feed once had a **27-byte stub**), the file isn’t the NSIS installer (e.g. HTML/yml saved as `.exe`), or the PC is not x64 Windows. Rebuild with `npm run dist:win` in `apps/desktop`, publish via Admin → Desktop releases → **Publish update** (upload `.exe` + `latest.yml`). Real installers are tens of MB.
 
-**Admin Desktop releases page:** `renderReleases` in `apps/web-admin/src/main.js` is a compact card view. Summary cards show the update feed, the build the store really offers (`GET /releases/latest`, flagged **Fallback** when the marked file is missing) and the newest build; each build is a card. When the marked latest file is missing, the fallback note is shown in full and a usable build offers **Use for store**. Publishing, **Register URL**, feed details and build details (**Make latest**) open in modals that stay open while a request runs. Help text sits behind the circular **i** button shared with Pharma bind (`infoTipHtml`, placed inside the viewport; Escape closes it before the modal). The open admin module is kept in the URL hash, so refresh returns to the same page.
+**Admin Desktop releases page:** `renderReleases` in `apps/web-admin/src/main.js` is a compact card view. Summary cards show the update feed, the build the store really offers (`GET /releases/latest`, flagged **Fallback** when the marked file is missing) and the newest build; each build is a card. When the marked latest file is missing, the fallback note is shown in full and a usable build offers **Use for store**. Publishing, **Register URL**, feed details and build details (**Make latest**) open in modals that stay open while a request runs. Help text sits behind the circular **i** button shared with the rest of the admin panel (`infoTipHtml` in `apps/web-admin/src/help.js`, placed inside the viewport; Escape closes it before the modal). The open admin module is kept in the URL hash, so refresh returns to the same page.
 
 ### DGDA medicine sync (official register)
 
@@ -723,6 +727,18 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-30 | Merge Rx editor front, Save as PDF, and waiting-room videos |
+| 2026-12-30 | Admin page spacing and preset upload border |
+| 2026-12-30 | Document activity log retention env vars |
+| 2026-12-30 | Admin modals, Analytics cards, and activity log retention |
+| 2026-12-30 | Admin login language switch sits in the sign-in card header |
+| 2026-12-30 | Admin login screen matches the doctor split sign-in layout |
+| 2026-12-30 | Stop the admin Bangla switch from freezing the page |
+| 2026-12-30 | Admin sidebar keeps Log out visible and moves the sync badge off the menu |
+| 2026-12-30 | Admin panel: everyday names, next-action dashboard, role menus, whole-panel Bangla |
+| 2026-12-30 | Correct the owner name in the handbook to Zisan |
+| 2026-12-30 | Admin panel grouped menu, i-button help, and beginner-friendly company screens |
+| 2026-12-30 | Add company staff roles and doctor journey desk to web-admin |
 | 2026-12-30 | Waiting-room screen: videos (uploads and YouTube) play non-stop under the doctor's name |
 | 2026-12-29 | Queue: selecting a patient to write for no longer announces them; queue calls are read aloud only on the waiting-room screen (Live preview) |
 | 2026-12-29 | Merge Anik admin search, cards, spotlights, blocklist, plan registration, and row-action modals |
@@ -1044,7 +1060,7 @@ Append a row (or let the sync script prepend one with `--note "..."`) for each m
 
 Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 
-1. **Clinic-day acceptance:** run UI acceptance with a non-tech reviewer using [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md); tick the checklist. *(Kawsar + another person; agents remind, do not block.)*
+1. **Clinic-day acceptance:** run UI acceptance with a non-tech reviewer using [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md); tick the checklist. *(Zisan + another person; agents remind, do not block.)*
 2. **Live notify:** buy SMS/WhatsApp credit → set `NOTIFY_SMS_PROVIDER` / Twilio·MSG91 / Meta keys → flip `AUTH_OTP_MODE=live`.
 
 ### Partner / registry (when available)
@@ -1065,7 +1081,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-29T12:41:27Z`
+- Snapshot time (UTC): `2026-12-30T08:17:11Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.1`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

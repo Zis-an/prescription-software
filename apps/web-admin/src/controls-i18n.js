@@ -15,8 +15,8 @@ export function setAdminLang(lang) {
 
 const COPY = {
   en: {
-    title: "Super controls",
-    subtitle: "Clinic-wide levers. Doctor / assistant panels refresh on next load.",
+    title: "Clinic locks and settings",
+    subtitle: "Clinic-wide locks and settings. Doctor and assistant screens pick this up on the next load.",
     also: "Also:",
     usersLock: "Users lock",
     drugLock: "Drug lock",
@@ -48,7 +48,7 @@ const COPY = {
       bannerPh: "Optional clinic-wide notice",
     },
     bind: {
-      title: "Pharma bind",
+      title: "Sponsor medicines",
       sponsorTitle: "Add a sponsor's products",
       sponsorHint: "Choose the manufacturer, tick its brands and add them together. They come first in the doctor's suggestions and searches, and doctors cannot move them down.",
       sponsorFilterPh: "Find a brand or generic of this company…",
@@ -247,8 +247,8 @@ const COPY = {
     },
   },
   bn: {
-    title: "সুপার কন্ট্রোলস",
-    subtitle: "ক্লিনিক-ব্যাপী নিয়ন্ত্রণ। ডাক্তার / অ্যাসিস্ট্যান্ট প্যানেল পরবর্তী লোডে আপডেট হয়।",
+    title: "ক্লিনিক লক ও সেটিংস",
+    subtitle: "পুরো ক্লিনিকের লক ও সেটিংস। ডাক্তার ও অ্যাসিস্ট্যান্ট স্ক্রিন পরের লোডে এটি নেয়।",
     also: "আরো:",
     usersLock: "ইউজার লক",
     drugLock: "ওষুধ লক",
@@ -280,7 +280,7 @@ const COPY = {
       bannerPh: "ঐচ্ছিক ক্লিনিক নোটিশ",
     },
     bind: {
-      title: "ফার্মা বাইন্ড",
+      title: "স্পনসর ওষুধ",
       sponsorTitle: "স্পনসরের পণ্য যোগ করুন",
       sponsorHint: "কোম্পানি বেছে নিন, ব্র্যান্ডগুলোতে টিক দিন এবং একসাথে যোগ করুন। এগুলো ডাক্তারের সাজেশন ও সার্চে সবার আগে থাকে, ডাক্তার নিচে নামাতে পারেন না।",
       sponsorFilterPh: "এই কোম্পানির ব্র্যান্ড বা জেনেরিক খুঁজুন…",

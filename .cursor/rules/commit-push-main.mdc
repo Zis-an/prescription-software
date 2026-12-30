@@ -3,7 +3,7 @@ description: Always commit and push product changes to main
 alwaysApply: true
 ---
 
-# Commit + push to main (Kawsar standing order)
+# Commit + push to main (Zisan standing order)
 
 Any feature update, bug fix, new capability, UI change, or meaningful docs/script change **must** be committed on **`main`** and **pushed to `origin/main`** in the same effort — do not leave work only in the working tree or stranded on a side branch.
 

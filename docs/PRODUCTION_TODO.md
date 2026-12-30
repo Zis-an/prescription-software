@@ -1,10 +1,26 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-29. Merged Anik admin search, cards, and row-action modals onto main.
+Last updated: 2026-12-30. Merged Rx editor front, Save as PDF, and waiting-room videos.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Company staff desk — `feat/company-staff-admin`
+
+- [ ] Apply migration `20261230120000_company_staff` (new company roles, doctor journey, calls, and tickets). The Docker entrypoint runs `npx prisma migrate deploy`. For a non-Docker deployment, run that in `apps/api` before starting the new API.
+- [ ] Create the real Sales, Agent, Call center, Support, Analytics, and Billing accounts from Admin → Company staff. Do not put those people on the clinic ADMIN role.
+- [ ] Rebuild and publish the admin panel and the API together. Store clinic register accepts an optional referral code.
+- [ ] Confirm a sales login cannot open Users or Chambers, and a doctor login still opens the clinic app after a journey status change.
+
+### Admin panel help — `feat/admin-ux-help`
+
+- [ ] Rebuild and publish the admin panel so the grouped menu, page **i** buttons, and plain company labels are live. This change has no database migration.
+- [ ] Rebuild and publish the admin panel again so everyday page names, the Dashboard **Do this next** list, role-only menus, and whole-panel **EN / বাংলা** are live. No database migration.
+- [ ] Rebuild and publish the admin panel so the login screen uses the doctor-style split layout, with **EN / বাংলা** in the sign-in card header. No database migration.
+- [ ] Rebuild and publish the admin panel and the API so modal forms have proper spacing, Analytics uses summary cards, and the activity log cleanup runs. No database migration. Leave `AUDIT_RETENTION` unset so cleanup stays on.
+- [ ] Rebuild and publish the admin panel so company pages keep space above the search box and Upload preset lists has a visible border. No database migration.
+
 
 ### Redis, live updates and sessions — [PR #25](https://github.com/Zis-an/prescription-software/pull/25) and cache fixes (`7ee2adc`)
 
@@ -119,7 +135,7 @@ These changes add no database migration.
 
 ### Deferred acceptance
 
-- [ ] A non-tech reviewer runs and ticks `docs/DEMO_CLINIC_DAY.md`. Kawsar will schedule this; do not block other engineering work on it.
+- [ ] A non-tech reviewer runs and ticks `docs/DEMO_CLINIC_DAY.md`. Zisan will schedule this; do not block other engineering work on it.
 - [ ] Configure live SMS/WhatsApp credit and `AUTH_OTP_MODE=live` together with the clinic-day acceptance.
 
 ## Every production deployment
@@ -127,8 +143,8 @@ These changes add no database migration.
 ### Before
 
 1. Read this list and review changes since the last production deployment, including merged PRs. Add any missing tasks.
-2. Tell Kawsar the pending tasks.
-3. Deploy from the latest `main`, unless Kawsar specifies another release.
+2. Tell Zisan the pending tasks.
+3. Deploy from the latest `main`, unless Zisan specifies another release.
 4. Run the relevant tests and builds.
 5. Back up the production PostgreSQL database and the current Nginx configuration. Record the currently deployed commit and keep the previous API and web builds for rollback.
 
@@ -147,7 +163,7 @@ These changes add no database migration.
 4. Check login, patient and prescription access, and live updates.
 5. Change a non-sensitive shared setting or plan and confirm the affected panels show the new value. Restore the original value if it was only a test.
 6. Confirm an already open web panel shows the reload notice after a new web deployment.
-7. Move verified tasks to **Completed**, add the deployment to the history, and tell Kawsar what remains.
+7. Move verified tasks to **Completed**, add the deployment to the history, and tell Zisan what remains.
 
 ## If Redis caching causes a problem
 
