@@ -23,7 +23,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { allocateQueueSerial, isUniqueViolation, withSerialRetry } from "../common/queue-serial";
 import { assertChamberAccess } from "../common/clinic-scope";
 import { conflictScopeFor } from "../common/conflict-scope";
-import { clinicDay } from "../appointments/follow-up";
+import { asDate, clinicDay } from "../appointments/follow-up";
 import { visitDateFromClient } from "../common/visit-date";
 import { patientAccess, patientWhereFor } from "../patients/patient-access";
 import { callNextIfAutomatic, lockQueue } from "../queue/queue-flow";
@@ -380,7 +380,9 @@ class SyncController {
       (isClinician || clinicAdmin) && chamberIds.length === 0
         ? null
         : {
-            updatedAt: { gte: sinceDate },
+            // Serials booked for a later day are sent when it comes: the apps list what they get as today's.
+            visitDate: { lte: asDate(clinicDay(new Date())) },
+            OR: [{ updatedAt: { gte: sinceDate } }, { appointmentId: { not: null }, visitDate: asDate(clinicDay(new Date())) }],
             ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
           };
 
@@ -716,8 +718,14 @@ class SyncController {
                     visitDate,
                     status: { in: ["waiting", "current"] },
                   },
-                  select: { id: true },
+                  select: { id: true, status: true, appointmentId: true },
                 });
+                if (already?.appointmentId && already.status === "waiting") {
+                  // Booked, so the serial is there already: the desk's entry fills it in.
+                  if (status === "current") await tx.queueItem.updateMany({ where: { chamberId, visitDate, status: "current" }, data: { status: "waiting" } });
+                  await tx.queueItem.update({ where: { id: already.id }, data: { feeBdt, vitalsJson, ...(status === "waiting" ? {} : { status }) } });
+                  return;
+                }
                 if (already) throw new Error("Patient is already in today's queue");
                 if (status === "current") {
                   await tx.queueItem.updateMany({
@@ -758,8 +766,14 @@ class SyncController {
                   visitDate,
                   status: { in: ["waiting", "current"] },
                 },
-                select: { id: true },
+                select: { id: true, status: true, appointmentId: true },
               });
+              if (already?.appointmentId && already.status === "waiting") {
+                // Booked, so the serial is there already: the desk's entry fills it in.
+                if (status === "current") await tx.queueItem.updateMany({ where: { chamberId, visitDate, status: "current" }, data: { status: "waiting" } });
+                await tx.queueItem.update({ where: { id: already.id }, data: { feeBdt, vitalsJson, ...(status === "waiting" ? {} : { status }) } });
+                return;
+              }
               if (already) throw new Error("Patient is already in today's queue");
               if (status === "current") {
                 await tx.queueItem.updateMany({
