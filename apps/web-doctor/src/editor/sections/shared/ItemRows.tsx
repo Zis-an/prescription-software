@@ -101,8 +101,12 @@ export const ItemRows = observer(function ItemRows({
             {marker("name")}
           </span>
           {r.fields}
-          {r.note && <NoteInput compact placeholder="Add note" suggest={{ section: r.note.section, item: r.note.item }} value={r.note.value} onSave={r.note.onSave} tint={marks?.note} />}
-          {r.note?.value && marker("note")}
+          {r.note && (
+            <div className="rxe-row-note">
+              <NoteInput compact placeholder="Add note" suggest={{ section: r.note.section, item: r.note.item }} value={r.note.value} onSave={r.note.onSave} tint={marks?.note} />
+              {r.note.value && marker("note")}
+            </div>
+          )}
           {r.below}
         </div>
         <span className="rxe-row-actions">

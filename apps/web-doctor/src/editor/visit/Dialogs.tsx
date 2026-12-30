@@ -1,5 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { useEditor } from "../store/context";
+import { DraftsDialog } from "./DraftsDialog";
 import { PatientDrawer } from "./PatientDrawer";
 import { PrintPreviewDialog } from "./PrintPreviewDialog";
 import { SmsDialog } from "./SmsDialog";
@@ -13,7 +14,10 @@ export const VisitDialogs = observer(function VisitDialogs() {
     case "patientNew":
       return <PatientDrawer />;
     case "preview":
+    case "printOptions":
       return <PrintPreviewDialog />;
+    case "drafts":
+      return <DraftsDialog />;
     case "sms":
       return <SmsDialog />;
     case "builder":

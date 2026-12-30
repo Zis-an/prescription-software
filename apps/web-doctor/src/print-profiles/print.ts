@@ -23,7 +23,7 @@ function ensureHost(): HTMLElement {
   return host;
 }
 
-async function waitForImages(host: HTMLElement, ms = 1500) {
+export async function waitForImages(host: HTMLElement, ms = 1500) {
   const pending = [...host.querySelectorAll("img")].filter((i) => !i.complete);
   if (!pending.length) return;
   await Promise.race([
@@ -50,9 +50,9 @@ function pageCss(cfg: PrintProfileConfig, flows: boolean): string {
 }
 
 /** Prints one sheet with a print profile. Same renderer as the live preview. */
-export async function printWithProfile(cfg: PrintProfileConfig, data: SheetData, opts: Pick<RenderOptions, "certificate"> = {}): Promise<void> {
+export async function printWithProfile(cfg: PrintProfileConfig, data: SheetData, opts: Pick<RenderOptions, "certificate" | "once"> = {}): Promise<void> {
   window.dispatchEvent(new Event("cos:stop-dictation"));
-  const { html, css, heightMm } = renderSheet(cfg, data, { certificate: opts.certificate });
+  const { html, css, heightMm } = renderSheet(cfg, data, { certificate: opts.certificate, once: opts.once });
   const host = ensureHost();
   host.innerHTML = html;
   const style = document.getElementById(`${HOST_ID}-style`) as HTMLStyleElement;

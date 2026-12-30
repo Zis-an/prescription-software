@@ -7,6 +7,7 @@
 
 import type { Patient } from "../api/types";
 import type { RxContentV2 } from "../editor/content";
+import type { SavedRx } from "../editor/store/VisitStore";
 import { idbOk, openDoctorDb, reqDone, txDone } from "./db";
 
 export type Draft = {
@@ -15,6 +16,8 @@ export type Draft = {
   patient: Patient;
   content: RxContentV2;
   savedAt: string;
+  /** The saved prescription this changes, so saving again replaces it instead of making a second one. */
+  saved?: SavedRx;
 };
 
 /** Drafts older than this are dropped when the editor starts. */
@@ -31,20 +34,23 @@ export async function getDraft(doctorId: string, patientId: string): Promise<Dra
   }
 }
 
-export async function putDraft(doctorId: string, patient: Patient, content: RxContentV2): Promise<void> {
-  if (!idbOk()) return;
+/** False when this computer could not keep it. */
+export async function putDraft(doctorId: string, patient: Patient, content: RxContentV2, saved?: SavedRx | null): Promise<boolean> {
+  if (!idbOk()) return false;
   try {
     const db = await openDoctorDb(doctorId);
     const tx = db.transaction("drafts", "readwrite");
     // Plain copies: the editor's patient and content are MobX observables
     // (Proxies), which IndexedDB cannot clone (DataCloneError).
     const plain = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-    const draft: Draft = { id: patient.id, patient: plain(patient), content: plain(content), savedAt: new Date().toISOString() };
+    const draft: Draft = { id: patient.id, patient: plain(patient), content: plain(content), savedAt: new Date().toISOString(), ...(saved ? { saved: plain(saved) } : {}) };
     tx.objectStore("drafts").put(draft);
     await txDone(tx);
+    return true;
   } catch (e) {
     // A draft is a safety net: failing to keep one must not stop the doctor.
     console.warn("Could not keep the draft", e);
+    return false;
   }
 }
 

@@ -81,6 +81,10 @@
   line-height: 1;
 }
 
+.scr-clock time {
+  white-space: nowrap;
+}
+
 .scr-sponsor {
   display: flex;
   align-items: center;
@@ -279,6 +283,91 @@
   white-space: pre-line;
 }
 
+/* Doctor's side with videos: a short strip with the doctor, the video in the rest */
+.is-video.is-doctor-left .scr-main {
+  grid-template-columns: 58cqw minmax(0, 1fr);
+}
+
+.is-video.is-doctor-right .scr-main {
+  grid-template-columns: minmax(0, 1fr) 58cqw;
+}
+
+.scr-side {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.scr-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1.6cqw;
+  padding: 1.4cqh 2.4cqw;
+}
+
+.scr-strip > div {
+  min-width: 0;
+}
+
+.scr-strip img {
+  flex: none;
+  width: min(6cqw, 11cqh);
+  height: min(6cqw, 11cqh);
+  border: 0.25cqw solid var(--scr-accent);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.scr-strip h3 {
+  overflow: hidden;
+  font-size: 2.5cqw;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scr-strip p {
+  overflow: hidden;
+  font-size: 1.5cqw;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scr-strip span + b {
+  margin-left: 1cqw;
+}
+
+.scr-strip b {
+  color: var(--scr-accent);
+}
+
+.scr-video {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.scr-video video,
+.scr-yt,
+.scr-yt iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* A press on the video must not pause it. */
+  pointer-events: none;
+}
+
+.scr-video video {
+  object-fit: contain;
+}
+
 /* Slides */
 .scr-slides {
   position: relative;
@@ -373,6 +462,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The video goes on during an announcement, which covers only the queue. */
+.is-video .scr-pause {
+  padding: 4cqh 3cqw;
+}
+
+.is-video.is-doctor-left .scr-pause {
+  left: 58cqw;
+}
+
+.is-video.is-doctor-right .scr-pause {
+  right: 58cqw;
+}
+
+.is-video .scr-pause p {
+  font-size: min(3.2cqw, 7cqh);
+}
+
+.is-video .scr-pause-until {
+  font-size: 1.7cqw;
+}
+
 /* Notice at the bottom */
 .scr-foot {
   display: flex;
@@ -420,9 +530,9 @@
   position: fixed;
   inset: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: center;
-  padding-top: 12px;
+  padding-bottom: 12px;
   border: 0;
   background: transparent;
   cursor: pointer;

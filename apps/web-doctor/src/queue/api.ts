@@ -1,4 +1,4 @@
-import { mapQueueRow, request } from "../api/client";
+import { apiBase, getToken, mapQueueRow, request } from "../api/client";
 import { DEFAULT_THEME } from "./themes";
 import type { BookedPatient, QueueBoard, QueuePause, QueueSetup, ScreenData, SetupResult, VisitType } from "./types";
 
@@ -37,6 +37,8 @@ export function withDefaults(c: Partial<QueueSetup>): QueueSetup {
     doctor: { photo: "", name: "", degrees: "", specialty: "", info: "", ...c.doctor },
     theme: { ...DEFAULT_THEME, ...c.theme },
     slides: c.slides ?? [],
+    videos: c.videos ?? [],
+    video: { sound: true, volume: 40, ...c.video },
   };
 }
 const fixSetup = <T extends { config: QueueSetup }>(r: T): T => ({ ...r, config: withDefaults(r.config) });
@@ -48,6 +50,39 @@ export const getSetup = async (chamberId: string) => fixSetup(await request<Setu
 export const saveSetup = async (chamberId: string, config: QueueSetup) =>
   fixSetup(await request<SetupResult>("/queue/setup", post({ chamberId, config }, "PUT")));
 export const newScreenLink = async (chamberId: string) => fixSetup(await request<SetupResult>("/queue/setup/new-link", post({ chamberId })));
+
+/** Where the screen reads an uploaded video from. The screen's key is the permission. */
+export const videoUrl = (screenKey: string, file: string) => `${apiBase()}/queue-screen/${encodeURIComponent(screenKey)}/video/${encodeURIComponent(file)}`;
+
+/** Uploads a video for the chamber's screen and returns its stored name. fetch cannot tell how far an upload is. */
+export async function uploadVideo(chamberId: string, file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<string> {
+  // Renews the login first when it has run out: a large file should not be sent twice.
+  await request(`/queue/setup?${chamberQuery(chamberId)}`);
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    const failed = () => reject(new Error("The upload stopped. Check the connection and try again."));
+    x.open("POST", `${apiBase()}/queue/setup/${chamberId}/videos`);
+    x.setRequestHeader("Authorization", `Bearer ${getToken()}`);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.floor((e.loaded / e.total) * 100));
+    x.onerror = failed;
+    x.onabort = failed;
+    x.onload = () => {
+      let body: { src?: string; message?: string | string[] } = {};
+      try {
+        body = JSON.parse(x.responseText);
+      } catch {
+        /* not from the API */
+      }
+      if (x.status < 300 && body.src) resolve(body.src);
+      else reject(new Error(x.status === 413 ? "This video is too large" : [body.message].flat().filter(Boolean).join(", ") || "Could not upload the video"));
+    };
+    signal.addEventListener("abort", () => x.abort());
+    const form = new FormData();
+    form.append("file", file);
+    x.send(form);
+  });
+}
 
 /** The waiting-room screen's address for this app. */
 export const screenUrl = (screenKey: string) => `${window.location.href.split("#")[0]}#/screen/${screenKey}`;

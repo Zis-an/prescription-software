@@ -29,6 +29,7 @@ import {
   QUEUE_ORDER,
   type VisitType,
 } from "./queue-rules";
+import { dropUnusedVideos, keepVideo } from "./screen-video";
 
 export const QUEUE_STATUSES = ["waiting", "current", "done", "skipped"] as const;
 type QueueStatus = (typeof QUEUE_STATUSES)[number];
@@ -360,7 +361,7 @@ export class QueueService {
   async update(
     user: User,
     id: string,
-    body: { status?: string; feeBdt?: number; vitalsJson?: Prisma.InputJsonObject; visitType?: string }
+    body: { status?: string; silent?: boolean; feeBdt?: number; vitalsJson?: Prisma.InputJsonObject; visitType?: string }
   ) {
     const { chamberId } = await this.rowFor(user, id);
     const nextStatus = body.status !== undefined ? normalizeQueueStatus(body.status) : undefined;
@@ -383,8 +384,9 @@ export class QueueService {
         });
       }
       const back = nextStatus === "waiting" && existing.status !== "waiting";
-      // Bringing someone into the room is a call, so the screen and the voice announce it.
-      const calling = nextStatus === "current" && existing.status !== "current";
+      // Bringing someone in from the queue is a call, so the screen and the voice announce it.
+      // Opening them to write (`silent`) is not: with no call time, an earlier call is not read again either.
+      const entering = nextStatus === "current" && existing.status !== "current";
       await tx.queueItem.update({
         where: { id },
         data: {
@@ -393,10 +395,11 @@ export class QueueService {
           vitalsJson: body.vitalsJson,
           visitType: body.visitType,
           ...(back ? { position: await frontPosition(tx, day) } : {}),
-          ...(calling ? called() : {}),
+          ...(entering ? { calledAt: null } : {}),
+          ...(entering && !body.silent ? called() : {}),
         },
       });
-      if (calling) await markRoomIn(tx, chamberId, existing.patientId);
+      if (entering) await markRoomIn(tx, chamberId, existing.patientId);
       else if (existing.status === "current" && nextStatus && nextStatus !== "current") {
         await markLeftRoom(tx, chamberId, [existing.patientId], nextStatus === "done" ? "completed" : "confirmed");
       }
@@ -523,8 +526,15 @@ export class QueueService {
       create: { chamberId, screenKey: newKey(), config },
       update: { config },
     });
+    await dropUnusedVideos(chamberId, config.videos.map((v) => v.src));
     this.realtime.queueChanged(chamberId);
     return this.setupOut(row);
+  }
+
+  /** Keeps an uploaded video for the chamber's screen. It shows once the setup that lists it is saved. */
+  async addVideo(user: User, chamberId: string, path: string) {
+    await this.assertChamberAccess(user, chamberId);
+    return { src: await keepVideo(chamberId, path) };
   }
 
   /** A new screen link; screens using the old one stop showing the queue. */

@@ -85,7 +85,7 @@ const config = {
   nextCount: 5,
   autoCall: true,
   notice: setup.config.notice || "Please keep your phone silent",
-  voice: { ...setup.config.voice, on: true, where: "screen", chime: true, repeat: 2, next: true },
+  voice: { ...setup.config.voice, on: true, where: "screen", chime: true, repeat: 2, tellNext: true },
   slides: setup.config.slides.length
     ? setup.config.slides
     : SLIDES.map((s, i) => ({ id: `test-${i + 1}`, image: "", fit: "cover", on: true, ...s })),

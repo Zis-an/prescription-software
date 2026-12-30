@@ -6,6 +6,8 @@ export function Modal({
   onClose,
   children,
   footer,
+  actions,
+  className = "",
   wide = false,
   full = false,
   dismissable = true,
@@ -14,6 +16,9 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Buttons in the title row. */
+  actions?: ReactNode;
+  className?: string;
   wide?: boolean;
   /** Almost the whole screen: for the builder, which holds a section editor. */
   full?: boolean;
@@ -34,9 +39,10 @@ export function Modal({
   return (
     <div className="rxe-modal-root">
       <div className="rxe-backdrop" onClick={dismissable ? onClose : undefined} />
-      <div className={`rxe-modal${wide ? " is-wide" : ""}${full ? " is-full" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`rxe-modal${wide ? " is-wide" : ""}${full ? " is-full" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="rxe-modal-head">
           <h2>{title}</h2>
+          {actions}
           <button type="button" className="rxe-icon-btn" aria-label="Close" onClick={onClose}>
             ×
           </button>

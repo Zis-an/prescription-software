@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Module,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -11,17 +12,22 @@ import {
   Query,
   Req,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { Prisma, Role, User } from "@prisma/client";
+import { unlink } from "node:fs/promises";
 import type { Response } from "express";
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, isUUID, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { RealtimeService } from "../realtime/realtime.service";
 import { topic } from "../realtime/signals";
 import { VISIT_TYPES } from "./queue-rules";
+import { VIDEO_FILE, videoDir, videoUpload } from "./screen-video";
 import { QUEUE_STATUSES, QueueService } from "./queue.service";
 
 class CreateQueueDto {
@@ -36,6 +42,8 @@ class UpdateQueueDto {
   @IsOptional()
   @IsIn([...QUEUE_STATUSES, "called", "in_consult", "completed", "finished"])
   status?: string;
+  /** With status "current": into the room without a call, so nothing is read aloud. */
+  @IsOptional() @IsBoolean() silent?: boolean;
   @IsOptional() @IsInt() @Min(0) feeBdt?: number;
   @IsOptional() @IsObject() vitalsJson?: Prisma.InputJsonObject;
   @IsOptional() @IsIn([...VISIT_TYPES]) visitType?: string;
@@ -121,6 +129,20 @@ class QueueController {
     return this.queue.renewScreenKey(req.user, dto.chamberId);
   }
 
+  @Post("setup/:chamberId/videos")
+  @UseInterceptors(FileInterceptor("file", videoUpload))
+  async addVideo(@Req() req: Authed, @Param("chamberId") chamberId: string, @UploadedFile() file?: { path: string }) {
+    if (!file) throw new BadRequestException("Choose a video to upload");
+    // Checked here, not by a pipe: the file has arrived by now and must not be left behind.
+    try {
+      if (!isUUID(chamberId)) throw new BadRequestException("Unknown chamber");
+      return await this.queue.addVideo(req.user, chamberId, file.path);
+    } finally {
+      // Moved away when it was kept.
+      await unlink(file.path).catch(() => undefined);
+    }
+  }
+
   @Post("pause")
   pause(@Req() req: Authed, @Body() dto: PauseDto) {
     return this.queue.pause(req.user, dto);
@@ -179,6 +201,20 @@ class QueueScreenController {
   @Get(":key/setup")
   setup(@Param("key") key: string) {
     return this.queue.screenSetup(key);
+  }
+
+  /** A video of this screen, in parts as the browser asks. A stored file never changes, so it may be cached. */
+  @Get(":key/video/:file")
+  async video(@Param("key") key: string, @Param("file") file: string, @Res() res: Response) {
+    if (!VIDEO_FILE.test(file)) throw new NotFoundException("Video not found");
+    const root = videoDir(await this.queue.screenChamber(key));
+    res.setHeader("Cache-Control", "private, max-age=604800, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.sendFile(file, { root }, (e) => {
+      if (!e || res.headersSent) return;
+      res.setHeader("Cache-Control", "no-store");
+      res.status(404).json({ statusCode: 404, message: "Video not found" });
+    });
   }
 }
 

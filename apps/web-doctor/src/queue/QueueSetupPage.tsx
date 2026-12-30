@@ -1,19 +1,21 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { getDialog } from "../lib/dialog";
 import { useToast } from "../lib/toast";
 import { announce, hasBanglaVoice } from "./announce";
-import { getSetup, newScreenLink, openLiveScreen, saveSetup, screenUrl } from "./api";
+import { getSetup, newScreenLink, openLiveScreen, saveSetup, screenUrl, videoUrl } from "./api";
 import { publicName } from "./rules";
 import { ScreenView } from "./ScreenView";
+import { Grip, Row, Switch } from "./setupParts";
 import { slideImage } from "./slideImage";
 import { useQueue } from "./store";
 import { DEFAULT_THEME, LAYOUTS, sameTheme, THEMES } from "./themes";
 import { MAX_SLIDES, type QueueSetup, type QueueSlide, type ScreenData, type ScreenDoctor, type ScreenTheme, type SetupResult } from "./types";
+import { VideoSetup } from "./VideoSetup";
 import "./queue.css";
 
 const SAMPLE = [
@@ -88,6 +90,20 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
   const [c, setC] = useState<QueueSetup>(() => drafts.get(chamberId) ?? initial.config);
   const [saving, setSaving] = useState(false);
   const [bangla, setBangla] = useState<boolean | null>(null);
+  const [play, setPlay] = useState<{ id: string } | null>(null);
+  const [badVideos, setBadVideos] = useState<ReadonlySet<string>>(new Set());
+  const videoProblem = useCallback(
+    (id: string, bad: boolean) =>
+      setBadVideos((was) => {
+        if (was.has(id) === bad) return was;
+        const now = new Set(was);
+        if (bad) now.add(id);
+        else now.delete(id);
+        return now;
+      }),
+    [],
+  );
+  const videoSrc = (file: string) => videoUrl(saved.screenKey, file);
   const dirty = JSON.stringify(c) !== JSON.stringify(saved.config);
 
   useEffect(() => void hasBanglaVoice().then(setBangla), []);
@@ -257,6 +273,19 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
             </section>
           )}
 
+          {(c.layout === "doctor-left" || c.layout === "doctor-right") && (
+            <VideoSetup
+              chamberId={chamberId}
+              videos={c.videos}
+              video={c.video}
+              srcOf={videoSrc}
+              bad={badVideos}
+              onVideos={(f) => setC((x) => ({ ...x, videos: f(x.videos) }))}
+              onVideo={(p) => setC((x) => ({ ...x, video: { ...x.video, ...p } }))}
+              onPlay={(id) => setPlay({ id })}
+            />
+          )}
+
           <section className="q-card qs-card">
             <h2>Top of the screen</h2>
             <label className="qs-field">
@@ -306,9 +335,7 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
             <Switch label="Read calls aloud" on={c.voice.on} onChange={(on) => voice({ on })} />
             {c.voice.on && (
               <>
-                <Row label="Play from">
-                  <Choice value={c.voice.where} onChange={(where) => voice({ where })} options={[["doctor", "Doctor's computer"], ["screen", "Waiting-room screen"], ["both", "Both"]]} />
-                </Row>
+                <p className="q-muted">Calls are read only on the waiting-room screen (Live preview). Keep it open, and click it once to turn the sound on.</p>
                 <Switch label="Chime before the call" on={c.voice.chime} onChange={(chime) => voice({ chime })} />
                 <Row label="Read each call">
                   <Choice value={String(c.voice.repeat)} onChange={(n) => voice({ repeat: Number(n) })} options={[["1", "Once"], ["2", "Twice"], ["3", "3 times"]]} />
@@ -321,9 +348,9 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
                 </p>
                 {c.lang !== "en" && <Words lang="bn" label="Call in Bangla" value={c.voice.textBn} onChange={(textBn) => voice({ textBn })} />}
                 {c.lang !== "bn" && <Words lang="en" label="Call in English" value={c.voice.textEn} onChange={(textEn) => voice({ textEn })} />}
-                <Switch label="Also tell the next patient to be ready" on={c.voice.next} onChange={(next) => voice({ next })} />
-                {c.voice.next && c.lang !== "en" && <Words lang="bn" label="Next patient in Bangla" value={c.voice.nextBn} onChange={(nextBn) => voice({ nextBn })} />}
-                {c.voice.next && c.lang !== "bn" && <Words lang="en" label="Next patient in English" value={c.voice.nextEn} onChange={(nextEn) => voice({ nextEn })} />}
+                <Switch label="Also tell the next patient to be ready" hint="Read once, after the call" on={c.voice.tellNext} onChange={(tellNext) => voice({ tellNext })} />
+                {c.voice.tellNext && c.lang !== "en" && <Words lang="bn" label="Next patient in Bangla" value={c.voice.nextBn} onChange={(nextBn) => voice({ nextBn })} />}
+                {c.voice.tellNext && c.lang !== "bn" && <Words lang="en" label="Next patient in English" value={c.voice.nextEn} onChange={(nextEn) => voice({ nextEn })} />}
                 {c.lang !== "en" && bangla === false && (
                   <p className="qs-warn">
                     This computer has no Bangla voice, so calls here are read in English. Open the app or the screen in Microsoft Edge, or add a Bangla voice in the computer's language settings.
@@ -346,7 +373,7 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
 
         <aside className="qs-side">
           <div className="qs-preview" aria-label="Preview of the waiting-room screen">
-            <ScreenView config={c} chamberName={chamberName} data={sample} />
+            <ScreenView config={c} chamberName={chamberName} data={sample} videoSrc={videoSrc} play={play} onVideoProblem={videoProblem} />
           </div>
           <p className="q-muted">Live preview with sample patients. The screen has no buttons: calling and announcements are on the Queue page.</p>
           <section className="q-card qs-card">
@@ -434,9 +461,7 @@ function SlideCard({ slide, n, onChange, onRemove }: { slide: QueueSlide; n: num
   return (
     <li ref={s.setNodeRef} className={`qs-slide${slide.on ? "" : " is-off"}`} style={{ transform: CSS.Translate.toString(s.transform), transition: s.transition, zIndex: s.isDragging ? 2 : undefined }}>
       <button type="button" className="q-grip" ref={s.setActivatorNodeRef} {...s.attributes} {...s.listeners} aria-label={`Move slide ${n}`}>
-        <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" fill="currentColor">
-          {[3, 8, 13].flatMap((y) => [2.5, 7.5].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" />))}
-        </svg>
+        <Grip />
       </button>
       <button
         type="button"
@@ -487,16 +512,6 @@ function SlideCard({ slide, n, onChange, onRemove }: { slide: QueueSlide; n: num
   );
 }
 
-const Row = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
-  <div className="qs-row">
-    <span>
-      {label}
-      {hint && <small>{hint}</small>}
-    </span>
-    {children}
-  </div>
-);
-
 function Choice<T extends string>({ value, options, onChange }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
   return (
     <span className="hdr-seg" role="group">
@@ -508,16 +523,6 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
     </span>
   );
 }
-
-const Switch = ({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) => (
-  <label className="qs-row">
-    <span>
-      {label}
-      {hint && <small>{hint}</small>}
-    </span>
-    <input type="checkbox" role="switch" className="hdr-switch" checked={on} onChange={(e) => onChange(e.target.checked)} />
-  </label>
-);
 
 const Words = ({ lang, label, value, onChange }: { lang: "en" | "bn"; label: string; value: string; onChange: (v: string) => void }) => (
   <label className="qs-field">

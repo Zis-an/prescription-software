@@ -254,7 +254,7 @@ type Signal = { type: "queue" | "appointments" | "patients" | "org"; chamberId?:
 
 - **Patient list:** on page 1, reload quietly. If "Show more" was used, show a "List changed · Refresh" button instead, so the doctor keeps their place.
 - **Waiting-room screen:** no login is needed, so plain `EventSource` works. Use a named `ready` listener and the same 60-second check.
-- **Don't close the stream in hidden tabs:** the doctor's computer reads calls aloud from the background.
+- **Don't close the stream in hidden tabs:** the waiting-room screen reads calls aloud, also from the background.
 
 ### 2.5 Assistant app
 

@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. Admin page spacing and preset upload panel.
+Last updated: 2026-12-30. Merged Rx editor front, Save as PDF, and waiting-room videos.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -46,7 +46,7 @@ This PR adds no database migration of its own.
 ### Patient records, barcode scan and reports — `feat/patient-records-reports`
 
 - [ ] Apply the migrations `20261228100000_patient_records` (numbers every existing patient and adds the attachment and certificate tables) and `20261229100000_patient_delete`. The migration step above covers both.
-- [ ] Keep patient attachments on permanent storage. `docker-compose.yml` keeps them in `apps/api/uploads`; elsewhere set `ATTACHMENT_UPLOAD_DIR` to a permanent folder the API can write to.
+- [ ] Keep patient attachments on permanent storage. `docker-compose.yml` keeps them in `apps/api/uploads`; elsewhere set `ATTACHMENT_UPLOAD_DIR` to a permanent folder the API can write to. The same goes for waiting-room videos (`SCREEN_VIDEO_DIR`, up to 2 GB per chamber).
 - [ ] If the scaled setup (`docker-compose.scale.yml`) is used, first give all API servers one shared attachment folder. It has none now, so a file uploaded to one server is missing on the other and is lost when the container is recreated.
 - [ ] Add the attachment folder to the backups, together with the database.
 - [ ] Over HTTPS, scan a printed patient barcode with a phone camera and with a USB scanner. Browsers block the camera without HTTPS.
@@ -61,6 +61,16 @@ No migration, seed or setting is needed. Deploy the API with the doctor panel: i
 - [ ] Have a doctor check the 27 new pictures and their labels before clinics use them, above all the dermatomes, brain and pregnancy.
 - [ ] Print a prescription with 15 or more medicines on the clinic's own pad and on blank paper: 2 or more pages, each with header, patient, page number and footer in place, and no empty page at the end. On a pad, load enough pads.
 - [ ] Add a picture with two marks, print it on the clinic's own A5 or A4 pad, save, and reopen the prescription.
+
+### Rx editor front and Save as PDF — `feat/rx-editor-front-ui`
+
+No migration or seed is needed. Deploy the API before the doctor panel: an older API refuses the new queue request.
+
+- [ ] Run `npm ci` for the API: it has two new packages, `pdfkit` and `fontkit`.
+- [ ] Deploy the folder `apps/api/assets/fonts` with the API (the Docker image copies it). Elsewhere, start the API in `apps/api` or set `PRINT_FONT_DIR` to the folder.
+- [ ] Save a Bangla prescription as PDF and compare it with its print preview.
+- [ ] Print once with the header left out and "Keep the space" ticked, on the clinic's own paper.
+- [ ] Open the waiting-room screen, click it once, play a video and press Call next: the video goes quiet, and the current and the next patient are read only there.
 
 ### Search from one letter — `feat/rx-search`
 

@@ -70,6 +70,17 @@ export async function deleteProfile(p: PrintProfile): Promise<void> {
   await listProfiles(p.chamberId).catch(() => cacheDefault(p.chamberId, null));
 }
 
+/** The default profile as last seen on this device, at once. */
+export function cachedDefaultProfile(chamberId: string | null | undefined): PrintProfile | null {
+  if (!chamberId) return null;
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + chamberId);
+    return raw ? normalize(JSON.parse(raw) as Raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The profile to print with for a chamber: the server's default when reachable
  * (within 1.5 s), otherwise the cached one. Null means "use the built-in layout".
@@ -83,11 +94,6 @@ export async function resolveDefaultProfile(chamberId: string | null | undefined
     ]);
     return pickDefault(list);
   } catch {
-    try {
-      const raw = localStorage.getItem(CACHE_PREFIX + chamberId);
-      return raw ? normalize(JSON.parse(raw) as Raw) : null;
-    } catch {
-      return null;
-    }
+    return cachedDefaultProfile(chamberId);
   }
 }

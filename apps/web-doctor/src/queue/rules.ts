@@ -69,3 +69,25 @@ export function waitedText(since: string | undefined, now: number): string {
   const min = Math.max(0, Math.floor(ms / 60_000));
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 }
+
+/** The id of the YouTube video a link points to, or null. */
+export function youtubeId(link: string): string | null {
+  let url: URL;
+  try {
+    const text = link.trim();
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
+  const path = url.pathname.split("/").filter(Boolean);
+  const id =
+    host === "youtu.be"
+      ? path[0]
+      : host === "youtube.com" || host === "youtube-nocookie.com"
+        ? ["shorts", "embed", "live", "v"].includes(path[0])
+          ? path[1]
+          : url.searchParams.get("v")
+        : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}

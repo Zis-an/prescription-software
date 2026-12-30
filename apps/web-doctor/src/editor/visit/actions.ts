@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import * as api from "../../api/client";
 import type { Patient, Prescription, QueueRow } from "../../api/types";
 import { allowedContent, allowedLines, leftOutText, rxLimitProblem } from "../../catalog/blocklist";
-import { deleteDraft, getDraft, putDraft } from "../../doctorData/drafts";
+import { deleteDraft, getDraft, putDraft, type Draft } from "../../doctorData/drafts";
 import { useAuth } from "../../lib/auth";
 import { doctorDoesOwnIntake, refreshChamberDeskStatus } from "../../lib/chamberAssistantPref";
 import { getDialog } from "../../lib/dialog";
@@ -12,10 +12,13 @@ import { localRxForPatient, markLocalRxSuperseded, upsertLocalRx } from "../../l
 import { useToast } from "../../lib/toast";
 import { resolveDefaultProfile } from "../../print-profiles/api";
 import { builtInConfig } from "../../print-profiles/defaults";
+import { tweakedConfig, type PrintTweaks } from "../../print-profiles/once";
+import { downloadPdf } from "../../print-profiles/pdf";
 import { printWithProfile } from "../../print-profiles/print";
 import type { PrintProfileConfig } from "../../print-profiles/types";
 import { flush, isNetworkError, pendingPrescriptionSign } from "../../sync/engine";
 import { countUses } from "../../doctorData/items";
+import { todayIso } from "../sections/shared/padFormat";
 import { notesInSection } from "../sections/shared/recentTerms";
 import { newUses } from "../../doctorData/learn";
 import { fitsOneChild } from "../sections/medicine/childDose";
@@ -68,6 +71,9 @@ export async function profileConfig(chamberId: string | null, paper?: string | n
   return p?.config ?? builtInConfig(paper);
 }
 
+/** How one printing differs from the usual: another print profile, or parts left out. */
+export type PrintChoice = { cfg: PrintProfileConfig; tweaks: PrintTweaks };
+
 /**
  * Visit actions: select a patient, save (sign), print, send SMS, start over.
  * Each one checks what it needs and says what is missing in plain words.
@@ -101,6 +107,16 @@ export function useVisitActions() {
       for (const [k, v] of Object.entries(vitals)) if (v) doc.setVital(k as never, v);
     };
 
+    /** Puts a draft on the pad, with the saved prescription it changes when there is one. */
+    const writeDraft = (d: Draft) => {
+      const { content, dropped } = allowedContent(d.content);
+      doc.replace(content);
+      visit.setSaved(d.saved ?? null);
+      visit.offerDraft(null);
+      visit.keepDraft(true);
+      said("Draft opened", dropped);
+    };
+
     const selectPatient = (p: Patient, queueRow: QueueRow | null = null) => {
       const prev = visit.patient;
       // Picking the same serial again must not wipe a just-saved Rx or drop previousId.
@@ -114,7 +130,7 @@ export function useVisitActions() {
       // patient must not stay, even when nothing else was written.
       if (prev && prev.id !== p.id) {
         if (!visit.saved && doc.hasWriting) {
-          void putDraft(doctorId, prev, doc.toContent());
+          void putDraft(doctorId, prev, doc.toContent(), visit.saved);
           toast(`${prev.name}'s unsaved prescription is kept. Open ${prev.name} again to continue it.`, "ok");
         }
         doc.clear();
@@ -126,6 +142,12 @@ export function useVisitActions() {
       const copying = visit.repeat?.patientId === p.id;
       void getDraft(doctorId, p.id).then((d) => {
         if (visit.patient?.id !== p.id) return;
+        const resuming = visit.resumeDraftId === p.id;
+        visit.resumeDraft(null);
+        if (resuming && d) {
+          writeDraft(d);
+          return;
+        }
         // Chart Repeat already filled the pad: do not offer an older draft over it.
         if (copying) {
           visit.offerDraft(null);
@@ -143,8 +165,9 @@ export function useVisitActions() {
       void loadPast(p.id);
       // Opening a waiting patient brings them into the room: the queue shows them as "Now seeing"
       // and their appointment as "Room in". Whoever was in goes back to the front of the queue.
+      // Silent: only the queue's own call buttons are read aloud.
       if (queueRow && queueRow.status === "waiting" && chamberId) {
-        void api.updateQueueStatus(queueRow.id, "current").catch(() => undefined);
+        void api.bringIntoRoom(queueRow.id).catch(() => undefined);
       }
     };
 
@@ -152,7 +175,7 @@ export function useVisitActions() {
     const leaveOpenVisit = () => {
       if (!visit.patient) return;
       if (!visit.saved && doc.hasWriting) {
-        void putDraft(doctorId, visit.patient, doc.toContent());
+        void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved);
       }
       doc.clear();
       visit.setPatient(null);
@@ -160,14 +183,62 @@ export function useVisitActions() {
       ui.close();
     };
 
+    /** For the next patient. A draft the doctor saved stays in the list; anything else unsaved goes. */
     const newPrescription = () => {
-      if (visit.patient) void deleteDraft(doctorId, visit.patient.id);
+      if (visit.patient) {
+        if (visit.draftKept && doc.hasWriting && !isSavedNow()) void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved);
+        else if (!visit.draftOffer) void deleteDraft(doctorId, visit.patient.id);
+      }
       doc.clear();
       visit.setPatient(null);
       forgetOpenVisit(doctorId);
       visit.startFrom(null);
       ui.close();
       visit.open("patient");
+    };
+
+    /** An empty pad for the same patient, as a prescription of its own. */
+    const blankPrescription = () => {
+      const p = visit.patient;
+      doc.clear();
+      visit.setSaved(null);
+      visit.keepDraft(false);
+      ui.close();
+      if (!p) return;
+      for (const [k, v] of Object.entries(startingVitals(p, visit.queueRow))) doc.setVital(k as never, v);
+    };
+
+    const saveDraft = async () => {
+      if (!visit.patient) {
+        toast("Select the patient first", "err");
+        visit.open("patient");
+        return;
+      }
+      if (!doc.hasWriting) {
+        toast("The prescription is empty", "err");
+        return;
+      }
+      if (isSavedNow()) {
+        toast("This prescription is saved already", "ok");
+        return;
+      }
+      visit.offerDraft(null);
+      if (await putDraft(doctorId, visit.patient, doc.toContent(), visit.saved)) {
+        visit.keepDraft(true);
+        toast("Draft saved on this computer. Find it under More, Drafts.", "ok");
+      } else toast("This computer could not keep the draft. Save the prescription instead.", "err");
+    };
+
+    /** Opens a draft from the list, by the same rules as opening its patient from the chart. */
+    const openDraft = async (d: Draft) => {
+      visit.close();
+      if (visit.patient?.id === d.id) {
+        writeDraft(d);
+        return;
+      }
+      visit.resumeDraft(d.id);
+      const fresh = await api.getPatient(d.id).catch(() => null);
+      await startFromChart({ patient: fresh ?? d.patient, repeat: null });
     };
 
     const repeatLast = () => {
@@ -337,6 +408,7 @@ export function useVisitActions() {
         if (previousId && pendingPrescriptionSign(previousId)) await flushPendingSign(previousId);
         const keepLocal = (saved: SavedRx) => {
           visit.setSaved(saved);
+          visit.keepDraft(false);
           void deleteDraft(doctorId, visit.patient!.id);
           content.rx.filter((l) => !fitsOneChild(visit.patient?.ageYears, l)).forEach(rememberDose);
           countUses(newUses(content, { previous, patient: visit.patient, knownNotes: notesInSection }));
@@ -417,23 +489,46 @@ export function useVisitActions() {
         locale,
       });
 
-    const print = async (saved: SavedRx | null) => {
+    const printLayout = async (choice?: PrintChoice) =>
+      choice ? tweakedConfig(choice.cfg, choice.tweaks) : profileConfig(printChamberId, printChamber?.paperDefault);
+
+    const print = async (saved: SavedRx | null, choice?: PrintChoice) => {
       if (!getOrgPublicCached().features.print) {
         toast("Printing is locked by the administrator", "err");
         return;
       }
       try {
-        await printWithProfile(await profileConfig(printChamberId, printChamber?.paperDefault), sheet(saved));
+        await printWithProfile(await printLayout(choice), sheet(saved), { once: choice?.tweaks.once });
       } catch (e) {
         toast(errText(e, "Print failed"), "err");
       }
     };
 
-    const saveAndPrint = async () => {
+    const saveAndPrint = async (choice?: PrintChoice) => {
       const saved = await save();
       if (saved) {
         visit.close();
-        await print(saved);
+        await print(saved, choice);
+      }
+    };
+
+    /** Saves the prescription, then downloads it as a PDF: the file carries the verify code, like the printed one. */
+    const savePdf = async (choice?: PrintChoice) => {
+      if (!getOrgPublicCached().features.print) {
+        toast("Printing is locked by the administrator", "err");
+        return;
+      }
+      const saved = await save();
+      if (!saved) return;
+      visit.setBusy("pdf");
+      try {
+        const data = sheet(saved);
+        await downloadPdf(await printLayout(choice), data, `${visit.patient?.name ?? "Prescription"} ${todayIso()}`, choice?.tweaks.once);
+        toast("PDF saved to your downloads", "ok");
+      } catch (e) {
+        toast(isNetworkError(e) ? "The prescription is saved. A PDF needs the internet: try again when the connection returns, or print now." : errText(e, "The PDF could not be made"), "err");
+      } finally {
+        visit.setBusy(null);
       }
     };
 
@@ -480,6 +575,7 @@ export function useVisitActions() {
       if (!d) return;
       const { content, dropped } = allowedContent(d.content);
       doc.replace(content);
+      if (d.saved) visit.setSaved(d.saved);
       visit.offerDraft(null);
       said("Unsaved prescription restored", dropped);
     };
@@ -491,6 +587,6 @@ export function useVisitActions() {
       visit.offerDraft(null);
     };
 
-    return { startFromChart, resumeVisit, leaveOpenVisit, selectPatient, newPrescription, repeatLast, save, print, saveAndPrint, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
+    return { startFromChart, resumeVisit, leaveOpenVisit, selectPatient, newPrescription, blankPrescription, saveDraft, openDraft, repeatLast, save, print, saveAndPrint, savePdf, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
   }, [doc, ui, visit, doctorId, chamberId, chamber, doctor, session, toast, locale]);
 }

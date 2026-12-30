@@ -4126,6 +4126,18 @@ body:has(.rxe-panel) .helper-dock {
   min-width: 0;
 }
 
+/* The note and its pen stay side by side: the note gives way, the pen never wraps. */
+.rxe-row-note {
+  display: flex;
+  flex: 1 1 160px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rxe-row-note > .rxe-notecell {
+  flex: 1 1 0;
+}
+
 .rxe-row-cells .rxe-input {
   display: block;
   width: 100%;
@@ -4152,7 +4164,7 @@ body:has(.rxe-panel) .helper-dock {
     flex-basis: 100%;
   }
 
-  .rxe-row-cells > .rxe-notecell {
+  .rxe-row-cells > .rxe-row-note {
     flex-basis: 90px;
   }
 }
@@ -4617,7 +4629,7 @@ body:has(.rxe-panel) .helper-dock {
   font-weight: 400;
 }
 
-.rxe-row-cells > .rxe-mark {
+.rxe-row-note > .rxe-mark {
   margin-top: 5px;
 }
 
@@ -4757,4 +4769,796 @@ body:has(.rxe-panel) .helper-dock {
 
 .rxe-mark-dot.is-none {
   background: linear-gradient(to top right, transparent 46%, var(--danger) 46% 54%, transparent 54%);
+}
+
+/* --- Front of the editor: a plain two-column prescription ---------------------
+   One top bar, a pad with no lines between sections, one bottom bar. The
+   section editors above keep their own look. */
+
+.rxe {
+  --rxe-side: 24px;
+}
+
+.rxe .rxe-btn {
+  min-height: 40px;
+  border-radius: 8px;
+}
+
+.rxe-btn.is-quiet {
+  border-color: transparent;
+  background: none;
+}
+
+/* Top bar */
+.rxe-top {
+  position: relative;
+  z-index: 9;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 0;
+  padding: 10px var(--rxe-side);
+}
+
+.rxe-patientbar {
+  flex: 1 1 340px;
+}
+
+.rxe-patient-name {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+
+.rxe-tplbar {
+  flex: 0 1 230px;
+  flex-wrap: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.rxe-tplbar-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.rxe-tplbar-search .rxe-input {
+  min-height: 40px;
+  border-radius: 8px;
+}
+
+.rxe-tplbar-list {
+  right: 0;
+  left: auto;
+  width: min(520px, calc(100vw - 32px));
+}
+
+.rxe-top-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.rxe-split {
+  position: relative;
+  display: flex;
+}
+
+.rxe .rxe-split > .rxe-btn:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.rxe .rxe-split > .rxe-split-more {
+  min-width: 38px;
+  padding: 0;
+  border-left-color: rgba(255, 255, 255, 0.4);
+  border-radius: 0 8px 8px 0;
+}
+
+.rxe-popmenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 260px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(15, 28, 24, 0.18);
+}
+
+.rxe-popmenu button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rxe-popmenu button:hover {
+  background: var(--brand-soft);
+}
+
+.rxe-popmenu small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* The pad */
+.rxe-stage {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.rxe-pad {
+  min-height: 560px;
+  border: 0;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgba(10, 47, 39, 0.1),
+    0 12px 32px rgba(10, 47, 39, 0.09);
+}
+
+.rxe-col {
+  padding-block: 10px 18px;
+}
+
+/* Text, colours and spacing inside a section come from the print profile
+   (padStyle.ts); what is set here is the sheet's own look, as in render.ts. */
+.rxe-pad {
+  --rxe-section-gap: 60px;
+  color: #111;
+  line-height: 1.4;
+}
+
+.rxe-section,
+.rxe-section.is-empty {
+  /* Keeps the space after the section inside its tint. */
+  display: flow-root;
+  padding: 4px 20px 0 var(--rxe-side);
+  border-bottom: 0;
+}
+
+/* Clear space between one section and the next, on top of the profile's own. */
+.rxe-section + .rxe-section {
+  margin-top: var(--rxe-section-gap);
+}
+
+.rxe-section-title {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 0 1mm;
+  padding: 0;
+  font: inherit;
+}
+
+/* The app sets one text size on every button; on the pad the profile does. */
+.app-shell .rxe .rxe-pad :is(.rxe-section-open, .rxe-line) {
+  font-size: inherit !important;
+}
+
+.rxe-section-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rxe-section-name {
+  font-size: 1.05em;
+  font-weight: 700;
+}
+
+.rxe-plus {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 18px;
+  font-weight: 400;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.rxe-section-open:hover .rxe-plus,
+.rxe-section.is-active .rxe-plus {
+  background: var(--brand);
+  color: #fff;
+}
+
+.rxe-add-med {
+  margin-left: 6px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
+  border-radius: 999px;
+  color: var(--brand);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.rxe-section-open:hover .rxe-add-med {
+  background: var(--brand);
+  color: #fff;
+}
+
+/* The items stand in from the title, their bullets in the space before them. */
+.rxe-section-body {
+  margin: 0;
+  padding-left: 1.2em;
+  counter-reset: rxe-item;
+}
+
+.rxe-pad .rxe-group-label {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: max(11px, 0.85em);
+}
+
+.rxe-pad .rxe-line {
+  position: relative;
+  min-height: 24px;
+  padding: 2px 0;
+  line-height: inherit;
+  counter-increment: rxe-item;
+}
+
+.rxe-bullet {
+  position: absolute;
+  top: 2px;
+  right: 100%;
+  padding-right: 0.4em;
+  white-space: nowrap;
+}
+
+/* Inline, so a border or background from the profile hugs the words. */
+.rxe-pad .rxe-line-main {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.rxe-pad .rxe-line-sub {
+  display: block;
+  color: inherit;
+  font-size: 0.95em;
+}
+
+/* Remove shows on the line in use; always where there is no mouse. */
+@media (hover: hover) {
+  .rxe-pad .rxe-line-x,
+  .rxe-pad .rxe-clear {
+    opacity: 0;
+  }
+
+  .rxe-section:hover .rxe-clear,
+  .rxe-section:focus-within .rxe-clear,
+  .rxe-line-row:hover > .rxe-line-x,
+  .rxe-line-row:focus-within > .rxe-line-x {
+    opacity: 1;
+  }
+}
+
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  .rxe-section-open,
+  .rxe-pad .rxe-line {
+    min-height: 40px;
+  }
+
+  .rxe-pad .rxe-line {
+    padding-block: 9px;
+  }
+
+  .rxe-bullet {
+    top: 9px;
+  }
+
+  .rxe-pad :is(.rxe-clear, .rxe-line-x) {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* Bottom bar */
+.rxe-actionbar {
+  gap: 8px;
+  padding: 10px var(--rxe-side);
+}
+
+.rxe-actionbar-info {
+  display: flex;
+  flex: 1 1 160px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+}
+
+.rxe-actionbar-status {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.rxe-dial {
+  position: relative;
+  flex: none;
+}
+
+.rxe-dial-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--brand);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 1.7rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rxe-dial-btn > span {
+  transition: transform 0.15s;
+}
+
+.rxe-dial-btn.is-open {
+  background: var(--brand);
+  color: #fff;
+}
+
+.rxe-dial-btn.is-open > span {
+  transform: rotate(45deg);
+}
+
+.rxe-dial-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 14px);
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+
+.rxe-dial-list > button {
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 21px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(15, 28, 24, 0.18);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rxe-dial-list > button:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.rxe-dial-list > button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.rxe-dial-list .accounts-dayclose {
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(15, 28, 24, 0.18);
+}
+
+@media (min-width: 1181px) {
+  .rxe-dial-list > .from-wide {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .rxe-actionbar > .in-wide {
+    display: none;
+  }
+}
+
+@media (min-width: 641px) {
+  .rxe-dial-list > .from-mid {
+    display: none;
+  }
+}
+
+/* Layout drawer: in view wherever the pad is scrolled to. */
+.rxe-drawer {
+  position: fixed;
+  top: calc(var(--header-h) + 12px);
+  right: 18px;
+  bottom: 84px;
+  width: min(380px, calc(100vw - 32px));
+}
+
+.rxe-drawer-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rxe-drawer-link .rxe-btn {
+  flex: none;
+}
+
+/* Print dialog */
+.rxe-modal.has-options {
+  width: min(1080px, calc(100vw - 32px));
+}
+
+.rxe-modal-head > h2 {
+  margin-right: auto;
+}
+
+.rxe-gear {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rxe-print {
+  display: grid;
+  gap: 18px;
+}
+
+.has-options .rxe-print {
+  grid-template-columns: 270px minmax(0, 1fr);
+  align-items: start;
+}
+
+.rxe-popts {
+  display: grid;
+  gap: 18px;
+}
+
+.rxe-popts-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.rxe-popts fieldset {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rxe-popts legend {
+  padding: 0 0 4px;
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.rxe-popts .rxe-check {
+  min-height: 32px;
+}
+
+.rxe-popts .rxe-check.is-strong {
+  font-weight: 600;
+}
+
+.rxe-popts .rxe-hint {
+  margin: 0 0 6px;
+}
+
+.rxe-popts-select {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* Drafts */
+.rxe-drafts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rxe-drafts li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rxe-drafts li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rxe-drafts-open {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rxe-drafts-open:hover {
+  background: var(--surface-2);
+}
+
+.rxe-drafts-open > span:nth-of-type(n + 2) {
+  display: block;
+}
+
+/* Tablet and phone: the right column follows the left, one section per row. */
+@media (max-width: 900px) {
+  .rxe-pad.cols-2,
+  .rxe-pad.cols-1 {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .rxe-pad.cols-2 .rxe-col + .rxe-col {
+    border-top: 0;
+    padding-top: var(--rxe-section-gap);
+  }
+
+  .rxe-pad.cols-2 .rxe-col:not(:last-child) {
+    padding-bottom: 0;
+  }
+
+  /* The open section fills the screen between the header and the bottom edge. */
+  .rxe-panel,
+  .rxe-pad.cols-1 ~ .rxe-panel {
+    position: fixed;
+    top: calc(var(--header-h) + 6px);
+    right: 6px;
+    bottom: 6px;
+    left: 6px;
+    width: auto;
+  }
+
+  .has-options .rxe-print {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .rxe {
+    --rxe-side: 14px;
+  }
+
+  .rxe-stage {
+    margin-top: 10px;
+    padding-inline: 10px;
+  }
+
+  .rxe-tplbar {
+    flex: 1 1 100%;
+  }
+
+  .rxe-top-actions {
+    flex: 1 1 100%;
+  }
+
+  .rxe-top-actions > *,
+  .rxe-split > .rxe-btn:first-child {
+    flex: 1;
+  }
+
+  .rxe-popmenu {
+    width: min(260px, calc(100vw - 28px));
+  }
+
+  .rxe-patientbar.is-empty {
+    flex-wrap: wrap;
+  }
+
+  .rxe-actionbar {
+    flex-wrap: wrap;
+  }
+
+  .rxe-actionbar-info {
+    flex: 1 0 100%;
+  }
+
+  .rxe-actionbar > .in-mid {
+    display: none;
+  }
+
+  .rxe-actionbar > .rxe-btn {
+    flex: 1;
+  }
+
+  .rxe-modal-foot {
+    flex-wrap: wrap;
+  }
+
+  .rxe-modal-foot .rxe-muted {
+    flex: 1 0 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rxe-dial-btn > span {
+    transition: none;
+  }
+}
+
+.rxe-dial-btn > span {
+  font-size: 1.7rem;
+}
+
+.rxe-actionbar {
+  z-index: 10;
+}
+
+.rxe-spotlight {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .rxe-patientbar {
+    flex: 1 1 100%;
+  }
+
+  .rxe-tplbar {
+    flex: 1 1 200px;
+  }
+
+  .rxe-panel-head,
+  .rxe-panel-head.has-many {
+    flex-wrap: wrap;
+  }
+
+  .rxe-panel-head > .rxe-panel-close {
+    order: 1;
+  }
+
+  .rxe-panel-head > .rxe-panel-tabs {
+    order: 2;
+    flex: 1 0 100%;
+    overflow-x: auto;
+  }
+
+  .rxe-panel-tabs button {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .rxe-tplbar,
+  .rxe-top-actions {
+    flex: 1 1 100%;
+  }
+
+  /* The app's header takes three rows here. */
+  .rxe-panel,
+  .rxe-pad.cols-1 ~ .rxe-panel {
+    top: 122px;
+  }
+
+  .rxe-dial-list {
+    grid-template-columns: auto auto;
+    justify-content: end;
+  }
+
+  .rxe-dial-list .accounts-dayclose {
+    grid-column: 1 / -1;
+  }
+
+  body:has(.rxe-actionbar) .helper-fab {
+    bottom: 112px;
+  }
+}
+
+/* An open dial is on top of the Support button. */
+body:has(.rxe-dial-list) .helper-fab {
+  display: none;
+}
+
+/* The editor uses the whole page, edge to edge. */
+.app-main:has(> .rxe) {
+  padding: 0;
+}
+
+/* The cross that empties the section, in line with the crosses of its items. */
+.rxe-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: none;
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rxe-clear:hover,
+.rxe-clear:focus-visible {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Items: a quiet hover, and a selected item that stands out from the rest.
+   The tint reaches left under the bullet; the words keep their place. */
+.rxe-pad .rxe-line-row {
+  position: relative;
+  margin-left: -1.9em;
+  padding: 0 3px 0 1.9em;
+  border-radius: 6px;
+  transition: background 0.12s;
+}
+
+.rxe-pad .rxe-line-row:hover {
+  background: #f3f8f6;
+}
+
+.rxe-pad .rxe-line-row.is-highlighted {
+  background: var(--brand-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+
+.rxe-pad .rxe-line-row.is-highlighted > .rxe-line-x {
+  opacity: 1;
+}
+
+.rxe-pad .rxe-line-row > .rxe-line-x {
+  border-color: transparent;
+}
+
+.rxe-pad-pics button.is-highlighted {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px #bfe5d6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rxe-pad .rxe-line-row {
+    transition: none;
+  }
 }

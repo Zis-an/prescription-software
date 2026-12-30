@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { bnDigits } from "./rules";
+import { VideoLoop } from "./VideoLoop";
 import type { PublicPatient, QueuePause, QueueSetup, ScreenData } from "./types";
 import "./screen.css";
 
@@ -7,7 +8,28 @@ import "./screen.css";
  * The waiting-room screen: no buttons, only what the waiting room should see.
  * Sized from its own box, so the setup page's preview looks exactly like the TV.
  */
-export function ScreenView({ config, chamberName, data, offline }: { config: QueueSetup; chamberName: string; data: ScreenData | null; offline?: boolean }) {
+export function ScreenView({
+  config,
+  chamberName,
+  data,
+  offline,
+  videoSrc,
+  audible = false,
+  play,
+  onVideoProblem,
+}: {
+  config: QueueSetup;
+  chamberName: string;
+  data: ScreenData | null;
+  offline?: boolean;
+  /** The address of an uploaded video. */
+  videoSrc: (file: string) => string;
+  /** Videos may be heard now. */
+  audible?: boolean;
+  /** Setup preview: shows this video now. */
+  play?: { id: string } | null;
+  onVideoProblem?: (id: string, bad: boolean) => void;
+}) {
   const { lang, layout, theme } = config;
   const bn = lang !== "en";
   const label = (b: string, e: string) => (
@@ -72,6 +94,29 @@ export function ScreenView({ config, chamberName, data, offline }: { config: Que
     </section>
   );
 
+  const videos = layout === "doctor-left" || layout === "doctor-right" ? config.videos.filter((v) => v.on) : [];
+  const doctorSide = videos.length ? (
+    <section className="scr-side">
+      {(doctor.name || doctor.photo) && (
+        <div className="scr-strip">
+          {doctor.photo && <img src={doctor.photo} alt="" />}
+          <div>
+            <h3>{doctor.name}</h3>
+            {(doctor.degrees || doctor.specialty) && (
+              <p>
+                {doctor.degrees && <span>{doctor.degrees}</span>}
+                {doctor.specialty && <b>{doctor.specialty}</b>}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      <VideoLoop videos={videos} srcOf={videoSrc} audible={audible} volume={config.video.volume} play={play} onProblem={onVideoProblem} />
+    </section>
+  ) : (
+    card
+  );
+
   const slideShow = (
     <section className="scr-slides">
       {slides.map((s, i) => (
@@ -89,20 +134,17 @@ export function ScreenView({ config, chamberName, data, offline }: { config: Que
   );
 
   const main =
-    layout === "doctor-left" ? [card, queue] : layout === "doctor-right" ? [queue, card] : layout === "slides" && slides.length ? [queue, slideShow] : [queue];
+    layout === "doctor-left" ? [doctorSide, queue] : layout === "doctor-right" ? [queue, doctorSide] : layout === "slides" && slides.length ? [queue, slideShow] : [queue];
 
   return (
     <div className="scr" style={vars}>
-      <div className={`scr-in is-${layout}${main.length === 1 ? " is-plain" : ""}`}>
+      <div className={`scr-in is-${layout}${main.length === 1 ? " is-plain" : ""}${videos.length ? " is-video" : ""}`}>
         <header className="scr-top">
           <div className="scr-brand">
             {config.brand && <strong>{config.brand}</strong>}
             <span>{config.heading || chamberName}</span>
           </div>
-          <div className="scr-clock">
-            <time>{clock.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", hour12: true })}</time>
-            <span>{clock.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}</span>
-          </div>
+          <Clock locale={locale} />
           <div className="scr-sponsor">
             {(config.sponsor.logo || config.sponsor.text) && (
               <>
@@ -127,6 +169,31 @@ export function ScreenView({ config, chamberName, data, offline }: { config: Que
           </footer>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The time, ticking every second. On its own, so the rest of the screen is not drawn again each time. */
+function Clock({ locale }: { locale: string }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let t = 0;
+    // Aimed at the start of each second, so none is skipped.
+    const tick = () => {
+      setNow(new Date());
+      t = window.setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+    };
+    tick();
+    return () => window.clearTimeout(t);
+  }, []);
+  const parts = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true }).formatToParts(now);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return (
+    <div className="scr-clock">
+      <time>
+        {part("hour")}:{part("minute")}:{part("second")} {part("dayPeriod").toUpperCase()}
+      </time>
+      <span>{now.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}</span>
     </div>
   );
 }

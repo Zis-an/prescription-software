@@ -1,5 +1,7 @@
 /** Queue rules without a database, so they can be tested on their own. */
 
+import { VIDEO_FILE } from "./screen-video";
+
 export const VISIT_TYPES = ["new", "followup", "report"] as const;
 export type VisitType = (typeof VISIT_TYPES)[number];
 
@@ -61,6 +63,16 @@ export type QueueSlide = {
   on: boolean;
 };
 
+/** A video on the doctor's side of the screen: an uploaded file, or one on YouTube. */
+export type ScreenVideo = {
+  id: string;
+  kind: "file" | "youtube";
+  /** The stored file's name, or the YouTube video id. */
+  src: string;
+  title: string;
+  on: boolean;
+};
+
 /** Waiting-room screen layouts: doctor card beside the queue, queue beside slides, or the queue alone. */
 export const SCREEN_LAYOUTS = ["doctor-left", "doctor-right", "slides", "queue"] as const;
 export type ScreenLayout = (typeof SCREEN_LAYOUTS)[number];
@@ -86,16 +98,21 @@ export type QueueSetupConfig = {
   nextCount: number;
   slideSeconds: number;
   slides: QueueSlide[];
+  /** Played one after another without end under the doctor's name (doctor layouts). */
+  videos: ScreenVideo[];
+  /** Sound of the videos; calls always mute them. */
+  video: { sound: boolean; volume: number };
   voice: {
     on: boolean;
-    where: "doctor" | "screen" | "both";
+    /** Only the waiting-room screen reads calls aloud; setups saved with another place are moved to it. */
+    where: "screen";
     chime: boolean;
     repeat: number;
     rate: number;
     textEn: string;
     textBn: string;
-    /** Also ask the patient after this one to be ready. */
-    next: boolean;
+    /** After each call, also ask the next patient to be ready. (Was `next`, saved as off by default; that value is ignored.) */
+    tellNext: boolean;
     nextEn: string;
     nextBn: string;
   };
@@ -118,15 +135,17 @@ export const DEFAULT_SETUP: QueueSetupConfig = {
   nextCount: 4,
   slideSeconds: 10,
   slides: [],
+  videos: [],
+  video: { sound: true, volume: 40 },
   voice: {
     on: true,
-    where: "doctor",
+    where: "screen",
     chime: true,
     repeat: 1,
     rate: 0.9,
     textEn: "Serial number {serial}, {name}, please come to the doctor's room.",
     textBn: "সিরিয়াল নম্বর {serial}, {name}, অনুগ্রহ করে ডাক্তারের রুমে আসুন।",
-    next: false,
+    tellNext: true,
     nextEn: "Next, serial number {serial}, {name}, please be ready.",
     nextBn: "এরপর সিরিয়াল নম্বর {serial}, {name}, প্রস্তুত থাকুন।",
   },
@@ -134,6 +153,7 @@ export const DEFAULT_SETUP: QueueSetupConfig = {
 };
 
 export const MAX_SLIDES = 12;
+export const MAX_VIDEOS = 30;
 
 /** An announcement that pauses visits: until a time, or until the doctor resumes (null). */
 export type QueuePauseState = { text: string; textBn: string; startedAt: Date; until: Date | null; speak: boolean };
@@ -145,6 +165,7 @@ export const MAX_SETUP_CHARS = 3_500_000;
 
 const IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 const HTTPS_IMAGE = /^https:\/\/[^\s"'<>]{1,500}$/;
+const YOUTUBE_ID = /^[\w-]{11}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 const image = (v: unknown, https = false) =>
   typeof v === "string" && (IMAGE.test(v) || (https && HTTPS_IMAGE.test(v))) ? v : "";
@@ -175,6 +196,14 @@ export function normalizeSetup(raw: unknown): QueueSetupConfig {
       on: bool(s.on, true),
     };
   });
+  const videos = (Array.isArray(r.videos) ? r.videos : []).slice(0, MAX_VIDEOS).flatMap((x, i): ScreenVideo[] => {
+    const s = obj(x);
+    const kind = pick(s.kind, ["file", "youtube"] as const, "file");
+    const src = str(s.src, 60);
+    if (!(kind === "file" ? VIDEO_FILE : YOUTUBE_ID).test(src)) return [];
+    return [{ id: str(s.id, 40) || `v${i + 1}`, kind, src, title: str(s.title, 120), on: bool(s.on, true) }];
+  });
+  const video = obj(r.video);
   const sponsor = obj(r.sponsor);
   const doc = obj(r.doctor);
   const theme = obj(r.theme);
@@ -203,15 +232,17 @@ export function normalizeSetup(raw: unknown): QueueSetupConfig {
     nextCount: Math.round(num(r.nextCount, 1, 6, d.nextCount)),
     slideSeconds: Math.round(num(r.slideSeconds, 3, 120, d.slideSeconds)),
     slides,
+    videos,
+    video: { sound: bool(video.sound, d.video.sound), volume: Math.round(num(video.volume, 5, 100, d.video.volume)) },
     voice: {
       on: bool(v.on, d.voice.on),
-      where: pick(v.where, ["doctor", "screen", "both"] as const, d.voice.where),
+      where: "screen",
       chime: bool(v.chime, d.voice.chime),
       repeat: Math.round(num(v.repeat, 1, 3, d.voice.repeat)),
       rate: num(v.rate, 0.6, 1.3, d.voice.rate),
       textEn: str(v.textEn, 200) || d.voice.textEn,
       textBn: str(v.textBn, 200) || d.voice.textBn,
-      next: bool(v.next, d.voice.next),
+      tellNext: bool(v.tellNext, d.voice.tellNext),
       nextEn: str(v.nextEn, 200) || d.voice.nextEn,
       nextBn: str(v.nextBn, 200) || d.voice.nextBn,
     },

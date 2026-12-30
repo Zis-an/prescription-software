@@ -6,9 +6,10 @@ import { useEditor } from "../store/context";
 /**
  * Layout drawer (FEATURE_PLAN §3.1): one or two columns, show/hide, move
  * up/down and between columns, reset. Rx can't be hidden. Saved per doctor.
+ * What one printing leaves out is under Print options.
  */
 export const LayoutDrawer = observer(function LayoutDrawer() {
-  const { ui } = useEditor();
+  const { ui, visit } = useEditor();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -40,6 +41,19 @@ export const LayoutDrawer = observer(function LayoutDrawer() {
       </header>
 
       <div className="rxe-drawer-body">
+        <div className="rxe-drawer-link">
+          <span className="rxe-muted">Leave out sections, the header or the footer for one printing.</span>
+          <button
+            type="button"
+            className="rxe-btn"
+            onClick={() => {
+              ui.setLayoutOpen(false);
+              visit.open("printOptions");
+            }}
+          >
+            Print options
+          </button>
+        </div>
         <fieldset className="rxe-seg">
           <legend>Columns</legend>
           {([2, 1] as const).map((n) => (

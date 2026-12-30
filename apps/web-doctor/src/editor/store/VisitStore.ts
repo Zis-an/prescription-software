@@ -22,7 +22,7 @@ export type SavedRx = {
   snapshot: string;
 };
 
-export type VisitDialog = "patient" | "patientNew" | "preview" | "sms" | "builder" | null;
+export type VisitDialog = "patient" | "patientNew" | "preview" | "printOptions" | "drafts" | "sms" | "builder" | null;
 
 /**
  * The visit around the prescription: who the patient is, their past
@@ -38,11 +38,15 @@ export class VisitStore {
   pastRxLoading = false;
   saved: SavedRx | null = null;
   dialog: VisitDialog = null;
-  busy: "save" | "sms" | null = null;
+  busy: "save" | "sms" | "pdf" | null = null;
   /** An unsaved prescription found for this patient, offered for restore. */
   draftOffer: Draft | null = null;
   /** True from picking a patient until their draft has been looked up: autosave waits. */
   draftChecking = false;
+  /** The doctor pressed Save draft: starting a new prescription keeps it. */
+  draftKept = false;
+  /** A draft picked from the list: written on the pad once its patient is open. */
+  resumeDraftId: string | null = null;
   /** Chosen in the patient's chart: the drawer opens at this patient's fee and vitals. */
   intake: Patient | null = null;
   /** A past prescription to copy once its patient is selected. */
@@ -61,12 +65,21 @@ export class VisitStore {
     this.pastRx = [];
     this.saved = null;
     this.draftOffer = null;
+    this.draftKept = false;
     this.draftChecking = !!patient;
   }
 
   offerDraft(draft: Draft | null) {
     this.draftOffer = draft;
     this.draftChecking = false;
+  }
+
+  keepDraft(kept: boolean) {
+    this.draftKept = kept;
+  }
+
+  resumeDraft(patientId: string | null) {
+    this.resumeDraftId = patientId;
   }
 
   updatePatient(patient: Patient) {

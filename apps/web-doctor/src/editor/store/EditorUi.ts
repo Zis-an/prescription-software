@@ -87,6 +87,12 @@ export class EditorUi {
     }
   }
 
+  /** A section was emptied: nothing in it is selected any more. */
+  sectionCleared(section: SectionKey) {
+    if (section === "rx") this.rxLine = null;
+    if (this.active?.section === section) this.active = { ...this.active, itemIndex: undefined };
+  }
+
   close() {
     this.active = null;
   }

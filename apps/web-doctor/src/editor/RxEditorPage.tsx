@@ -1,7 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { ChamberDayCloseControl } from "../accounts/ChamberDayCloseControl";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
 import { LayoutDrawer } from "./components/LayoutDrawer";
@@ -16,12 +15,13 @@ import { TemplateBar } from "./visit/TemplateBar";
 import { useVisitActions } from "./visit/actions";
 import { takeHandoff } from "./visit/handoff";
 import { VisitDialogs } from "./visit/Dialogs";
-import { PatientBar } from "./visit/PatientBar";
+import { NewRxButton } from "./visit/NewRxButton";
+import { PatientBar, RepeatLastButton } from "./visit/PatientBar";
 import "./editor.css";
 
 /**
- * Prescription editor: patient at the top, the pad with its sections, and
- * the save / print / SMS bar at the bottom. Starts blank; the patient is
+ * Prescription editor: patient, templates and New prescription at the top, the
+ * pad with its sections, and the save / print / SMS bar at the bottom. Starts blank; the patient is
  * picked from the drawer (today's serial, search, or a new registration).
  */
 export function RxEditorPage() {
@@ -71,12 +71,15 @@ const EditorScreen = observer(function EditorScreen() {
 
   return (
     <div className="rxe">
-      <TemplateBar />
       <header className="rxe-top">
         <PatientBar />
+        <TemplateBar />
+        <div className="rxe-top-actions">
+          <RepeatLastButton />
+          <NewRxButton />
+        </div>
       </header>
       <DraftBanner />
-      {chamberId ? <ChamberDayCloseControl chamberId={chamberId} showInfo compact /> : null}
 
       <div className="rxe-stage">
         <Pad chamberId={chamberId} />
@@ -88,7 +91,7 @@ const EditorScreen = observer(function EditorScreen() {
         <LayoutDrawer />
       </div>
 
-      <ActionBar />
+      <ActionBar chamberId={chamberId} />
       <VisitDialogs />
 
       <p className="sr-only" aria-live="polite">
@@ -112,10 +115,12 @@ function useEditorKeys() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "p") {
         e.preventDefault();
-        visit.open("preview");
+        if (visit.dialog !== "preview" && visit.dialog !== "printOptions") visit.open("preview");
         return;
       }
       if (mod && e.key === "Enter") {
+        // The print dialog prints with its own options.
+        if (visit.dialog === "preview" || visit.dialog === "printOptions") return;
         e.preventDefault();
         if (!visit.busy) void saveAndPrint();
         return;
