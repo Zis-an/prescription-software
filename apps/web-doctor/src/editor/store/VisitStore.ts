@@ -1,4 +1,5 @@
 import { makeAutoObservable } from "mobx";
+import type { PatientChart } from "../../api/client";
 import type { Patient, Prescription, QueueRow } from "../../api/types";
 import type { Draft } from "../../doctorData/drafts";
 import type { RxContentV2 } from "../content";
@@ -22,7 +23,7 @@ export type SavedRx = {
   snapshot: string;
 };
 
-export type VisitDialog = "patient" | "patientNew" | "preview" | "printOptions" | "drafts" | "sms" | "builder" | null;
+export type VisitDialog = "patient" | "patientNew" | "preview" | "printOptions" | "drafts" | "sms" | "builder" | "patientInfo" | null;
 
 /**
  * The visit around the prescription: who the patient is, their past
@@ -51,6 +52,8 @@ export class VisitStore {
   resumeDraftId: string | null = null;
   /** Chosen in the patient's chart: the drawer opens at this patient's fee and vitals. */
   intake: Patient | null = null;
+  /** Found in the drawer with earlier prescriptions: they are shown before the visit starts. */
+  history: PatientChart | null = null;
   /** A past prescription to copy once its patient is selected. */
   repeat: { patientId: string; content: RxContentV2 } | null = null;
   /** The group or template being built or edited (dialog "builder"). */
@@ -111,6 +114,10 @@ export class VisitStore {
     this.repeat = repeat;
   }
 
+  showHistory(chart: PatientChart | null) {
+    this.history = chart;
+  }
+
   openIntake(patient: Patient) {
     this.intake = patient;
     this.dialog = "patient";
@@ -119,6 +126,7 @@ export class VisitStore {
   close() {
     this.dialog = null;
     this.intake = null;
+    this.history = null;
     this.builder = null;
   }
 

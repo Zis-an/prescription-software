@@ -83,6 +83,12 @@ export const PatientBar = observer(function PatientBar() {
       <div className="rxe-patientbar-main">
         <div className="rxe-patientbar-line">
           <h1 className="rxe-patient-name">{p.name}</h1>
+          <button type="button" className="rxe-icon-btn rxe-info-btn" aria-label="Patient information" title="Patient information" aria-haspopup="dialog" onClick={() => visit.open("patientInfo")}>
+            <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.5" />
+              <path d="M8 7.4v3.6M8 4.9v.1" />
+            </svg>
+          </button>
           <span className="rxe-patient-facts">{patientFacts(p)}</span>
           {p.phone && <span className="rxe-patient-facts">{p.phone}</span>}
           {visit.queueRow && <span className="rxe-serial-tag">Serial {visit.queueRow.serial}</span>}

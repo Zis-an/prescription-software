@@ -139,6 +139,15 @@
   font-weight: 600;
 }
 
+.rxe-info-btn {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  margin-inline: -4px;
+  padding: 0;
+  color: var(--brand);
+}
+
 .rxe-patient-facts {
   color: var(--muted);
 }

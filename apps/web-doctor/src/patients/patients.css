@@ -20,7 +20,8 @@ body:has(.pt) .helper-dock {
   font-weight: 600;
 }
 
-.pt small {
+.pt small,
+.pt-in small {
   display: block;
   color: var(--muted);
   font-size: 0.78rem;
@@ -35,7 +36,8 @@ h1 .pt-muted {
   font-weight: 500;
 }
 
-.pt p {
+.pt p,
+.pt-in p {
   margin: 0;
 }
 
@@ -782,6 +784,41 @@ h1 .pt-muted {
   border-top: 1px solid var(--line);
 }
 
+/* In a dialog over the editor the follow-up has its own column. */
+.pt-in .pt-rx-dx {
+  flex: 1;
+}
+
+.pt-rx-fu {
+  flex: 0 0 150px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Another doctor's row has no buttons: keep its follow-up in line with the others. */
+@media (min-width: 721px) {
+  .pt-in .pt-rx-open:only-child {
+    padding-right: 151px;
+  }
+}
+
+/* What the ⓘ button beside the patient's name shows. */
+.pt-info {
+  display: grid;
+  gap: 14px;
+}
+
+.pt-info .pt-details {
+  columns: 2;
+  column-gap: 28px;
+  padding: 14px 18px 0;
+}
+
+.pt-info .pt-details > section {
+  break-inside: avoid;
+  padding: 0 0 14px;
+  border: 0;
+}
+
 /* Summary */
 .pt-scroll {
   overflow-x: auto;
@@ -1039,6 +1076,32 @@ h1 .pt-muted {
   .pt-rx-open {
     flex: 1 1 100%;
     padding-bottom: 0;
+  }
+
+  .pt-in .pt-rx-open {
+    flex-wrap: wrap;
+  }
+
+  .pt-in .pt-rx-dx {
+    flex: 1 1 calc(100% - 140px);
+  }
+
+  .pt-rx-fu {
+    flex: 1 1 100%;
+    padding-left: 26px;
+  }
+
+  .pt-rx-fu small {
+    display: inline;
+    margin-right: 6px;
+  }
+
+  .pt-rx-fu small:last-child:not(:first-child) {
+    margin-left: 6px;
+  }
+
+  .pt-info .pt-details {
+    columns: 1;
   }
 
   .pt-rx-do {

@@ -2,7 +2,7 @@ import { onSignal, poll } from "../../lib/realtime";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "../../api/client";
-import type { Patient, QueueRow } from "../../api/types";
+import type { Patient, Prescription, QueueRow } from "../../api/types";
 import {
   doctorDoesOwnIntake,
   loadAssistantPresentToday,
@@ -19,7 +19,9 @@ import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
 import { useEditor } from "../store/context";
 import { useChamber, useVisitActions } from "./actions";
-import { patientFacts, shortDate } from "./pastVisit";
+import { PastRxDialog } from "./PastRxDialog";
+import { contentFromPast, patientFacts, shortDate } from "./pastVisit";
+import { useRestart } from "./useRestart";
 
 type Tab = "find" | "new";
 
@@ -86,7 +88,8 @@ const PatientDrawerOpen = observer(function PatientDrawerOpen({ initialTab }: { 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // Esc closes the previous prescriptions first, by their own dialog.
+      if (e.key === "Escape" && !visit.history) {
         e.stopImmediatePropagation();
         visit.close();
       }
@@ -239,7 +242,7 @@ function FeeVitalsFields({
   );
 }
 
-function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
+const FindPatient = observer(function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
   const { selectPatient } = useVisitActions();
   const { chamberId } = useChamber();
   const { toast } = useToast();
@@ -252,7 +255,9 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
   const [error, setError] = useState("");
   const [queue, setQueue] = useState<QueueRow[]>([]);
   const [followUps, setFollowUps] = useState<FollowUpRow[]>([]);
-  const { visit } = useEditor();
+  const { visit, doctorId } = useEditor();
+  const restart = useRestart();
+  const [opening, setOpening] = useState("");
   const [pending, setPending] = useState<Patient | null>(visit.intake);
   const [fee, setFee] = useState("");
   const [vitals, setVitals] = useState<VitalsForm>(emptyVitals);
@@ -349,6 +354,46 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
       });
   };
 
+  const pickSeq = useRef(0);
+  useEffect(
+    () => () => {
+      // Closed while a patient was being looked up: do not open them any more.
+      pickSeq.current += 1;
+    },
+    [],
+  );
+
+  /** Starts the visit: from today's serial, or fee and vitals first. `past` is copied onto the pad. */
+  const begin = (p: Patient, past: Prescription | null) => {
+    visit.showHistory(null);
+    if (visit.patient?.id === p.id) {
+      void restart(past);
+      return;
+    }
+    visit.startFrom(past ? { patientId: p.id, content: contentFromPast(past) } : null);
+    const onQueue = queue.find((r) => r.patientId === p.id || r.patient?.id === p.id);
+    if (onQueue?.patient) {
+      selectPatient(onQueue.patient, onQueue);
+      return;
+    }
+    setFee("");
+    setVitals(emptyVitals());
+    setPending(p);
+  };
+
+  /** A patient with earlier prescriptions shows them first. A slow or lost connection does not hold up the visit. */
+  const pick = async (p: Patient) => {
+    const seq = ++pickSeq.current;
+    setOpening(p.id);
+    const chart = await Promise.race([api.getPatientChart(p.id).catch(() => null), new Promise<null>((done) => window.setTimeout(() => done(null), 5000))]);
+    if (seq !== pickSeq.current) return;
+    setOpening("");
+    if (chart?.prescriptions.length) visit.showHistory(chart);
+    // The open patient, with nothing to choose from: back to their pad as it is.
+    else if (visit.patient?.id === p.id) visit.close();
+    else begin(p, null);
+  };
+
   const startSoloVisit = async (p: Patient) => {
     if (!chamberId) {
       toast("Pick a chamber first", "err");
@@ -400,6 +445,7 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
 
   return (
     <div className="rxe-panel-stack">
+      {visit.history && <PastRxDialog chart={visit.history} doctorId={doctorId} onStart={(past) => begin(visit.history!.patient, past)} onClose={() => visit.showHistory(null)} />}
       {solo && (
         <input
           className="rxe-input rxe-input-lg"
@@ -418,7 +464,7 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
           <ul className="rxe-patient-list">
             {queueShown.map((r) => (
               <li key={r.id}>
-                <button type="button" onClick={() => selectPatient(r.patient!, r)}>
+                <button type="button" onClick={() => (solo && query ? void pick(r.patient!) : selectPatient(r.patient!, r))}>
                   <span className="rxe-serial">{r.serial}</span>
                   <span className="rxe-patient-row-main">
                     <strong>{r.patient!.name}</strong>
@@ -451,13 +497,7 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
                   onClick={() => {
                     void api
                       .getPatient(fu.patientId)
-                      .then((p) => {
-                        if (p) {
-                          setFee("");
-                          setVitals(emptyVitals());
-                          setPending(p);
-                        }
-                      })
+                      .then((p) => p && pick(p))
                       .catch(() => undefined);
                   }}
                 >
@@ -498,16 +538,8 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
               <li key={p.id}>
                 <button
                   type="button"
-                  onClick={() => {
-                    const onQueue = queue.find((r) => r.patientId === p.id || r.patient?.id === p.id);
-                    if (onQueue?.patient) {
-                      selectPatient(onQueue.patient, onQueue);
-                      return;
-                    }
-                    setFee("");
-                    setVitals(emptyVitals());
-                    setPending(p);
-                  }}
+                  aria-busy={opening === p.id}
+                  onClick={() => void pick(p)}
                 >
                   <span className="rxe-avatar" aria-hidden="true">
                     {p.name.trim().charAt(0).toUpperCase() || "?"}
@@ -516,7 +548,7 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
                     <strong>{p.name}</strong>
                     <small className="rxe-muted">{[patientFacts(p), p.phone].filter(Boolean).join(" · ")}</small>
                   </span>
-                  {p.lastVisit && <small className="rxe-muted">Last {shortDate(p.lastVisit)}</small>}
+                  {opening === p.id ? <small className="rxe-muted">Opening…</small> : p.lastVisit && <small className="rxe-muted">Last {shortDate(p.lastVisit)}</small>}
                 </button>
               </li>
             ))}
@@ -531,7 +563,7 @@ function FindPatient({ solo, onNew }: { solo: boolean; onNew: () => void }) {
       )}
     </div>
   );
-}
+});
 
 function NewPatient() {
   const { selectPatient } = useVisitActions();
