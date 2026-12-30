@@ -1,0 +1,256 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { hasHandler, type Person } from "./actions";
+import * as B from "./bangla";
+import { COMMANDS } from "./commands.generated";
+import { Conversation, type Deps, type Talk } from "./conversation";
+import { ApiError, EngineDown, localThink, NeedLocal, type Api, type Think } from "./engine";
+import { doseFor, ground, medicineOrder } from "./grounding";
+import { fits, NAME, noteIn, NUMBER, recall, shapeOf } from "./learning";
+import type { Entry, Memory } from "./memory";
+
+const TODAY = "2026-12-30"; // Wednesday
+
+test("the API knows every command of the voice service", () => {
+  const cat = JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "voice-service", "commands.json"), "utf8"));
+  assert.deepEqual(COMMANDS, cat.commands.map(({ code, title, roles, slots, confirm, examples }: any) => ({ code, title, roles, slots, confirm, examples })));
+  for (const c of COMMANDS) assert.ok(hasHandler(c.code), c.code);
+});
+
+test("numbers", () => {
+  const ns = (s: string) => B.numbersIn(s).map((x) => x.n);
+  assert.deepEqual(ns("প্রেশার একশো বিশ বাই আশি"), [120, 80]);
+  assert.deepEqual(ns("এক হাজার দুইশো টাকা"), [1200]);
+  assert.deepEqual(ns("পাঁচশো টাকা"), [500]);
+  assert.deepEqual(ns("দশ মিনিটের বিরতি"), [10]);
+  assert.deepEqual(ns("বয়স পঁয়তাল্লিশ"), [45]);
+  assert.deepEqual(ns("দিনে তিনবার"), [3]);
+  assert.deepEqual(ns("৫০০ টাকা"), [500]);
+  assert.equal(B.bpOf("140/90"), "140/90");
+  assert.equal(B.bpOf("80/120"), null);
+  assert.equal(B.phoneOf("০১৭১২৩৪৫৬৭৮"), "01712345678");
+  assert.equal(B.phoneOf("123"), null);
+});
+
+test("yes, no and choices", () => {
+  for (const y of ["হ্যাঁ", "জি", "হ্যাঁ করো", "ঠিক আছে"]) assert.equal(B.yesNo(y), "yes", y);
+  for (const n of ["না", "না থাক", "দরকার নেই", "করো না"]) assert.equal(B.yesNo(n), "no", n);
+  assert.equal(B.yesNo("পরের রোগী কে"), null);
+  assert.equal(B.choiceOf("দুই নম্বর", 3), 1);
+  assert.equal(B.choiceOf("দ্বিতীয়টা", 3), 1);
+  assert.equal(B.choiceOf("নয়", 3), null);
+});
+
+test("dates", () => {
+  assert.equal(B.dateIn("কাল কয়টা অ্যাপয়েন্টমেন্ট", TODAY), "2026-12-31");
+  assert.equal(B.dateIn("পরশুর বুকিং", TODAY), "2027-01-01");
+  assert.equal(B.dateIn("শনিবার কারা আসবে", TODAY), "2027-01-02");
+  assert.equal(B.dateIn("সাত দিন পর আসতে বলো", TODAY), "2027-01-06");
+  assert.equal(B.dateIn("এক মাস পর ফলোআপ", TODAY), "2027-01-30");
+  assert.equal(B.dateIn("পনেরো তারিখে বুক করো", TODAY), "2027-01-15");
+  assert.equal(B.dateIn("অ্যাপয়েন্টমেন্ট দাও", TODAY), null);
+  assert.equal(B.timeBn("18:30"), "সন্ধ্যা সাড়ে ৬টায়");
+});
+
+test("names across scripts", () => {
+  const list = ["Md. Rahim Uddin", "Abdul Karim", "Salma Begum", "Nasrin Akter"].map((name) => ({ name }));
+  const find = (s: string) => B.matchNames(s, list, (p) => p).map((p) => p.name);
+  assert.deepEqual(find("রহিম"), ["Md. Rahim Uddin"]);
+  assert.deepEqual(find("করিমকে"), ["Abdul Karim"]);
+  assert.deepEqual(find("সালমা বেগমের"), ["Salma Begum"]);
+  assert.deepEqual(find("নাসরিন আক্তার"), ["Nasrin Akter"]);
+  assert.deepEqual(find("জামাল"), []);
+  assert.deepEqual(B.matchNames("রহিম উদ্দিন", [{ name: "Karim Uddin" }], (p) => p), []);
+  assert.ok(B.nameScore("রহিম", { name: "Rahima Begum" }) < B.SURE_NAME);
+  assert.equal(B.cleanName("এই রোগী"), "");
+  assert.equal(B.cleanName("করিম সাহেব"), "করিম");
+  assert.equal(B.fullName("জামাল", "জামাল হোসেনকে ডাকো"), "জামাল হোসেন");
+  assert.equal(B.of("করিম"), "করিমের");
+  assert.equal(B.of("সালমা"), "সালমার");
+});
+
+test("medicines and speech", () => {
+  assert.equal(B.doseOf("1+0+1"), "1+0+1");
+  assert.equal(B.doseOf("0+0+0"), null);
+  assert.equal(B.durationIn("মোনাস দশ রাতে একটা চৌদ্দ দিন"), "14d");
+  assert.ok(B.drugScore("seklo", "seclo") > B.drugScore("seklo", "sergel"));
+  assert.ok(B.drugScore("সেকলো", "seclo") > 0.7);
+  assert.equal(B.speakable("প্রেশার ১২০/৮০"), "প্রেশার একশো বিশ বাই আশি");
+  assert.equal(B.speakable("১৫০০০০ টাকা"), "এক লাখ পঞ্চাশ হাজার টাকা");
+});
+
+test("what was said outranks what the model guessed", () => {
+  assert.deepEqual(medicineOrder("নাপা পাঁচশো দিনে তিনবার পাঁচ দিন লিখে দাও"), { duration: "5d", strength: "500", dose: "1+1+1" });
+  assert.deepEqual(medicineOrder("মোনাস দশ রাতে একটা, চৌদ্দ দিন চলবে"), { duration: "14d", strength: "10", dose: "0+0+1", unit: "piece" });
+  assert.deepEqual(medicineOrder("ওকে সার্জেল চল্লিশ খাবারের আগে দুই বেলা লিখো"), { timing: "before_food", strength: "40", dose: "1+0+1" });
+  assert.deepEqual(medicineOrder("একটা অ্যান্টাসিড সিরাপ দুই চামচ করে সাত দিন অ্যাড করো"), { form: "syrup", duration: "7d" });
+  assert.equal(medicineOrder("নাপা রাতে আধাটা").dose, "0+0+0.5");
+  for (const t of ["নাপা সকালে দুইটা রাতে একটা", "নাপা সপ্তাহে দুইবার", "নাপা পাঁচ এমএল দিনে তিনবার", "নাপা দিনে একবার"]) assert.equal(medicineOrder(t).dose, undefined, t);
+  assert.deepEqual(doseFor("Syrup", "নাপা দিনে তিনবার", "1+1+1"), { dose: "", blank: true });
+  assert.deepEqual(doseFor("Syrup", "নাপা দুই চামচ দিনে তিনবার", "2+2+2"), { dose: "2+2+2", blank: false });
+  assert.deepEqual(ground("record_vitals", ["patient", "serial", "bp", "pulse"], "প্রেশার একশো ত্রিশ বাই পঁচাশি পালস আশি", { bp: "130/50" }), { bp: "130/85", pulse: "80" });
+  assert.deepEqual(ground("collect_fee", ["patient", "serial", "amount"], "বারো নম্বর সিরিয়াল থেকে এক হাজার দুইশো টাকা পেয়েছি", {}), { serial: "12", amount: "1200" });
+  assert.deepEqual(ground("recent_activity", ["person"], "আজ কে কী করেছে", { person: "없음" }), {});
+  assert.deepEqual(ground("pause_queue", ["minutes"], "পনেরো মিনিটের ব্রেক দাও", {}), { minutes: "15" });
+});
+
+test("learning keeps the shape, not the person", () => {
+  const s = shapeOf("নাসরিন আক্তারের কাছ থেকে আটশো টাকা নিয়েছি", { names: ["নাসরিন আক্তার"] });
+  assert.equal(s, `${NAME} কাছ থেকে ${NUMBER} টাকা নিয়েছি`);
+  assert.deepEqual(fits(s, "করিমের কাছ থেকে পাঁচশো টাকা নিয়েছি"), { score: 1, gap: "করিমের" });
+  const mem = [{ key: s, value: "collect_fee", weight: 3, usedAt: new Date() }];
+  assert.equal(recall("করিমের কাছ থেকে পাঁচশো টাকা নিয়েছি", mem, () => true).sure?.code, "collect_fee");
+  assert.equal(recall("করিমের কাছ থেকে পাঁচশো টাকা নিয়েছি", mem, () => false).sure, null);
+  assert.equal(recall("করিমের কাছ থেকে পাঁচশো টাকা নিয়েছি", [{ ...mem[0], weight: 1 }], () => true).sure, null);
+  assert.equal(noteIn("মনে রাখো, আমার চেম্বার শুক্রবার বন্ধ"), "আমার চেম্বার শুক্রবার বন্ধ");
+});
+
+// ---- conversation ----
+const P: Person[] = [
+  { id: "p1", name: "Rahim Uddin", ageYears: 40, phone: "01711111111" },
+  { id: "p2", name: "Salma Begum", ageYears: 30, phone: "01722222222" },
+  { id: "p3", name: "Karim Ahmed", ageYears: 50, phone: "01733333333" },
+  { id: "p4", name: "Karim Mia", ageYears: 60, phone: "01744444444" },
+];
+
+function world(answers: Record<string, { code: string; slots?: Record<string, string> }> = {}) {
+  const calls: { m: string; path: string; body?: any }[] = [];
+  const store: Entry[] = [];
+  let talk: Talk | null = null;
+  const used = new Set<string>();
+  const rows = [{ id: "q1", patientId: "p1", serial: 1, status: "waiting", vitalsJson: { temp: "99" }, patient: P[0] }];
+  let asked = 0;
+  const memory: Memory = {
+    list: async () => store,
+    learn: async (_u, kind, key, value, gain) => {
+      const e = store.find((x) => x.kind === kind && x.key === key);
+      if (e) {
+        e.weight = e.value === value ? e.weight + gain : gain;
+        e.value = value;
+      } else if (gain > 0) store.push({ id: String(store.length), kind, key, value, weight: gain, uses: 1, usedAt: new Date() });
+    },
+    forget: async () => undefined,
+  };
+  const api: Api = async (m, path, body) => {
+    calls.push({ m, path, body });
+    if (path === "/chambers") return [{ id: "c1", name: "Main" }];
+    if (path.startsWith("/queue/board")) return { rows, pause: null };
+    if (path.startsWith("/queue?")) return rows;
+    if (path === "/queue/call") return rows[0];
+    if (path === "/queue") return { serial: 2, patient: P[1] };
+    if (path.startsWith("/queue/")) return {};
+    if (path.startsWith("/visit-fees/desk")) return { canCollect: true, doctorId: "d1", queue: [{ queueItemId: "q1", serial: 1, status: "waiting", feeBdt: 500, paid: false, patient: P[0] }] };
+    if (path === "/visit-fees/collect") return {};
+    if (path === "/patients") return { id: "p9", ...(body as object) };
+    if (path.startsWith("/medicines/search")) return [{ id: "m1", brand: "Napa", generic: "Paracetamol", strength: "500 mg", form: "Tablet" }, { id: "m2", brand: "Napa", generic: "Paracetamol", strength: "665 mg", form: "Tablet" }];
+    throw new ApiError(403, "Forbidden");
+  };
+  const think: Think = async (op, body) => {
+    asked++;
+    if (op === "reply") return { text: "" };
+    const a = answers[body.text as string];
+    if (body.fields) return { slots: a?.slots ?? {} };
+    return a ?? { code: "other" };
+  };
+  const deps: Deps = {
+    memory, api, think, today: TODAY,
+    talks: { get: async () => (talk ? structuredClone(talk) : null), put: async (_u, t) => void (talk = structuredClone(t)), once: async (k) => !used.has(k) && !!used.add(k) },
+    patients: async () => P, patient: async (id) => P.find((p) => p.id === id) ?? null, brands: async () => ["Napa"],
+  };
+  const conv = (role: "doctor" | "assistant" | "admin" = "doctor", more: Partial<Deps> = {}) => new Conversation({ id: "u1", role, clinicId: "k1" }, { ...deps, ...more });
+  return { conv, calls, store, asked: () => asked, writes: () => calls.filter((c) => c.m !== "GET") };
+}
+
+test("a question is answered at once", async () => {
+  const w = world();
+  const r = await w.conv().handle({ text: "আজ কতজন রোগী অপেক্ষা করছে" });
+  assert.equal(r.reply, "এখনো ১ জন রোগী অপেক্ষা করছেন।");
+  assert.equal(r.speak, "এখনো এক জন রোগী অপেক্ষা করছেন।");
+});
+
+test("changes wait for a yes and run once", async () => {
+  const t = "সালমার জন্য একটা টোকেন দাও";
+  const w = world({ [t]: { code: "give_serial", slots: { patient: "সালমা" } } });
+  const a = await w.conv().handle({ text: t });
+  assert.equal(a.status, "confirm");
+  assert.equal(w.writes().length, 0);
+  const b = await w.conv().handle({ text: "হ্যাঁ" });
+  assert.match(b.reply, /২/);
+  assert.deepEqual(w.writes()[0].body, { chamberId: "c1", patientId: "p2" });
+  await w.conv().handle({ text: "", press: { turn: a.turn!, answer: "yes" } });
+  assert.equal(w.writes().length, 1);
+  // Learned, without the name: the same shape for someone else skips routing.
+  assert.equal(w.store[0].key, `${NAME} জন্য ${NUMBER} টোকেন দাও`);
+  const c = await w.conv().handle({ text: "করিম মিয়ার জন্য একটা টোকেন দাও" });
+  assert.equal(c.source, "memory");
+  assert.equal(c.status, "confirm");
+});
+
+test("no cancels", async () => {
+  const t = "রহিমের ভিজিট জমা নাও";
+  const w = world({ [t]: { code: "collect_fee", slots: { patient: "রহিম" } } });
+  assert.equal((await w.conv().handle({ text: t })).status, "confirm");
+  assert.equal((await w.conv().handle({ text: "না" })).status, "done");
+  assert.equal(w.writes().length, 0);
+});
+
+test("several matches are offered and missing details asked", async () => {
+  const w = world({ "করিমকে খোঁজো": { code: "find_patient", slots: { patient: "করিম" } }, "নতুন রোগী নাও": { code: "register_patient" } });
+  const a = await w.conv().handle({ text: "করিমকে খোঁজো" });
+  assert.equal(a.status, "choose");
+  assert.equal(a.options!.length, 2);
+  assert.equal((await w.conv().handle({ text: "দুই" })).status, "done");
+  assert.equal((await w.conv().handle({ text: "নতুন রোগী নাও" })).status, "ask");
+  assert.equal((await w.conv().handle({ text: "জামাল হোসেন" })).status, "ask");
+  assert.equal((await w.conv().handle({ text: "চল্লিশ" })).status, "confirm");
+  await w.conv().handle({ text: "হ্যাঁ" });
+  assert.equal(w.writes()[0].body.ageYears, 40);
+  assert.equal(w.writes()[0].body.nameBn, "জামাল হোসেন");
+});
+
+test("vitals keep what was there", async () => {
+  const t = "রহিমের প্রেশার একশো বিশ আশি";
+  const w = world({ [t]: { code: "record_vitals", slots: { patient: "রহিম", bp: "120/80" } } });
+  await w.conv().handle({ text: t });
+  await w.conv().handle({ text: "জি" });
+  assert.deepEqual(w.writes()[0].body, { vitalsJson: { temp: "99", bp: "120/80" } });
+});
+
+test("roles and locks hold", async () => {
+  const t = "আজকের আয় কত বলো";
+  const w = world({ [t]: { code: "income_report" } });
+  assert.equal((await w.conv("assistant").handle({ text: t })).status, "unknown");
+  assert.equal(w.calls.length, 0);
+  assert.equal((await w.conv("doctor").handle({ text: t })).reply, "এই কাজের অনুমতি আপনার নেই।");
+});
+
+test("medicines go to the open editor only", async () => {
+  const t = "নাপা পাঁচশো দিনে তিনবার পাঁচ দিন";
+  const w = world({ [t]: { code: "add_medicine", slots: { medicine: "Napa", strength: "500", dose: "1+1+1", duration: "5d" } } });
+  assert.equal((await w.conv().handle({ text: t })).client, undefined);
+  const r = await w.conv().handle({ text: t, editor: true, patientId: "p1" });
+  assert.deepEqual(r.client, { type: "add_medicine", med: { id: "m1", brand: "Napa", generic: "Paracetamol", strength: "500 mg", form: "Tablet" }, dose: "1+1+1", timing: "", duration: "5d" });
+  assert.equal(w.store.length, 0);
+});
+
+test("a correction teaches the phrase", async () => {
+  const w = world();
+  const t = "বাইরের ভিড়টা কেমন";
+  assert.equal((await w.conv().handle({ text: t })).status, "unknown");
+  assert.ok(await w.conv().teach({ code: "count_waiting" }));
+  const before = w.asked();
+  const r = await w.conv().handle({ text: t });
+  assert.equal(r.code, "count_waiting");
+  assert.equal(w.asked(), before);
+});
+
+test("local models and a missing model", async () => {
+  const w = world();
+  const t = "বাইরে কত লোক বসে আছে";
+  await assert.rejects(w.conv("doctor", { think: localThink([]) }).handle({ text: t }), NeedLocal);
+  assert.equal((await w.conv("doctor", { think: localThink([{ code: "count_waiting", slots: {} }]) }).handle({ text: t })).code, "count_waiting");
+  const down: Think = async () => { throw new EngineDown(); };
+  assert.equal((await w.conv("doctor", { think: down }).handle({ text: "আজ কতজন রোগী অপেক্ষা করছেন" })).code, "count_waiting");
+});

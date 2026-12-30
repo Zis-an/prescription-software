@@ -1,0 +1,446 @@
+/** Reading and writing the Bangla the voice assistant hears and says. Pure rules, tested without a database. */
+import { banglaName, banglaNumber, isBangla, knownWord, romanize, spellingKey } from "../queue/bangla-names";
+
+const nfc = (s: string) => s.normalize("NFC");
+export const toAscii = (s: string) => String(s ?? "").replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 0x09e6));
+export const bn = (v: string | number) => String(v).replace(/[0-9]/g, (c) => String.fromCharCode(0x09e6 + Number(c)));
+
+export function norm(s: string): string {
+  return nfc(String(s ?? ""))
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase();
+}
+export const words = (s: string) => norm(s).split(" ").filter(Boolean);
+
+/** One spelling for words that sound alike: কী/কি, শ/স, ণ/ন. */
+export function fold(w: string): string {
+  return nfc(w)
+    .replace(/ঁ/g, "")
+    .replace(/ী/g, "ি")
+    .replace(/ূ/g, "ু")
+    .replace(/ঈ/g, "ই")
+    .replace(/ঊ/g, "উ")
+    .replace(/[শষ]/g, "স")
+    .replace(/ণ/g, "ন")
+    .replace(/য(?!\u09bc)/g, "জ")
+    .replace(/ৎ/g, "ত");
+}
+const set = (s: string) => new Set(s.split(" ").map(fold));
+
+export function distance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+export const likeness = (a: string, b: string) => (a || b ? 1 - distance(a, b) / Math.max(a.length, b.length) : 1);
+
+// ---- numbers ----
+const NUM = new Map<string, number>();
+for (let i = 0; i < 100; i++) NUM.set(fold(banglaNumber(i)), i);
+for (const [w, n] of Object.entries({
+  দু: 2, দুটো: 2, ছ: 6, এগার: 11, বার: 12, তের: 13, চোদ্দ: 14, পনের: 15, ষোল: 16, সতের: 17, আঠার: 18, কুড়ি: 20, তিরিশ: 30, পঁয়তাল্লিশ: 45,
+})) NUM.set(fold(w), n);
+
+const SUFFIX = /(টাকা|টার|টায়|টা|টির|টি|জনের|জন|বারের|বার|তম|ের|তে|র|ে)$/;
+function small(w: string): number | null {
+  const a = toAscii(w);
+  if (/^\d+$/.test(a)) return Number(a);
+  const d = /^(\d+)[\u0980-\u09ff]+$/.exec(a);
+  if (d) return Number(d[1]);
+  const f = fold(w);
+  if (f === "বার") return null; // "times", far more often than twelve
+  if (NUM.has(f)) return NUM.get(f)!;
+  const cut = f.replace(SUFFIX, "");
+  return cut !== f && cut && NUM.has(cut) ? NUM.get(cut)! : null;
+}
+
+/** Numbers in a sentence, in order, with where they stand: "একশো বিশ বাই আশি" → 120, 80. */
+export function numbersIn(text: string): { n: number; at: number; end: number }[] {
+  const ws = words(toAscii(text).replace(/(\d),(\d)/g, "$1$2"));
+  const out: { n: number; at: number; end: number }[] = [];
+  let i = 0;
+  while (i < ws.length) {
+    let total = 0, cur = 0, j = i, any = false, open = true;
+    while (j < ws.length && open) {
+      const f = fold(ws[j]);
+      const h = /^(.+?)(শো|শ|সো|সত)(.*)$/.exec(f);
+      const hundreds = h && NUM.has(h[1]) && NUM.get(h[1])! < 10 && (!h[3] || /^(টা|টি|র|তে|ের)$/.test(h[3])) ? NUM.get(h[1])! : 0;
+      if (hundreds && cur === 0) {
+        cur = hundreds * 100;
+        if (h![3]) open = false;
+      } else if (/^(হাজার|লাখ|লক্ষ)/.test(f) && (any || j === i)) {
+        total += (cur || 1) * (f.startsWith("হাজার") ? 1000 : 100000);
+        cur = 0;
+      } else if (/^(শো|শত)$/.test(f) && cur > 0 && cur < 10) cur *= 100;
+      else {
+        const n = small(ws[j]);
+        if (n === null || (any && (cur % 100 !== 0 || n >= 100 || /^\d/.test(ws[j])))) break;
+        cur += n;
+        if (!NUM.has(f) && !/^\d+$/.test(f)) open = false;
+      }
+      any = true;
+      j++;
+    }
+    if (any) {
+      out.push({ n: total + cur, at: i, end: j });
+      i = j;
+    } else i++;
+  }
+  return out;
+}
+
+export function intOf(v: unknown, min: number, max: number): number | null {
+  const s = toAscii(String(v ?? "")).replace(/,/g, "").trim();
+  if (!s) return null;
+  const m = /^\d+(\.0+)?$/.exec(s);
+  const n = m ? Math.round(Number(s)) : (numbersIn(s)[0]?.n ?? NaN);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+export function bpOf(v: unknown): string | null {
+  const ns = numbersIn(String(v ?? "")).map((x) => x.n);
+  if (ns.length < 2) return null;
+  const [hi, lo] = ns;
+  return hi >= 60 && hi <= 280 && lo >= 30 && lo <= 180 && hi > lo ? `${hi}/${lo}` : null;
+}
+
+export function phoneOf(v: unknown): string | null {
+  let d = toAscii(String(v ?? "")).replace(/\D/g, "");
+  if (!d) {
+    const ns = numbersIn(String(v ?? ""));
+    if (ns.length >= 6 && ns.every((x) => x.n < 10)) d = ns.map((x) => x.n).join("");
+  }
+  if (d.startsWith("8801")) d = d.slice(2);
+  if (d.length === 10 && d.startsWith("1")) d = "0" + d;
+  return /^01[3-9]\d{8}$/.test(d) ? d : null;
+}
+
+// ---- yes / no ----
+const YES = set("হ্যাঁ হ্যা হাঁ হা হুম হ্যাঁজি জি জ্বি জ্বী জী ইয়েস ইয়েছ yes ok ওকে আচ্ছা অবশ্যই নিশ্চয়ই করো করেন করুন দাও দিন রাখো নাও ঠিক ঠিকআছে");
+const NO = set("না নাহ নো no বাতিল থাক থাকবে লাগবেনা ক্যান্সেল ক্যানসেল বাদ থামো ভুল");
+const FILLER = set("আছে করে করো দাও দিন দেন তাই এটা ওটা তো ভাই হবে নেই নাই দরকার লাগবে যাও এখন প্লিজ");
+
+/** "yes", "no", or null when the answer is something else. */
+export function yesNo(text: string): "yes" | "no" | null {
+  const ws = words(text).map(fold);
+  if (!ws.length || ws.length > 5) return null;
+  const neg = ws.some((w) => NO.has(w) || ["করোনা", "হবেনা", "নেই", "নাই"].includes(w));
+  const known = ws.every((w) => YES.has(w) || NO.has(w) || FILLER.has(w) || w === "করোনা" || w === "হবেনা");
+  if (!known) return null;
+  if (neg) return "no";
+  return ws.some((w) => YES.has(w)) ? "yes" : null;
+}
+
+export const isCancel = (text: string) => /^(বাতিল|বাতিল করো|থাক|বাদ দাও|থামো|ক্যান্সেল|দরকার নেই|লাগবে না|থাক লাগবে না)$/.test(norm(text));
+
+const ORDINAL = ["প্রথম", "দ্বিতীয়", "তৃতীয়", "চতুর্থ", "পঞ্চম"].map(fold);
+/** Which of `count` choices was said, from 0. */
+export function choiceOf(text: string, count: number): number | null {
+  const ws = words(text).map(fold);
+  const o = ORDINAL.findIndex((x) => ws.some((w) => w.startsWith(x)));
+  if (o >= 0 && o < count) return o;
+  if (ws.some((w) => w.startsWith(fold("শেষ")))) return count - 1;
+  const n = numbersIn(text)[0]?.n;
+  return n && n >= 1 && n <= count ? n - 1 : null;
+}
+
+// ---- dates ----
+const DAY = 86_400_000;
+export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
+function addMonths(day: string, n: number) {
+  const d = new Date(day);
+  const date = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(date, last));
+  return d.toISOString().slice(0, 10);
+}
+const WEEKDAYS = ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"];
+const WEEK_ALT: [string, number][] = [["রবিবার", 0], ["সোমবার", 1], ["মঙ্গলবার", 2], ["বুধবার", 3], ["বৃহস্পতিবার", 4], ["বিহস্পতিবার", 4], ["বিষ্যুদবার", 4], ["শুক্রবার", 5], ["শনিবার", 6]];
+const MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+const unitOf = (w = "") => (/^দিন/.test(w) ? "d" : /^সপ্তাহ|^সপ্তা|^হপ্তা/.test(w) ? "w" : /^মাস/.test(w) ? "m" : null);
+
+/** The day a sentence names, when it is said plainly. Null leaves it to the model. */
+export function dateIn(text: string, today: string): string | null {
+  const ws = words(text);
+  const t = ` ${ws.join(" ")} `;
+  for (const x of numbersIn(text)) {
+    const u = unitOf(ws[x.end]);
+    if (u && /^পর|^পরে|^বাদে/.test(ws[x.end + 1] ?? "") && x.n > 0 && x.n <= 365) {
+      return u === "m" ? addMonths(today, Math.min(x.n, 24)) : addDays(today, x.n * (u === "w" ? 7 : 1));
+    }
+    const month = MONTHS.findIndex((m) => (ws[x.end] ?? "").startsWith(nfc(m)) && (m !== "মে" || /^মে(র|তে)?$/.test(ws[x.end])));
+    if (x.n >= 1 && x.n <= 31 && (month >= 0 || /^তারিখ/.test(ws[x.end] ?? ""))) {
+      const [y, m] = today.split("-").map(Number);
+      const make = (yy: number, mm: number) => {
+        const d = new Date(Date.UTC(yy, mm, x.n));
+        return d.getUTCDate() === x.n ? d.toISOString().slice(0, 10) : null;
+      };
+      const first = make(y, month >= 0 ? month : m - 1);
+      if (first && first >= today) return first;
+      return month >= 0 ? make(y + 1, month) : make(y, m);
+    }
+  }
+  if (/ (পরশু|পরশুর|পরশুদিন|পরশুদিনের) /.test(t)) return addDays(today, 2);
+  if (/ গতকাল/.test(t)) return addDays(today, -1);
+  if (/ (কাল|কালকে|কালকের|আগামীকাল|আগামিকাল|আগামীকালের|আগামিকালের|আগামীকালকে) /.test(t)) return addDays(today, 1);
+  for (const [w, d] of WEEK_ALT) {
+    if (ws.some((x) => fold(x).startsWith(fold(w)))) {
+      const diff = (d - new Date(today).getUTCDay() + 7) % 7;
+      return addDays(today, diff || 7);
+    }
+  }
+  if (/ (আজ|আজকে|আজকের|আজকার) /.test(t)) return today;
+  return null;
+}
+
+export function periodIn(text: string): "day" | "week" | "month" | "year" | null {
+  const t = norm(text);
+  if (/বছর|বার্ষিক/.test(t)) return "year";
+  if (/মাস/.test(t)) return "month";
+  if (/সপ্তাহ|হপ্তা|উইক/.test(t)) return "week";
+  if (/আজ|সারাদিন/.test(t)) return "day";
+  return null;
+}
+export const PERIOD_BN: Record<string, string> = { day: "আজ", week: "এই সপ্তাহে", month: "এই মাসে", year: "এই বছরে" };
+
+export function dayBn(day: string, today: string): string {
+  const d = daysBetween(today, day);
+  if (d === 0) return "আজ";
+  if (d === 1) return "আগামীকাল";
+  if (d === -1) return "গতকাল";
+  return dateBn(day, today);
+}
+export function dateBn(day: string, today: string): string {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  return `${bn(d)} ${MONTHS[m - 1]}${String(y) === today.slice(0, 4) ? "" : ` ${bn(y)}`}`;
+}
+export const weekdayBn = (day: string) => WEEKDAYS[new Date(day).getUTCDay()];
+
+export function timeBn(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const part = h < 4 ? "রাত" : h < 6 ? "ভোর" : h < 12 ? "সকাল" : h < 15 ? "দুপুর" : h < 18 ? "বিকাল" : h < 20 ? "সন্ধ্যা" : "রাত";
+  const h12 = h % 12 || 12;
+  if (m === 30) return `${part} ${h12 === 1 ? "দেড়টায়" : h12 === 2 ? "আড়াইটায়" : `সাড়ে ${bn(h12)}টায়`}`;
+  return m ? `${part} ${bn(h12)}টা ${bn(m)} মিনিটে` : `${part} ${bn(h12)}টায়`;
+}
+
+// ---- names ----
+const HONORIFIC = set("সাহেব সাহেবকে সাহেবের স্যার ম্যাডাম ভাই ভাইকে আপা আপাকে আপু খালা চাচা চাচাকে জনাব মিস্টার মিসেস বাবু রোগী রোগীর পেশেন্ট");
+const PRONOUN = set("ও ওর ওকে ওনার উনার উনি ওনি তিনি তার তাকে তাঁর তাঁকে এ এর একে ইনি এনার ওনাকে উনাকে এই রোগী রোগীটা রোগীটার পেশেন্ট পেশেন্টের উনার আমার কেউ none null unknown");
+const TITLE = new Set(["md", "mohammad", "muhammad", "mohammed", "mst", "most", "mosammat", "mrs", "mr", "ms", "dr", "sk", "miss", "baby"]);
+
+/** The name in what the model gave, or "" when it was only "him" or "this patient". */
+export function cleanName(v: unknown): string {
+  const ws = words(String(v ?? "")).filter((w) => !HONORIFIC.has(fold(w)) && !/^[0-9০-৯]+$/.test(w));
+  if (!ws.length || ws.every((w) => PRONOUN.has(fold(w)))) return "";
+  return ws.join(" ").slice(0, 80);
+}
+
+/** রহিমের → রহিম, সালমার → সালমা. Both readings are tried. */
+function stems(w: string): string[] {
+  const out = [w];
+  for (const s of ["কে", "য়ের", "ের", "র", "রে"]) if (w.endsWith(s) && w.length - s.length >= 2) out.push(w.slice(0, -s.length));
+  return out;
+}
+
+const latin = (w: string) => (isBangla(w) ? romanize(w) : w.toLowerCase().replace(/[^a-z]/g, ""));
+/** Consonants only, so Aktar/Akter and Hossain/Hosen meet. */
+const bones = (k: string) => (k[0] ?? "") + k.slice(1).replace(/[aeiouyhw]/g, "");
+const keyOf = (w: string) => spellingKey(latin(w)).replace(/w/g, "o").replace(/(.)\1+/g, "$1");
+
+const keyCache = new Map<string, string>();
+function cachedKey(w: string) {
+  let k = keyCache.get(w);
+  if (k === undefined) {
+    if (keyCache.size > 50_000) keyCache.clear();
+    keyCache.set(w, (k = keyOf(w)));
+  }
+  return k;
+}
+
+export function wordScore(heard: string, known: string): number {
+  if (fold(heard) === fold(known)) return 1;
+  const a = cachedKey(heard), b = cachedKey(known);
+  if (!a || !b) return 0;
+  if (a === b) return 0.97;
+  if (isBangla(heard) !== isBangla(known)) {
+    const [h, l] = isBangla(heard) ? [heard, known] : [known, heard];
+    const k = knownWord(l);
+    if (k && fold(k) === fold(h)) return 0.97;
+  }
+  let s = likeness(a, b);
+  const ba = bones(a), bb = bones(b);
+  if (ba.length >= 2 && ba === bb) {
+    // Rahim and Rahima are different people.
+    const endsA = (k: string) => /a$/.test(k);
+    return endsA(a) === endsA(b) ? Math.max(s, 0.86) : 0.8;
+  }
+  if (ba.length >= 3 && bb.length >= 3 && distance(ba, bb) === 1 && s >= 0.6) s = Math.max(s, 0.78);
+  // Rahim is not Karim: a different first sound counts heavily.
+  if (firstSound(a) !== firstSound(b)) s = Math.min(s, 0.6);
+  return Math.min(s, 0.84);
+}
+const firstSound = (k: string) => (/^[aeiouy]/.test(k) ? "a" : k[0].replace("v", "b").replace("f", "p").replace("c", "k"));
+/** Below this a single match is offered, not taken. */
+export const SURE_NAME = 0.85;
+
+export type Named = { name: string; nameBn?: string | null };
+const nameWords = (p: Named) => {
+  const all = words(`${p.name} ${p.nameBn ?? ""}`);
+  const core = all.filter((w) => !TITLE.has(w) && !["মো", "মোঃ", "মোহাম্মদ", "মোসা", "মোছা"].includes(w));
+  return core.length ? core : all;
+};
+
+/** How well a spoken name fits a stored one, 0..1. */
+export function nameScore(heard: string, p: Named): number {
+  const hs = words(heard).filter((w) => !TITLE.has(w) && !["মো", "মোহাম্মদ", "মোসা"].includes(w));
+  const ks = nameWords(p);
+  if (!hs.length || !ks.length) return 0;
+  let sum = 0;
+  hs.forEach((h, i) => {
+    const tries = i === hs.length - 1 ? stems(h) : [h];
+    let best = 0;
+    for (const k of ks) for (const t of tries) best = Math.max(best, wordScore(t, k) - (t === h ? 0 : 0.01));
+    sum += best < 0.65 ? best / 2 : best; // one wrong word outweighs a shared surname
+  });
+  return sum / hs.length;
+}
+
+/** The people a spoken name may mean: one when it is clear, several when close, none when nothing fits. */
+export function matchNames<T>(heard: string, list: T[], of: (t: T) => Named, max = 5): T[] {
+  const scored = list.map((t) => ({ t, s: nameScore(heard, of(t)) })).filter((x) => x.s >= 0.72).sort((a, b) => b.s - a.s);
+  if (!scored.length) return [];
+  return scored.filter((x) => x.s >= scored[0].s - 0.08).slice(0, max).map((x) => x.t);
+}
+
+/** The model sometimes keeps only the first name: take the surname that follows it in the sentence. */
+export function fullName(name: string, text: string): string {
+  const ns = words(name), ws = words(text);
+  if (ns.length !== 1) return name;
+  const i = ws.findIndex((w) => w === ns[0]);
+  const next = i >= 0 ? ws[i + 1] : undefined;
+  if (!next) return name;
+  for (const s of stems(next)) if (SURNAMES.has(fold(s))) return `${name} ${s}`;
+  return name;
+}
+const SURNAMES = set("উদ্দিন উদ্দীন হোসেন হোসাইন রহমান ইসলাম আহমেদ আহমদ আলী আলি মিয়া মিঞা খান চৌধুরী সরকার শেখ মোল্লা মণ্ডল তালুকদার ভূঁইয়া হাওলাদার মজুমদার বেগম আক্তার আখতার খাতুন খানম সুলতানা পারভীন ইয়াসমিন নাহার জাহান রানী রাণী দাস দেবী বিশ্বাস হক করিম");
+
+export const sayName = (p: Named) => banglaName((p.nameBn || "").trim() || p.name);
+
+/** করিম → করিমের, সালমা → সালমার. */
+export function of(name: string): string {
+  const n = name.trim();
+  if (/[ািীুূৃেৈোৌঅআইঈউঊএঐওঔ]$/.test(n)) return `${n}র`;
+  if (/[\u0995-\u09b9\u09bc]$/.test(n)) return `${n}ের`;
+  if (n.endsWith("ৎ")) return `${n.slice(0, -1)}তের`;
+  return `${n} এর`;
+}
+export const to = (name: string) => (/[\u0980-\u09ff]$/.test(name) ? `${name}কে` : `${name} কে`);
+
+export function listBn(items: string[], max = 5): string {
+  const shown = items.slice(0, max);
+  const more = items.length - shown.length;
+  if (more > 0) return `${shown.join(", ")} এবং আরও ${bn(more)}টি`;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} এবং ${shown[shown.length - 1]}` : (shown[0] ?? "");
+}
+
+// ---- medicines ----
+export function doseOf(v: unknown): string | null {
+  const s = toAscii(String(v ?? "")).replace(/\s/g, "").replace(/-/g, "+");
+  if (!/^\d(\.5)?(\+\d(\.5)?){1,3}$/.test(s)) return null;
+  const parts = s.split("+").map(Number);
+  if (parts.every((p) => p === 0) || parts.some((p) => p > 5)) return null;
+  return parts.map((p) => String(p)).join("+");
+}
+export function durationOf(v: unknown): string | null {
+  const s = toAscii(String(v ?? "")).trim().toLowerCase();
+  if (s === "cont") return s;
+  const m = /^(\d{1,3})\s*([dwm])$/.exec(s);
+  if (!m || Number(m[1]) < 1) return null;
+  const n = Number(m[1]);
+  return n > ({ d: 365, w: 52, m: 24 } as Record<string, number>)[m[2]] ? null : `${n}${m[2]}`;
+}
+/** "দিনে তিনবার": per day, not for days. */
+export const perUnit = (w = "") => /^(দিনে|সপ্তাহে|মাসে)$/.test(w);
+/** "পাঁচ দিন", "এক মাস" said in a medicine order. */
+export function durationIn(text: string): string | null {
+  const ws = words(text);
+  for (const x of numbersIn(text)) {
+    const u = perUnit(ws[x.end]) ? null : unitOf(ws[x.end]);
+    if (u) return durationOf(`${x.n}${u}`);
+  }
+  return null;
+}
+export const TIMING_BN: Record<string, string> = {
+  after_food: "খাবার পরে", before_food: "খাবার আগে", with_food: "খাবারের সাথে", empty_stomach: "খালি পেটে", bedtime: "ঘুমানোর আগে", prn: "প্রয়োজনে",
+};
+export function durationBn(d: string): string {
+  if (d === "cont") return "চলবে";
+  const m = /^(\d+)\s*([dwm])$/.exec(d || "");
+  return m ? `${bn(m[1])} ${({ d: "দিন", w: "সপ্তাহ", m: "মাস" } as Record<string, string>)[m[2]]}` : d || "";
+}
+export function doseBn(d: string): string {
+  const p = (d || "").split("+");
+  const at = ({ 2: ["সকালে", "রাতে"], 3: ["সকালে", "দুপুরে", "রাতে"], 4: ["সকালে", "দুপুরে", "বিকালে", "রাতে"] } as Record<number, string[]>)[p.length];
+  if (!at || p.some((x) => !/^[\d.]+$/.test(x))) return d || "";
+  if (p.every((x) => x === "1")) return `দিনে ${bn(p.length)} বার`;
+  return p.map((x, i) => (Number(x) ? `${at[i]} ${bn(x)}টি` : "")).filter(Boolean).join(", ");
+}
+
+/** Consonant outline of a medicine name, alike for "সেকলো", "Seclo" and "Seklo". */
+export function drugKey(w: string): string {
+  const l = latin(w)
+    .replace(/ph/g, "f").replace(/x/g, "ks").replace(/ck|q|c(?=[aou]|$|[^eihy])/g, "k").replace(/c(?=[eiy])/g, "s")
+    .replace(/z/g, "j").replace(/v|w/g, "b").replace(/th/g, "t").replace(/[kgdbp]h/g, (m) => m[0]).replace(/sh/g, "s").replace(/y/g, "i");
+  return ((/^[aeiou]/.test(l) ? "a" : "") + l.replace(/[aeiouh]/g, "")).replace(/(.)\1+/g, "$1");
+}
+export function drugScore(heard: string, known: string): number {
+  const a = latin(heard.split(" ")[0] ?? ""), b = latin(known.split(" ")[0] ?? "");
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const ka = drugKey(a), kb = drugKey(b);
+  const whole = heard.includes(" ") ? likeness(latin(heard.replace(/ /g, "")), known.toLowerCase().replace(/[^a-z]/g, "")) : 0;
+  return Math.max(whole, 0.55 * likeness(ka, kb) + 0.45 * likeness(a, b) + (ka === kb && ka.length >= 2 ? 0.1 : 0));
+}
+
+// ---- speech ----
+const SPOKEN: [RegExp, string][] = [
+  [/\s*\b(m?g|u?IU|mmol|µIU|mIU|ng|pg|U|mg)\/(d?l|ml|l)\b/gi, ""],
+  [/(\d+)\s*\/\s*(\d+)/g, "$1 বাই $2"],
+  [/(\d)\s*mg\b/gi, "$1 মিলিগ্রাম"],
+  [/(\d)\s*mcg\b/gi, "$1 মাইক্রোগ্রাম"],
+  [/(\d)\s*ml\b/gi, "$1 মিলিলিটার"],
+  [/(\d)\s*g\b/gi, "$1 গ্রাম"],
+  [/(\d)\s*%/g, "$1 শতাংশ"],
+  [/(\d)\.(\d)/g, "$1 দশমিক $2"],
+  [/\bDr\.?\s/g, "ডাক্তার "],
+  [/\bTab\.?\s/g, ""],
+  [/\bCap\.?\s/g, ""],
+  [/[·•|]/g, ", "],
+];
+/** What the voice should read for a reply shown on screen. */
+export function speakable(text: string): string {
+  let t = toAscii(text).replace(/(\d),(\d{3})/g, "$1$2");
+  t = t.replace(/\b(\d(?:\.5)?(?:\+\d(?:\.5)?){1,3})\b/g, (d) => doseBn(d));
+  t = toAscii(t);
+  for (const [re, r] of SPOKEN) t = t.replace(re, r);
+  t = t.replace(/\d+/g, (d) => {
+    const n = Number(d);
+    if (d.length > 7 || (d.length > 1 && d.startsWith("0"))) return [...d].map((c) => banglaNumber(Number(c))).join(" ");
+    if (n >= 100_000) {
+      const rest = n % 100_000;
+      return `${banglaNumber(Math.floor(n / 100_000))} লাখ${rest ? ` ${banglaNumber(rest)}` : ""}`;
+    }
+    return banglaNumber(n);
+  });
+  return t.replace(/\s+/g, " ").trim();
+}

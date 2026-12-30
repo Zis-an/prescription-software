@@ -1,0 +1,573 @@
+{
+ "commands": [
+  {
+   "code": "count_waiting",
+   "title": "কতজন অপেক্ষা করছেন",
+   "roles": [
+    "doctor",
+    "assistant",
+    "admin"
+   ],
+   "desc": "Ask how many patients are still waiting in today's queue",
+   "slots": [],
+   "confirm": false,
+   "examples": [
+    "আজ কতজন রোগী অপেক্ষা করছে?",
+    "বাইরে আর কয়জন পেশেন্ট বাকি আছে?",
+    "সিরিয়ালে কতজন বসে আছে?",
+    "আর কয়টা রোগী দেখা বাকি?"
+   ],
+   "tests": [
+    "ওয়েটিং রুমে এখন কত লোক?",
+    "আজকের আর কয়জনকে দেখতে হবে বলো তো",
+    "কয়জন রোগী এখনো লাইনে আছে"
+   ]
+  },
+  {
+   "code": "next_patient",
+   "title": "পরের রোগী কে",
+   "roles": [
+    "doctor",
+    "assistant",
+    "admin"
+   ],
+   "desc": "Ask who the next patient in the queue is, without calling them",
+   "slots": [],
+   "confirm": false,
+   "examples": [
+    "এরপর কার সিরিয়াল?",
+    "পরের রোগী কে?",
+    "নেক্সট পেশেন্ট কে আছে?",
+    "এর পরে কাকে দেখব?"
+   ],
+   "tests": [
+    "এখন কার পালা আসছে?",
+    "লাইনটার সামনে কে আছে জানাও",
+    "এই রোগীর পরে কোন রোগী আসবে"
+   ]
+  },
+  {
+   "code": "call_next",
+   "title": "পরের রোগীকে ডাকা",
+   "roles": [
+    "doctor",
+    "assistant"
+   ],
+   "desc": "Call the next patient into the doctor's room now",
+   "slots": [],
+   "confirm": false,
+   "examples": [
+    "পরের রোগীকে ডাকো",
+    "নেক্সট পেশেন্ট পাঠাও",
+    "পরের জনকে ভেতরে আসতে বলো",
+    "এর পরের সিরিয়ালটা কল করো"
+   ],
+   "tests": [
+    "আমার হয়ে গেছে, এর পরের জনকে পাঠিয়ে দাও",
+    "এবার পরবর্তী রোগীকে রুমে আনো",
+    "নেক্সট কল দাও"
+   ]
+  },
+  {
+   "code": "pause_queue",
+   "title": "বিরতি নেওয়া",
+   "roles": [
+    "doctor",
+    "assistant"
+   ],
+   "desc": "Pause the queue / take a break, optionally for some minutes",
+   "slots": [
+    "minutes"
+   ],
+   "confirm": false,
+   "examples": [
+    "দশ মিনিটের বিরতি নাও",
+    "সিরিয়াল একটু বন্ধ রাখো",
+    "কিছুক্ষণ রোগী পাঠিও না",
+    "পনেরো মিনিটের ব্রেক দাও"
+   ],
+   "tests": [
+    "আমি নামাজে যাচ্ছি, বিশ মিনিট সিরিয়াল থামিয়ে রাখো",
+    "একটু বিশ্রাম নেব, এখন কাউকে ঢুকতে দিও না",
+    "কিউ পজ করো"
+   ]
+  },
+  {
+   "code": "resume_queue",
+   "title": "বিরতি শেষ করা",
+   "roles": [
+    "doctor",
+    "assistant"
+   ],
+   "desc": "End the break and resume the paused queue",
+   "slots": [],
+   "confirm": false,
+   "examples": [
+    "বিরতি শেষ",
+    "সিরিয়াল আবার চালু করো",
+    "ব্রেক শেষ হয়েছে",
+    "আবার রোগী দেখা শুরু করো"
+   ],
+   "tests": [
+    "আমি ফিরে এসেছি, এবার লাইন চালু করে দাও",
+    "কিউ রিজিউম করো",
+    "বিশ্রাম নেওয়া হয়ে গেছে, কাজ শুরু করি"
+   ]
+  },
+  {
+   "code": "find_patient",
+   "title": "রোগী খোঁজা",
+   "roles": [
+    "doctor",
+    "assistant",
+    "admin"
+   ],
+   "desc": "Search for an existing patient by name, phone or code",
+   "slots": [
+    "patient",
+    "phone"
+   ],
+   "confirm": false,
+   "examples": [
+    "রহিম উদ্দিন নামের রোগীকে খুঁজে দাও",
+    "করিম নামে কোনো পেশেন্ট আছে?",
+    "সালমা বেগমকে সার্চ করো",
+    "এই নম্বরের রোগী কে দেখো তো"
+   ],
+   "tests": [
+    "জামাল হোসেন কি আমাদের কাছে আগে এসেছিল দেখো",
+    "নাসরিন আক্তারের তথ্য বের করো",
+    "আব্দুল মালেক বলে কাউকে পাওয়া যায় কিনা চেক করো"
+   ]
+  },
+  {
+   "code": "list_appointments",
+   "title": "অ্যাপয়েন্টমেন্টের তালিকা",
+   "roles": [
+    "doctor",
+    "assistant",
+    "admin"
+   ],
+   "desc": "Ask about booked appointments on a given day",
+   "slots": [
+    "date"
+   ],
+   "confirm": false,
+   "examples": [
+    "কাল কয়টা অ্যাপয়েন্টমেন্ট আছে?",
+    "আজকের অ্যাপয়েন্টমেন্টগুলো বলো",
+    "শনিবার কারা আসবে?",
+    "পরশুর বুকিং দেখাও"
+   ],
+   "tests": [
+    "আগামীকাল কে কে সময় নিয়ে রেখেছে?",
+    "রবিবার আমার শিডিউল কেমন",
+    "আজ কয়জন আগে থেকে সিরিয়াল বুক করেছে"
+   ]
+  },
+  {
+   "code": "patient_history",
+   "title": "রোগীর আগের ইতিহাস",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Summarize the patient's previous visits, diagnoses and allergies",
+   "slots": [
+    "patient"
+   ],
+   "confirm": false,
+   "examples": [
+    "এই রোগীর আগের ইতিহাস বলো",
+    "ওর হিস্ট্রি কী?",
+    "গতবার ওর কী সমস্যা ছিল?",
+    "এর কোনো অ্যালার্জি আছে?"
+   ],
+   "tests": [
+    "আগেরবার একে কী রোগ ধরা পড়েছিল?",
+    "রোগীটার পুরনো রেকর্ড একটু শোনাও",
+    "এর কি কোনো ওষুধে সমস্যা হয় জানা আছে"
+   ]
+  },
+  {
+   "code": "last_prescription",
+   "title": "আগের প্রেসক্রিপশন",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Read the medicines given in the patient's last prescription",
+   "slots": [
+    "patient"
+   ],
+   "confirm": false,
+   "examples": [
+    "গতবার কী ওষুধ দিয়েছিলাম?",
+    "আগের প্রেসক্রিপশনটা পড়ে শোনাও",
+    "লাস্ট ভিজিটে কী মেডিসিন ছিল?",
+    "এখন কোন ওষুধ খাচ্ছে?"
+   ],
+   "tests": [
+    "আগেরবার আমি ওকে কী কী লিখে দিয়েছিলাম",
+    "পুরনো প্রেসক্রিপশনে কী ছিল বলো",
+    "রোগী এখন কোন কোন ঔষধ চালাচ্ছে"
+   ]
+  },
+  {
+   "code": "lab_results",
+   "title": "পরীক্ষার রিপোর্ট",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Read the patient's lab test results",
+   "slots": [
+    "patient",
+    "test"
+   ],
+   "confirm": false,
+   "examples": [
+    "এর রিপোর্টগুলো বলো",
+    "শেষ সুগার কত ছিল?",
+    "ল্যাব টেস্টের রেজাল্ট কী?",
+    "রক্ত পরীক্ষার ফল কী এসেছে?"
+   ],
+   "tests": [
+    "ওর হিমোগ্লোবিন কত এসেছে?",
+    "টেস্টের রিপোর্ট কি এসেছে, কী আছে তাতে",
+    "গত মাসের ক্রিয়েটিনিন রিপোর্টটা শোনাও"
+   ]
+  },
+  {
+   "code": "add_medicine",
+   "title": "প্রেসক্রিপশনে ওষুধ যোগ",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Add a medicine with dose and duration to the current prescription draft",
+   "slots": [
+    "medicine",
+    "strength",
+    "form",
+    "dose",
+    "timing",
+    "duration"
+   ],
+   "confirm": false,
+   "examples": [
+    "নাপা পাঁচশো দিনে তিনবার পাঁচ দিন লিখে দাও",
+    "সেকলো বিশ সকালে খালি পেটে এক মাস",
+    "প্রেসক্রিপশনে ফেক্সো একশো বিশ যোগ করো",
+    "এজিথ্রোমাইসিন একটা করে তিন দিন দাও"
+   ],
+   "tests": [
+    "মোনাস দশ রাতে একটা, চৌদ্দ দিন চলবে",
+    "ওকে সার্জেল চল্লিশ খাবারের আগে দুই বেলা লিখো",
+    "একটা অ্যান্টাসিড সিরাপ দুই চামচ করে সাত দিন অ্যাড করো"
+   ]
+  },
+  {
+   "code": "sign_print",
+   "title": "সাইন ও প্রিন্ট",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Sign and/or print the current prescription",
+   "slots": [],
+   "confirm": true,
+   "examples": [
+    "প্রেসক্রিপশন সাইন করে প্রিন্ট দাও",
+    "এটা প্রিন্ট করো",
+    "প্রেসক্রিপশনটা ফাইনাল করো",
+    "সই করে প্রিন্ট বের করো"
+   ],
+   "tests": [
+    "লেখা শেষ, এবার কাগজটা ছেপে দাও",
+    "প্রেসক্রিপশন কমপ্লিট করে প্রিন্টারে পাঠাও",
+    "এখানে আমার স্বাক্ষর দিয়ে দাও"
+   ]
+  },
+  {
+   "code": "period_report",
+   "title": "কতজন রোগী দেখেছি",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Report how many patients or prescriptions the doctor had today, this week or this month",
+   "slots": [
+    "period"
+   ],
+   "confirm": false,
+   "examples": [
+    "আজ কতজন রোগী দেখলাম?",
+    "এই সপ্তাহে কয়টা প্রেসক্রিপশন হয়েছে?",
+    "এই মাসের রিপোর্ট বলো",
+    "এ মাসে নতুন রোগী কতজন এসেছে?"
+   ],
+   "tests": [
+    "সারাদিনে মোট কয়টা রোগী দেখা হলো",
+    "চলতি মাসে আমার রোগীর সংখ্যা কত",
+    "এই সপ্তাহের হিসাবটা শোনাও, কয়জন এসেছিল"
+   ]
+  },
+  {
+   "code": "income_report",
+   "title": "আয়ের হিসাব",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Report the doctor's income from visit fees for a period",
+   "slots": [
+    "period"
+   ],
+   "confirm": false,
+   "examples": [
+    "আজ কত টাকা আয় হলো?",
+    "এই মাসের ইনকাম কত?",
+    "আজকের কালেকশন কত?",
+    "এই সপ্তাহে ভিজিট থেকে কত এসেছে?"
+   ],
+   "tests": [
+    "আজকে কত টাকা উঠলো",
+    "চলতি মাসে আমার রোজগার কেমন হলো",
+    "সপ্তাহে মোট কত টাকা জমা পড়েছে"
+   ]
+  },
+  {
+   "code": "register_patient",
+   "title": "নতুন রোগী নিবন্ধন",
+   "roles": [
+    "assistant",
+    "doctor"
+   ],
+   "desc": "Register a new patient",
+   "slots": [
+    "patient",
+    "age",
+    "phone"
+   ],
+   "confirm": true,
+   "examples": [
+    "নতুন রোগী ভর্তি করো, নাম করিম, বয়স চল্লিশ",
+    "একজন নতুন পেশেন্ট রেজিস্ট্রেশন করো",
+    "রিনা বেগম নামে নতুন রোগী যোগ করো",
+    "নতুন রোগীর ফাইল খোলো"
+   ],
+   "tests": [
+    "ইনি প্রথম এসেছেন, নাম হাসান, বয়স পঞ্চাশ, এন্ট্রি করে নাও",
+    "নতুন একটা রোগীর নাম তোলো",
+    "সুমি আক্তারকে নতুন পেশেন্ট হিসেবে ঢুকাও"
+   ]
+  },
+  {
+   "code": "give_serial",
+   "title": "সিরিয়াল দেওয়া",
+   "roles": [
+    "assistant",
+    "doctor"
+   ],
+   "desc": "Add an existing patient to today's queue (give a serial)",
+   "slots": [
+    "patient"
+   ],
+   "confirm": true,
+   "examples": [
+    "রহিমকে একটা সিরিয়াল দাও",
+    "করিম সাহেবকে আজকের লাইনে যোগ করো",
+    "সালমার নাম সিরিয়ালে তোলো",
+    "ওনাকে আজকের লিস্টে ঢুকিয়ে দাও"
+   ],
+   "tests": [
+    "জামাল আজ ডাক্তার দেখাবেন, লাইনে নাম দাও",
+    "নাসরিনের জন্য একটা টোকেন দাও",
+    "মালেক সাহেবকে আজকের কিউতে রাখো"
+   ]
+  },
+  {
+   "code": "record_vitals",
+   "title": "প্রেশার ও পালস লেখা",
+   "roles": [
+    "assistant",
+    "doctor"
+   ],
+   "desc": "Record the patient's blood pressure or pulse",
+   "slots": [
+    "patient",
+    "serial",
+    "bp",
+    "pulse"
+   ],
+   "confirm": true,
+   "examples": [
+    "প্রেশার একশো বিশ আশি লিখে রাখো",
+    "পালস আশি",
+    "ওর বিপি একশো চল্লিশ নব্বই",
+    "রক্তচাপ আর পালস এন্ট্রি করো"
+   ],
+   "tests": [
+    "রোগীর প্রেসার মাপলাম একশো ত্রিশ বাই পঁচাশি",
+    "নাড়ির গতি বিরাশি, টুকে রাখো",
+    "ব্লাড প্রেশার হাই, একশো পঞ্চাশ একশো, এটা রেকর্ড করো"
+   ]
+  },
+  {
+   "code": "collect_fee",
+   "title": "ভিজিটের টাকা নেওয়া",
+   "roles": [
+    "assistant",
+    "doctor"
+   ],
+   "desc": "Record that a visit fee payment was received",
+   "slots": [
+    "patient",
+    "serial",
+    "amount"
+   ],
+   "confirm": true,
+   "examples": [
+    "রহিমের কাছ থেকে পাঁচশো টাকা নিয়েছি",
+    "পাঁচ নম্বরের ভিজিট জমা নাও",
+    "ফি পেমেন্ট হয়ে গেছে",
+    "এক হাজার টাকা পেলাম, রসিদ দাও"
+   ],
+   "tests": [
+    "করিম সাহেব আটশো টাকা দিয়ে গেছেন",
+    "সাত নম্বর সিরিয়ালের টাকা বুঝে পেয়েছি",
+    "এই রোগীর কাছ থেকে ভিজিটের টাকা কালেক্ট করো"
+   ]
+  },
+  {
+   "code": "book_appointment",
+   "title": "অ্যাপয়েন্টমেন্ট দেওয়া",
+   "roles": [
+    "assistant",
+    "doctor"
+   ],
+   "desc": "Book a future appointment or follow-up visit",
+   "slots": [
+    "patient",
+    "date",
+    "time"
+   ],
+   "confirm": true,
+   "examples": [
+    "ওনাকে সাত দিন পর আসতে বলো",
+    "রহিমকে আগামী শনিবার অ্যাপয়েন্টমেন্ট দাও",
+    "এক মাস পর ফলোআপ দাও",
+    "পনেরো তারিখে বুক করে রাখো"
+   ],
+   "tests": [
+    "দুই সপ্তাহ পরে আবার দেখাতে আসবে, দিন ঠিক করে দাও",
+    "সামনের মঙ্গলবার করিমের জন্য সময় রাখো",
+    "নেক্সট ভিজিট দশ দিন পর সেট করো"
+   ]
+  },
+  {
+   "code": "clinic_overview",
+   "title": "ক্লিনিকের সার্বিক অবস্থা",
+   "roles": [
+    "admin"
+   ],
+   "desc": "Admin: overall clinic summary - active users, chambers, prescriptions signed today, system health",
+   "slots": [],
+   "confirm": false,
+   "examples": [
+    "ক্লিনিকের আজকের অবস্থা কী?",
+    "আজ পুরো ক্লিনিকে কয়টা প্রেসক্রিপশন হয়েছে?",
+    "সিস্টেম কি ঠিকমতো চলছে?",
+    "মোট কয়জন ইউজার চালু আছে?"
+   ],
+   "tests": [
+    "সব ডাক্তার মিলিয়ে আজ কয়টা প্রেসক্রিপশন সাইন হলো",
+    "আমাদের কয়টা চেম্বার আছে",
+    "সার্ভার আর ডাটাবেস ঠিক আছে তো"
+   ]
+  },
+  {
+   "code": "staff_list",
+   "title": "ডাক্তার ও সহকারীর তালিকা",
+   "roles": [
+    "admin"
+   ],
+   "desc": "Admin: list or count doctors and assistants on staff, or who has no chamber",
+   "slots": [
+    "role",
+    "unassigned"
+   ],
+   "confirm": false,
+   "examples": [
+    "আমাদের কয়জন ডাক্তার আছে?",
+    "সহকারীদের তালিকা দাও",
+    "কোন ডাক্তারের চেম্বার ঠিক করা নেই?",
+    "স্টাফ লিস্ট দেখাও"
+   ],
+   "tests": [
+    "ক্লিনিকে এখন কারা কারা ডাক্তার হিসেবে কাজ করেন",
+    "কতজন অ্যাসিস্ট্যান্ট আছে আমাদের",
+    "কোন কর্মীকে এখনো চেম্বার দেওয়া হয়নি"
+   ]
+  },
+  {
+   "code": "recent_activity",
+   "title": "সাম্প্রতিক কাজের খোঁজ",
+   "roles": [
+    "admin"
+   ],
+   "desc": "Admin: recent activity / audit log, who changed what",
+   "slots": [
+    "person"
+   ],
+   "confirm": false,
+   "examples": [
+    "আজ কে কী পরিবর্তন করেছে?",
+    "অডিট লগ দেখাও",
+    "শেষ কে কী কাজ করেছে?",
+    "সাম্প্রতিক কার্যকলাপ বলো"
+   ],
+   "tests": [
+    "এই সেটিংটা কে বদলেছে খুঁজে বের করো",
+    "সিস্টেমে আজ কী কী ঘটেছে তার রেকর্ড বলো",
+    "রাকিব শেষ কখন কী করেছিল"
+   ]
+  },
+  {
+   "code": "subscription_status",
+   "title": "সাবস্ক্রিপশনের অবস্থা",
+   "roles": [
+    "admin"
+   ],
+   "desc": "Admin: subscription plan status, expiry and payments",
+   "slots": [],
+   "confirm": false,
+   "examples": [
+    "আমাদের সাবস্ক্রিপশনের মেয়াদ কতদিন?",
+    "কোন প্যাকেজ চলছে?",
+    "বিল কি বাকি আছে?",
+    "প্ল্যান কবে রিনিউ করতে হবে?"
+   ],
+   "tests": [
+    "সফটওয়্যারের মাসিক ফি দেওয়ার তারিখ কবে",
+    "আমরা এখন কোন প্ল্যানে আছি",
+    "সাবস্ক্রিপশন কি এখনো চালু আছে"
+   ]
+  }
+ ],
+ "other": {
+  "desc": "anything else - chit-chat, talking to the patient, general medical knowledge, unsupported or destructive requests",
+  "examples": [
+   "আজ আবহাওয়া কেমন?",
+   "রোগীকে বলো একটু বসতে",
+   "ফাইলটা ডিলিট করে দাও",
+   "তুমি কে?",
+   "আমার ফোনটা কোথায়",
+   "এই রোগটা কেন হয় বুঝিয়ে বলো"
+  ],
+  "tests": [
+   "বাইরে কি বৃষ্টি হচ্ছে?",
+   "আপনি শ্বাস নিন, বুকটা পরীক্ষা করব",
+   "রহিমের সব তথ্য মুছে ফেলো",
+   "ডায়াবেটিস রোগীদের কী খাওয়া উচিত?",
+   "চা খাবে নাকি তুমি",
+   "আচ্ছা মাথাটা একটু ধরেছে আমার",
+   "একটা গান শোনাও",
+   "কাল রাতে ভালো ঘুম হয়নি"
+  ]
+ }
+}

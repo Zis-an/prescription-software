@@ -18,6 +18,7 @@ import { takeHandoff } from "./visit/handoff";
 import { VisitDialogs } from "./visit/Dialogs";
 import { NewRxButton } from "./visit/NewRxButton";
 import { PatientBar, RepeatLastButton } from "./visit/PatientBar";
+import { useVoiceEditor } from "./visit/useVoiceEditor";
 import "./editor.css";
 
 /**
@@ -44,6 +45,7 @@ const EditorScreen = observer(function EditorScreen() {
   const chamberId = session?.activeChamberId || session?.chambers[0]?.id || "";
   const [handoff] = useState(takeHandoff);
   useEditorKeys();
+  useVoiceEditor(chamberId);
 
   useEffect(() => {
     root.onDraftNotice = (text) => toast(text, "ok");

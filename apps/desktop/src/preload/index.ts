@@ -22,6 +22,10 @@ const api: ClinicalOSDesktopApi = {
   localDbInfo: () => ipcRenderer.invoke(IpcChannels.LOCAL_DB_INFO),
   sessionTokenGet: (app) => ipcRenderer.invoke(IpcChannels.SESSION_TOKEN_GET, app),
   sessionTokenSet: (app, token) => ipcRenderer.invoke(IpcChannels.SESSION_TOKEN_SET, app, token),
+  voice: {
+    start: () => ipcRenderer.invoke(IpcChannels.VOICE_START),
+    call: (path, body) => ipcRenderer.invoke(IpcChannels.VOICE_CALL, path, body),
+  },
   getUpdateStatus: () => ipcRenderer.invoke(IpcChannels.UPDATE_STATUS),
   checkForUpdates: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK),
   dictateOnce: (opts) => ipcRenderer.invoke(IpcChannels.DICTATE_ONCE, opts),

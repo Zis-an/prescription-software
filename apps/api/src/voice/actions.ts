@@ -1,0 +1,596 @@
+/** What each voice command does, and the Bangla sentence that answers it. */
+import { clinicDay, isoDay } from "../appointments/follow-up";
+import { englishName, isBangla } from "../queue/bangla-names";
+import * as B from "./bangla";
+import type { VoiceRole } from "./commands";
+import { ApiError, type Api, type Json, type Slots } from "./engine";
+import { doseFor } from "./grounding";
+
+export type Person = { id: string; name: string; nameBn?: string | null; ageYears?: number | null; phone?: string | null };
+export type Med = { id: string; brand: string; generic: string; strength: string; form: string };
+export type Plan = { code: string; data: Record<string, Json> };
+export type ClientAction =
+  /** `blank`: a dose was said that could not be written faithfully, so the doctor fills it in. */
+  | { type: "add_medicine"; med: Med; dose: string; timing: string; duration: string; blank?: boolean }
+  | { type: "sign_print"; patientId: string };
+
+export type Outcome =
+  | { kind: "say"; reply: string; items?: string[]; patient?: Person; changed?: boolean; client?: ClientAction; ok?: boolean }
+  | { kind: "ask"; field: string; reply: string }
+  | { kind: "choose"; field: string; reply: string; options: { label: string; value: string; name?: string }[] }
+  | { kind: "confirm"; reply: string; plan: Plan; patient?: Person };
+
+export type Ctx = {
+  api: Api;
+  role: VoiceRole;
+  user: { id: string; clinicId: string | null; specialty?: string | null };
+  today: string;
+  text: string;
+  chamberId: string | null;
+  /** The patient open on screen, else the one last talked about. */
+  focus: string | null;
+  editor: boolean;
+  slots: Slots;
+  /** Choices already made in this exchange: patient id, medicine id. */
+  picked: Record<string, string>;
+  patients: () => Promise<Person[]>;
+  patient: (id: string) => Promise<Person | null>;
+  brands: () => Promise<string[]>;
+  habit: (key: string) => Promise<string | null>;
+};
+
+class Stop {
+  constructor(readonly out: Outcome) {}
+}
+const say = (reply: string, more: Partial<Extract<Outcome, { kind: "say" }>> = {}): Outcome => ({ kind: "say", reply, ...more });
+const fail = (reply: string): never => {
+  throw new Stop(say(reply, { ok: false }));
+};
+const ask = (field: string, reply: string): never => {
+  throw new Stop({ kind: "ask", field, reply });
+};
+const confirm = (code: string, reply: string, data: Record<string, Json>, patient?: Person): Outcome => ({ kind: "confirm", reply, plan: { code, data }, patient });
+
+const q = encodeURIComponent;
+const n = B.bn;
+const who = B.sayName;
+const dayOf = (v: string) => (v.length === 10 ? v : clinicDay(new Date(v)));
+const ORD = ["এক", "দুই", "তিন", "চার", "পাঁচ"];
+
+function choose(field: string, lead: string, options: { label: string; value: string; name?: string; spoken?: string }[]): never {
+  const list = options.slice(0, 5);
+  const spoken = list.map((o, i) => `${ORD[i]}, ${o.spoken ?? o.label}`).join("। ");
+  throw new Stop({ kind: "choose", field, reply: list.length === 1 ? `${lead} ${list[0].spoken ?? list[0].label}। এটাই কি?` : `${lead} ${spoken}। কোনটি?`, options: list.map(({ label, value, name }) => ({ label, value, name })) });
+}
+
+function choosePerson(list: Person[], field = "patient"): never {
+  return choose(field, list.length === 1 ? "কাছাকাছি নামে একজনকে পেয়েছি।" : `${n(list.length)} জনকে পেয়েছি।`, list.map((p) => {
+    const tail = (p.phone || "").replace(/\D/g, "").slice(-3);
+    const extra = [p.ageYears != null ? `${n(p.ageYears)} বছর` : "", tail ? `ফোনের শেষে ${[...tail].map(n).join(" ")}` : ""].filter(Boolean).join(", ");
+    return { label: [p.name, extra].filter(Boolean).join(" · "), spoken: [who(p), extra].filter(Boolean).join(", "), value: p.id, name: p.name };
+  }));
+}
+
+async function chamber(c: Ctx): Promise<string> {
+  if (c.chamberId) return c.chamberId;
+  const list: Json[] = await c.api("GET", "/chambers");
+  if (!list.length) fail("আপনার কোনো চেম্বার ঠিক করা নেই।");
+  return (c.chamberId = list[0].id);
+}
+/** In a chamber several doctors share, which one an assistant means. Null when there is nothing to choose. */
+async function doctorOf(c: Ctx, chamberId: string, forFee: boolean): Promise<{ id: string; name: string } | null> {
+  if (c.role !== "assistant") return null;
+  const s = await c.api("GET", `/visit-fees/settings?chamberId=${q(chamberId)}`).catch((e) => {
+    if (e instanceof ApiError && !forFee) return {};
+    throw e;
+  });
+  let list: { doctorId: string; doctorName: string; manager: string }[] = s?.doctors ?? [];
+  if (list.length < 2) return null;
+  if (forFee) {
+    list = list.filter((d) => d.manager === "ASSISTANT");
+    if (!list.length) fail("এই চেম্বারে ভিজিটের টাকা ডাক্তার নিজে নেন।");
+  }
+  const d = list.find((x) => x.doctorId === c.picked.doctor) ?? (list.length === 1 ? list[0] : null);
+  if (d) return { id: d.doctorId, name: d.doctorName };
+  return choose("doctor", "কোন ডাক্তারের জন্য?", list.map((x) => ({ label: x.doctorName, spoken: who({ name: x.doctorName }), value: x.doctorId, name: x.doctorName })));
+}
+
+const board = async (c: Ctx): Promise<Json> => c.api("GET", `/queue/board?chamberId=${q(await chamber(c))}`);
+
+/** Admins without a chosen chamber hear about all of them. */
+async function boards(c: Ctx): Promise<{ name: string; rows: Json[] }[]> {
+  if (c.role !== "admin" || c.chamberId) return [{ name: "", rows: (await board(c)).rows }];
+  const list: Json[] = (await c.api("GET", "/chambers")).filter((x: Json) => x.isActive !== false).slice(0, 20);
+  return Promise.all(list.map(async (x) => ({ name: x.name as string, rows: (await c.api("GET", `/queue?chamberId=${q(x.id)}`)) as Json[] })));
+}
+const waiting = (rows: Json[]) => rows.filter((r) => r.status === "waiting");
+const inRoom = (rows: Json[]) => rows.find((r) => r.status === "current") ?? null;
+
+async function focusOf(c: Ctx): Promise<Person | null> {
+  if (c.focus) {
+    const p = await c.patient(c.focus);
+    if (p) return p;
+  }
+  if (c.role === "admin") return null;
+  try {
+    return inRoom((await board(c)).rows)?.patient ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const heardName = (c: Ctx) => B.fullName(B.cleanName(c.slots.patient), c.text);
+
+async function findPatient(c: Ctx, opts: { useFocus?: boolean } = { useFocus: true }): Promise<Person> {
+  if (c.picked.patient) return (await c.patient(c.picked.patient)) ?? fail("রোগীকে আর পাওয়া যাচ্ছে না।");
+  const name = heardName(c);
+  if (!name) {
+    const p = opts.useFocus ? await focusOf(c) : null;
+    return p ?? ask("patient", "কোন রোগীর কথা বলছেন? নামটা বলুন।");
+  }
+  // Today's queue first: that is usually who is meant.
+  if (c.role !== "admin" && opts.useFocus) {
+    const rows: Json[] = await board(c).then((b) => b.rows, () => []);
+    const near = B.matchNames(name, rows.map((r) => r.patient as Person), (p) => p);
+    if (near.length === 1 && B.nameScore(name, near[0]) >= 0.85) return near[0];
+  }
+  const hits = B.matchNames(name, await c.patients(), (p) => p);
+  if (!hits.length) fail(`${name} নামে কোনো রোগী পাইনি।`);
+  return hits.length === 1 && B.nameScore(name, hits[0]) >= B.SURE_NAME ? hits[0] : choosePerson(hits);
+}
+
+/** A row of today's queue, by serial, by name, or the patient in focus. */
+function pickRow<T>(c: Ctx, rows: T[], of: (r: T) => { serial: number; patient: Person; status: string }): T {
+  if (c.picked.patient) return rows.find((r) => of(r).patient.id === c.picked.patient) ?? fail("এই রোগী আজকের সিরিয়ালে নেই।");
+  const serial = B.intOf(c.slots.serial, 1, 9999);
+  if (serial) return rows.find((r) => of(r).serial === serial) ?? fail(`আজ ${n(serial)} নম্বর সিরিয়াল নেই।`);
+  const name = heardName(c);
+  if (name) {
+    const hits = B.matchNames(name, rows, (r) => of(r).patient);
+    if (!hits.length) fail(`${name} নামে কেউ আজকের সিরিয়ালে নেই।`);
+    return hits.length === 1 && B.nameScore(name, of(hits[0]).patient) >= B.SURE_NAME ? hits[0] : choosePerson(hits.map((r) => of(r).patient));
+  }
+  const f = (c.focus && rows.find((r) => of(r).patient.id === c.focus)) || rows.find((r) => of(r).status === "current");
+  return f ?? ask("patient", "কোন রোগী? নাম বা সিরিয়াল নম্বর বলুন।");
+}
+
+function dateSlot(c: Ctx): string | null {
+  return (c.picked.date && isoDay(c.picked.date)) || B.dateIn(c.text, c.today) || isoDay(B.toAscii(c.slots.date ?? ""));
+}
+const periodSlot = (c: Ctx) => B.periodIn(c.text) ?? (["day", "week", "month", "year"].includes(c.slots.period) ? c.slots.period : "day");
+
+const medName = (m: { brand: string; strength?: string | null }) => (m.strength && m.brand.includes(m.strength) ? m.brand : [m.brand, m.strength].filter(Boolean).join(" "));
+function lineText(l: Json): string {
+  const sig = [l.dose, l.frequency].filter((x, i, a) => x && a.indexOf(x) === i).map((x: string) => B.doseBn(x));
+  return [medName(l), ...sig, B.durationBn(l.duration || "")].filter(Boolean).join(", ");
+}
+
+const LAB_ALIAS: [RegExp, RegExp][] = [
+  [/glucose|sugar|fbs|rbs|diabetes/i, /glucose|sugar|fbs|rbs|ogtt|2habf|hba1c/i],
+  [/h(a)?emoglobin|^hb$/i, /h(a)?emoglobin|^hb\b/i],
+  [/cholesterol|lipid/i, /cholesterol|lipid|ldl|hdl|triglyceride/i],
+  [/thyroid|tsh/i, /tsh|thyroid|ft4|t4|t3/i],
+  [/kidney|creatinine/i, /creatinine|urea|egfr/i],
+  [/liver|sgpt|alt/i, /sgpt|alt|sgot|ast|bilirubin/i],
+  [/pressure|^bp$/i, /pressure|\bbp\b/i],
+];
+
+const AUDIT_BN: [RegExp, string][] = [
+  [/login|sign.?in/i, "লগইন করেছেন"], [/logout/i, "লগআউট করেছেন"], [/\.sign$/i, "প্রেসক্রিপশনে সই করেছেন"], [/collect/i, "ভিজিটের টাকা নিয়েছেন"],
+  [/void/i, "রসিদ বাতিল করেছেন"], [/day_close/i, "দিনের হিসাব বন্ধ করেছেন"], [/visit_fee\.manager/, "ভিজিটের টাকা কে নেবেন তা বদলেছেন"],
+  [/doctorItem/, "নিজের সংরক্ষিত তালিকা হালনাগাদ করেছেন"], [/dgda/, "ওষুধের তালিকা হালনাগাদ করেছেন"], [/ranking/, "ওষুধের ক্রম বদলেছেন"],
+  [/sync\.queue/, "সিরিয়াল হালনাগাদ করেছেন"], [/share/, "প্রেসক্রিপশন পাঠিয়েছেন"], [/presence/, "সহকারীর উপস্থিতি বদলেছেন"],
+  [/subscription/, "সাবস্ক্রিপশন সংক্রান্ত কাজ করেছেন"], [/rename/, "ক্লিনিকের নাম বদলেছেন"], [/conflict/, "অমিল রেকর্ড ঠিক করেছেন"], [/create|add|register/i, "নতুন কিছু যোগ করেছেন"],
+  [/delete|remove/i, "কিছু মুছেছেন"], [/lock|deactivat/i, "একটি অ্যাকাউন্ট বন্ধ করেছেন"], [/update|edit|change|save|set/i, "পরিবর্তন করেছেন"],
+];
+const ENTITY_BN: Record<string, string> = { User: "ব্যবহারকারীর তথ্য", Chamber: "চেম্বারের তথ্য", Patient: "রোগীর তথ্য", Prescription: "প্রেসক্রিপশন", OrgSetting: "সেটিংস" };
+function auditBn(a: Json): string {
+  const actor = a.actor?.fullName ? who({ name: a.actor.fullName }) : "সিস্টেম";
+  const verb = AUDIT_BN.find(([re]) => re.test(a.action))?.[1] ?? "একটি কাজ করেছেন";
+  const what = ENTITY_BN[a.entityType];
+  return `${actor} ${what && /পরিবর্তন|যোগ|মুছে/.test(verb) ? `${what} নিয়ে ` : ""}${verb}`;
+}
+
+const FORMS: Record<string, RegExp> = { supp: /supp/i, tab: /tab/i, cap: /cap/i, syrup: /syr|susp|solution|liquid/i, inj: /inj|infusion/i, drop: /drop/i, cream: /cream|oint|gel/i, inhaler: /inhal|rotacap|puff/i };
+
+async function findMedicine(c: Ctx): Promise<Med> {
+  const heard = (c.slots.medicine || "").trim();
+  if (!heard) ask("medicine", "কোন ওষুধ লিখব?");
+  const search = async (s: string): Promise<Med[]> => {
+    const rows: Json[] = await c.api("GET", `/medicines/search?q=${q(s)}&limit=40${c.user.specialty ? `&discipline=${q(c.user.specialty)}` : ""}`);
+    return rows.map((m) => ({ id: String(m.id), brand: String(m.brand || ""), generic: String(m.generic || ""), strength: String(m.strength || ""), form: String(m.form || "") }));
+  };
+  const lower = heard.toLowerCase();
+  let hits = isBangla(heard) ? [] : await search(heard);
+  let exact = hits.filter((m) => m.brand.toLowerCase() === lower);
+  let sure = exact.length > 0;
+  if (!exact.length) {
+    const generic = hits.filter((m) => m.generic.toLowerCase() === lower);
+    if (generic.length) exact = generic;
+    else {
+      // Spelled by ear: look for the closest brand names.
+      const ranked = (await c.brands()).map((b) => ({ b, s: B.drugScore(lower, b.toLowerCase()) })).filter((x) => x.s >= 0.62).sort((a, b) => b.s - a.s).slice(0, 4);
+      if (!ranked.length && !hits.length) fail("এই নামে ওষুধ পাইনি। আরেকবার বলবেন?");
+      if (ranked.length) {
+        const close = ranked.filter((x) => x.s >= ranked[0].s - 0.06);
+        const found = await Promise.all(close.map(async (x) => (await search(x.b)).filter((m) => m.brand.toLowerCase() === x.b.toLowerCase())));
+        exact = found.flat();
+        sure = close.length === 1 && ranked[0].s >= 0.8;
+      } else exact = hits;
+      if (!exact.length) fail("এই নামে ওষুধ পাইনি। আরেকবার বলবেন?");
+      hits = exact;
+    }
+  }
+  if (c.picked.medicine) return exact.find((m) => m.id === c.picked.medicine) ?? fail("ওষুধটি আর পাওয়া যাচ্ছে না।");
+
+  let list = exact;
+  const form = FORMS[c.slots.form];
+  if (form && list.some((m) => form.test(m.form))) list = list.filter((m) => form.test(m.form));
+  const strength = /(\d+(?:\.\d+)?)/.exec(B.toAscii(c.slots.strength ?? ""))?.[1];
+  if (strength) {
+    const same = list.filter((m) => (m.strength.match(/\d+(?:\.\d+)?/g) ?? [])[0] === strength);
+    if (same.length) list = same;
+    else sure = false;
+  }
+  const seen = new Set<string>();
+  list = list.filter((m) => {
+    const k = `${m.brand}|${m.strength}|${m.form}`.toLowerCase();
+    return !seen.has(k) && !!seen.add(k);
+  });
+  if (!strength && list.length > 1) {
+    const usual = list.find((m) => m.id === c.picked.usual);
+    if (usual && sure) return usual;
+  }
+  if (list.length === 1 && sure) return list[0];
+  const lead = strength && !list.some((m) => m.strength.includes(strength)) ? `${n(strength)} মাত্রার ওষুধ পাইনি। কাছাকাছি আছে:` : "কয়েকটি ওষুধ পেয়েছি।";
+  const twin = (m: Med) => list.some((o) => o !== m && medName(o) === medName(m));
+  return choose("medicine", list.length === 1 && !strength ? "এই ওষুধটি পেয়েছি।" : lead, list.map((m) => ({ label: [medName(m), m.form].filter(Boolean).join(" · "), spoken: twin(m) ? `${medName(m)} ${formBn(m.form)}` : medName(m), value: m.id, name: m.brand })));
+}
+const FORM_BN: [RegExp, string][] = [[/tab/i, "ট্যাবলেট"], [/cap/i, "ক্যাপসুল"], [/supp/i, "সাপোজিটরি"], [/syr/i, "সিরাপ"], [/susp/i, "সাসপেনশন"], [/drop/i, "ড্রপ"], [/inj/i, "ইনজেকশন"], [/infusion/i, "স্যালাইন"], [/cream/i, "ক্রিম"], [/oint/i, "মলম"], [/gel/i, "জেল"]];
+const formBn = (f: string) => FORM_BN.find(([re]) => re.test(f))?.[1] ?? f;
+
+type Handler = (c: Ctx) => Promise<Outcome>;
+
+const HANDLERS: Record<string, Handler> = {
+  async count_waiting(c) {
+    const all = await boards(c);
+    const total = all.reduce((s, b) => s + waiting(b.rows).length, 0);
+    if (!total) return say("এখন আর কেউ অপেক্ষা করছেন না।");
+    return say(`এখনো ${n(total)} জন রোগী অপেক্ষা করছেন।`, { items: all.length > 1 ? all.filter((b) => waiting(b.rows).length).map((b) => `${b.name}: ${n(waiting(b.rows).length)}`) : undefined });
+  },
+
+  async next_patient(c) {
+    const next = (await boards(c)).map((b) => ({ b, r: waiting(b.rows)[0] })).filter((x) => x.r);
+    if (!next.length) return say("এরপর আর কোনো রোগী নেই।");
+    if (next.length > 1) return say(next.slice(0, 3).map((x) => `${x.b.name}: ${n(x.r.serial)} নম্বর, ${who(x.r.patient)}`).join("। ") + "।");
+    return say(`এরপর ${n(next[0].r.serial)} নম্বর, ${who(next[0].r.patient)}।`);
+  },
+
+  async call_next(c) {
+    const b = await board(c);
+    if (b.pause) return say("এখন বিরতি চলছে। আগে বিরতি শেষ করুন।", { ok: false });
+    const next = waiting(b.rows)[0];
+    if (!next) return say("ডাকার মতো আর কোনো রোগী নেই।");
+    const now = inRoom(b.rows);
+    const data = { chamberId: c.chamberId, id: next.id, currentId: now?.id ?? null };
+    // Calling the next one ends the visit of whoever is inside.
+    if (now) return confirm("call_next", `${B.of(who(now.patient))} ভিজিট শেষ করে ${n(next.serial)} নম্বর, ${B.to(who(next.patient))} ডাকব?`, data);
+    return RUN.call_next(c, data);
+  },
+
+  async pause_queue(c) {
+    const id = await chamber(c);
+    const minutes = B.intOf(c.slots.minutes, 1, 240);
+    if (c.slots.minutes && !minutes && B.intOf(c.slots.minutes, 241, 100000)) return say("বিরতি সর্বোচ্চ চার ঘণ্টা দেওয়া যায়।", { ok: false });
+    await c.api("POST", "/queue/pause", {
+      chamberId: id,
+      text: minutes ? `The doctor will be back in ${minutes} minutes.` : "The doctor will be back shortly.",
+      textBn: minutes ? `ডাক্তার ${n(minutes)} মিনিটের মধ্যে ফিরবেন।` : "ডাক্তার কিছুক্ষণের মধ্যে ফিরবেন।",
+      minutes,
+    });
+    return say(minutes ? `ঠিক আছে, ${n(minutes)} মিনিটের বিরতি চলছে।` : "ঠিক আছে, আপনি না বলা পর্যন্ত বিরতি চলবে।", { changed: true });
+  },
+
+  async resume_queue(c) {
+    const b = await board(c);
+    if (!b.pause) return say("এখন কোনো বিরতি চলছে না। সিরিয়াল চালু আছে।");
+    await c.api("POST", "/queue/resume", { chamberId: c.chamberId });
+    return say("বিরতি শেষ। সিরিয়াল আবার চলছে।", { changed: true });
+  },
+
+  async find_patient(c) {
+    let p: Person | null = null;
+    const digits = B.toAscii(c.slots.phone ?? "").replace(/\D/g, "");
+    if (!c.picked.patient && digits.length >= 3 && !heardName(c)) {
+      const phone = B.phoneOf(digits);
+      if (phone || digits.length > 6) {
+        const found: Person[] = (await c.api("GET", `/patients?q=${q(phone ?? digits)}&take=5`)).items;
+        if (found.length > 1) choosePerson(found);
+        p = found[0] ?? null;
+      } else p = await c.api("GET", `/patients/by-code/P${digits}`).catch(() => null);
+      if (!p) return say("এই নম্বরে কোনো রোগী পাইনি।", { ok: false });
+    }
+    p ??= await findPatient(c, { useFocus: false });
+    return say(`পেয়েছি। ${who(p)}${p.ageYears != null ? `, বয়স ${n(p.ageYears)} বছর` : ""}।`, {
+      patient: p, items: [[p.name, p.ageYears != null ? `${p.ageYears}y` : "", p.phone].filter(Boolean).join(" · ")],
+    });
+  },
+
+  async list_appointments(c) {
+    const day = dateSlot(c) ?? c.today;
+    const scope = c.role === "assistant" ? `&chamberId=${q(await chamber(c))}` : "";
+    const list: Json[] = await c.api("GET", `/appointments?date=${day}${scope}`);
+    const when = B.dayBn(day, c.today);
+    if (!list.length) return say(`${when} কোনো অ্যাপয়েন্টমেন্ট নেই।`);
+    const f = list[0];
+    const first = [f.time ? B.timeBn(f.time) : "", who(f.patient)].filter(Boolean).join(", ");
+    return say(list.length === 1 ? `${when} একটি অ্যাপয়েন্টমেন্ট আছে। ${first}।` : `${when} ${n(list.length)}টি অ্যাপয়েন্টমেন্ট আছে। প্রথমটি ${first}।`, {
+      items: list.slice(0, 15).map((a) => [a.time, a.patient.name].filter(Boolean).join(" · ")),
+    });
+  },
+
+  async patient_history(c) {
+    const p = await findPatient(c);
+    const chart = await c.api("GET", `/patients/${p.id}/chart`);
+    const rx: Json | undefined = chart.prescriptions.find((r: Json) => r.status === "SIGNED") ?? chart.prescriptions[0];
+    const visit: Json | undefined = chart.visits.find((v: Json) => v.visitDate < c.today);
+    const allergies: string[] = chart.patient.allergies ?? [];
+    const conditions: string[] = chart.patient.conditions ?? [];
+    if (!rx && !visit && !allergies.length && !conditions.length) return say("এই রোগীর আগের কোনো ইতিহাস নেই।", { patient: p });
+    const parts: string[] = [];
+    if (rx) {
+      parts.push(`${who(p)} শেষ এসেছিলেন ${B.dateBn(dayOf(rx.signedAt || rx.createdAt), c.today)}।`);
+      if (rx.diagnosis) parts.push(`তখন রোগ ছিল ${rx.diagnosis}।`);
+      else if (rx.chiefComplaint) parts.push(`তখন সমস্যা ছিল ${rx.chiefComplaint}।`);
+    } else if (visit) parts.push(`${who(p)} শেষ এসেছিলেন ${B.dateBn(visit.visitDate, c.today)}।`);
+    if (conditions.length) parts.push(`দীর্ঘমেয়াদি রোগ: ${B.listBn(conditions, 3)}।`);
+    parts.push(allergies.length ? `অ্যালার্জি: ${B.listBn(allergies, 3)}।` : "কোনো অ্যালার্জি লেখা নেই।");
+    return say(parts.join(" "), { patient: p, items: chart.prescriptions.slice(0, 5).map((r: Json) => [dayOf(r.signedAt || r.createdAt), r.diagnosis || r.chiefComplaint].filter(Boolean).join(" · ")) });
+  },
+
+  async last_prescription(c) {
+    const p = await findPatient(c);
+    const list: Json[] = await c.api("GET", `/prescriptions?patientId=${p.id}&take=5`);
+    const rx = list.find((r) => r.status === "SIGNED") ?? list[0];
+    if (!rx) return say("এই রোগীর আগের কোনো প্রেসক্রিপশন নেই।", { patient: p });
+    const lines: string[] = rx.lines.map(lineText);
+    const when = B.dateBn(dayOf(rx.signedAt || rx.createdAt), c.today);
+    if (!lines.length) return say(`${when} তারিখের প্রেসক্রিপশনে কোনো ওষুধ ছিল না।`, { patient: p });
+    const more = lines.length > 5 ? ` আরও ${n(lines.length - 5)}টি ওষুধ পর্দায় দেখুন।` : "";
+    return say(`${when} আপনি দিয়েছিলেন: ${lines.slice(0, 5).join("। ")}।${more}`, { patient: p, items: lines });
+  },
+
+  async lab_results(c) {
+    const p = await findPatient(c);
+    let labs: Json[] = await c.api("GET", `/patients/${p.id}/labs?take=50`);
+    if (!labs.length) return say("এই রোগীর কোনো পরীক্ষার রিপোর্ট নেই।", { patient: p });
+    const test = (c.slots.test || "").trim();
+    if (test) {
+      const alias = LAB_ALIAS.find(([re]) => re.test(test))?.[1];
+      const t = test.toLowerCase();
+      const hit = labs.filter((l) => {
+        const name = `${l.name} ${l.code ?? ""}`.toLowerCase();
+        return name.includes(t) || t.includes(String(l.name).toLowerCase()) || (alias ? alias.test(l.name) : B.drugScore(t, name) > 0.8);
+      });
+      if (!hit.length) return say(`${B.of(who(p))} ${test} রিপোর্ট পাইনি।`, { patient: p, ok: false });
+      labs = hit.slice(0, 1);
+    }
+    const day = dayOf(labs[0].observedAt);
+    const same = labs.filter((l) => dayOf(l.observedAt) === day);
+    const show = (l: Json) => `${l.name} ${l.value}${l.unit ? ` ${l.unit}` : ""}`;
+    return say(`${B.dateBn(day, c.today)} তারিখের রিপোর্ট: ${same.slice(0, 4).map(show).join(", ")}।`, { patient: p, items: same.map(show) });
+  },
+
+  async add_medicine(c) {
+    if (!c.editor) return say("আগে রোগীর প্রেসক্রিপশনটি খুলুন।", { ok: false });
+    if (c.slots.medicine) c.picked.usual = (await c.habit(`med:${c.slots.medicine.toLowerCase()}`)) ?? "";
+    const med = await findMedicine(c);
+    const { dose, blank } = doseFor(med.form, c.text, B.doseOf(c.slots.dose) ?? "");
+    const duration = B.durationOf(c.slots.duration) ?? "";
+    const timing = B.TIMING_BN[c.slots.timing] ? c.slots.timing : "";
+    const said = [medName(med), B.doseBn(dose), B.TIMING_BN[timing], B.durationBn(duration)].filter(Boolean).join(", ");
+    return say(`${said} যোগ করেছি।${blank ? " ডোজটা পর্দায় নিজে লিখে দিন।" : ""}`, { client: { type: "add_medicine", med, dose, timing, duration, ...(blank ? { blank } : {}) } });
+  },
+
+  async sign_print(c) {
+    if (!c.editor || !c.focus) return say("আগে রোগীর প্রেসক্রিপশনটি খুলুন।", { ok: false });
+    const p = await c.patient(c.focus);
+    return confirm("sign_print", `${p ? `${B.of(who(p))} ` : ""}প্রেসক্রিপশনটি সাইন করে প্রিন্ট করব?`, { patientId: c.focus });
+  },
+
+  async period_report(c) {
+    const unit = periodSlot(c);
+    if (unit === "year") return say("রোগীর হিসাব এখন দিন, সপ্তাহ বা মাস ধরে বলতে পারি।", { ok: false });
+    const { now } = await c.api("GET", `/reports/basic?unit=${unit}`);
+    if (!now.patients && !now.prescriptions) return say(`${B.PERIOD_BN[unit]} এখনো কোনো রোগী দেখা হয়নি।`);
+    return say(`${B.PERIOD_BN[unit]} আপনি ${n(now.patients)} জন রোগী দেখেছেন, প্রেসক্রিপশন ${n(now.prescriptions)}টি।${now.newPatients ? ` নতুন রোগী এসেছেন ${n(now.newPatients)} জন।` : ""}`);
+  },
+
+  async income_report(c) {
+    const unit = periodSlot(c);
+    const r = await c.api("GET", `/visit-fees/income?period=${unit}`);
+    return say(r.feeTotalBdt ? `${B.PERIOD_BN[unit]} মোট আয় ${n(r.feeTotalBdt)} টাকা।` : `${B.PERIOD_BN[unit]} এখনো কোনো আয় জমা হয়নি।`);
+  },
+
+  async register_patient(c) {
+    const name = heardName(c);
+    if (!name) ask("patient", "নতুন রোগীর নাম কী?");
+    const age = B.intOf(c.slots.age, 0, 120);
+    if (age === null) ask("age", `${B.of(name)} বয়স কত?`);
+    const phone = B.phoneOf(c.slots.phone);
+    const id = c.role === "assistant" ? await chamber(c) : c.chamberId;
+    const twin = (await c.patients()).find((p) => (phone && B.phoneOf(p.phone) === phone) || B.nameScore(name, p) >= 0.97);
+    const data = { name: isBangla(name) ? englishName(name) : name.replace(/\b\w/g, (x) => x.toUpperCase()), ...(isBangla(name) ? { nameBn: name } : {}), ageYears: age, ...(phone ? { phone } : {}), ...(id ? { chamberId: id } : {}) };
+    return confirm("register_patient", `${twin ? "এই নামে বা নম্বরে একজন রোগী আগে থেকেই আছেন। তবুও " : ""}${name}, বয়স ${n(age!)} বছর। নতুন রোগী হিসেবে যোগ করব?`, { ...data, spoken: name });
+  },
+
+  async give_serial(c) {
+    const b = await board(c);
+    const p = await findPatient(c, { useFocus: !heardName(c) });
+    const there = b.rows.find((r: Json) => r.patientId === p.id && ["waiting", "current"].includes(r.status));
+    if (there) return say(`${who(p)} আজকের সিরিয়ালে আছেন, নম্বর ${n(there.serial)}।`, { patient: p });
+    return confirm("give_serial", `${B.to(who(p))} আজকের সিরিয়ালে যোগ করব?`, { chamberId: c.chamberId, patientId: p.id, spoken: who(p) }, p);
+  },
+
+  async record_vitals(c) {
+    const b = await board(c);
+    const row = pickRow<Json>(c, b.rows.filter((r: Json) => r.status !== "skipped"), (r) => r);
+    const bp = B.bpOf(c.slots.bp);
+    const pulse = B.intOf(c.slots.pulse, 30, 250);
+    if (!bp && !pulse) ask("vitals", "প্রেশার বা পালস কত?");
+    const what = [bp ? `প্রেশার ${n(bp)}` : "", pulse ? `পালস ${n(pulse)}` : ""].filter(Boolean).join(", ");
+    return confirm("record_vitals", `${B.of(who(row.patient))} ${what}। লিখে রাখব?`, { chamberId: c.chamberId, id: row.id, bp, pulse }, row.patient);
+  },
+
+  async collect_fee(c) {
+    const id = await chamber(c);
+    const doctor = await doctorOf(c, id, true);
+    const desk = await c.api("GET", `/visit-fees/desk?chamberId=${q(id)}${doctor ? `&doctorId=${q(doctor.id)}` : ""}`);
+    if (desk.dayClosed) return say("আজকের হিসাব বন্ধ হয়ে গেছে।", { ok: false });
+    if (!desk.canCollect) return say(desk.manager === "DOCTOR" ? "এই চেম্বারে ভিজিটের টাকা ডাক্তার নিজে নেন।" : "এই চেম্বারে ভিজিটের টাকা সহকারী নেন।", { ok: false });
+    const row = pickRow<Json>(c, desk.queue.filter((r: Json) => r.status !== "skipped"), (r) => r);
+    const name = who(row.patient);
+    if (row.paid) return say(`${B.of(name)} ভিজিটের টাকা আগেই জমা হয়েছে।`, { patient: row.patient });
+    let amount = B.intOf(c.slots.amount, 1, 1_000_000);
+    if (!amount && !row.feeBdt) amount = ask("amount", "কত টাকা নেব?");
+    const fee: number = row.feeBdt || amount!;
+    const given = amount ?? fee;
+    if (given < fee) return say(`${B.of(name)} ভিজিট ফি ${n(fee)} টাকা। এর চেয়ে কম টাকা এখানে নেওয়া যাবে না।`, { ok: false, patient: row.patient });
+    const back = given - fee;
+    return confirm("collect_fee", `${B.of(name)} কাছ থেকে ${doctor ? `${B.of(who({ name: doctor.name }))} ভিজিটের ` : ""}${n(given)} টাকা জমা নেব?${back ? ` ফি ${n(fee)} টাকা, ফেরত দিতে হবে ${n(back)} টাকা।` : ""}`,
+      { chamberId: id, queueItemId: row.queueItemId, doctorId: desk.doctorId, feeBdt: fee, tenderedBdt: given }, row.patient);
+  },
+
+  async book_appointment(c) {
+    const id = await chamber(c);
+    const p = await findPatient(c);
+    const missing = [!p.phone?.trim() && "মোবাইল নম্বর", p.ageYears == null && "বয়স"].filter(Boolean);
+    if (missing.length) return say(`অ্যাপয়েন্টমেন্টের আগে ${B.of(who(p))} ${missing.join(" ও ")} যোগ করুন।`, { ok: false, patient: p });
+    const day = dateSlot(c);
+    if (!day) return ask("date", "কোন দিনের অ্যাপয়েন্টমেন্ট দেব?");
+    const ahead = B.daysBetween(c.today, day);
+    if (ahead < 0 || ahead > 730) return ask("date", "আজ বা সামনের কোনো দিন বলুন।");
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(c.slots.time ?? "") ? c.slots.time : "";
+    const when = `${B.weekdayBn(day)}, ${B.dateBn(day, c.today)}${time ? `, ${B.timeBn(time)}` : ""}`;
+    const doctor = await doctorOf(c, id, false);
+    return confirm("book_appointment", `${B.of(who(p))} অ্যাপয়েন্টমেন্ট ${doctor ? `${B.of(who({ name: doctor.name }))} কাছে ` : ""}${when} রাখব?`, { patientId: p.id, chamberId: id, ...(doctor ? { doctorId: doctor.id } : {}), date: day, ...(time ? { time } : {}), when }, p);
+  },
+
+  async clinic_overview(c) {
+    const s = await c.api("GET", "/ops/summary");
+    const k = s.counts;
+    return say(`আজ ক্লিনিকে ${n(k.signedRxToday)}টি প্রেসক্রিপশন হয়েছে। ${n(k.activeUsers)} জন ব্যবহারকারী আর ${n(k.chambers)}টি চেম্বার আছে। ${s.db ? "সিস্টেম ঠিকমতো চলছে।" : "ডাটাবেসে সমস্যা হচ্ছে।"}`);
+  },
+
+  async staff_list(c) {
+    const t = c.text;
+    const doc = /ডাক্তার|ডক্টর|চিকিৎসক/.test(t), asst = /সহকারী|(অ্যা|এ|অ|আ)সিস/.test(t);
+    const role = doc !== asst ? (doc ? "doctor" : "assistant") : doc ? "all" : c.slots.role || "all";
+    const loose = c.slots.unassigned === "yes" || /চেম্বার/.test(t) && /নেই|নাই|হয়নি|হয় নি/.test(t);
+    const get = async (r: string) => c.api("GET", `/users?role=${r}&status=active&take=100`);
+    const lists = await Promise.all((role === "doctor" ? ["DOCTOR"] : role === "assistant" ? ["ASSISTANT"] : ["DOCTOR", "ASSISTANT"]).map(get));
+    let people: Json[] = lists.flatMap((l) => l.items);
+    const label = role === "doctor" ? "ডাক্তার" : role === "assistant" ? "সহকারী" : "কর্মী";
+    let total = lists.reduce((s, l) => s + (l.total ?? l.items.length), 0);
+    if (loose) {
+      people = people.filter((u) => !u.chambers?.length);
+      total = people.length;
+      if (!total) return say(`সব ${B.of(label)} চেম্বার ঠিক করা আছে।`);
+    }
+    if (!total) return say(`কোনো ${label} পাইনি।`);
+    const names = people.map((u) => who({ name: u.fullName }));
+    const list = names.slice(0, 5).join(", ") + (total > 5 ? ` এবং আরও ${n(total - 5)} জন` : "");
+    return say(loose ? `${n(total)} জনের চেম্বার ঠিক করা নেই: ${list}।` : `ক্লিনিকে ${n(total)} জন ${label} আছেন: ${list}।`, { items: people.slice(0, 30).map((u) => u.fullName) });
+  },
+
+  async recent_activity(c) {
+    const person = B.cleanName(c.slots.person);
+    let items: Json[] = (await c.api("GET", `/audit?take=${person ? 100 : 10}`)).items;
+    if (person) {
+      const actors = [...new Map(items.filter((a) => a.actor).map((a) => [a.actor.id, a.actor])).values()];
+      const hit = B.matchNames(person, actors, (a) => ({ name: a.fullName }), 1)[0];
+      items = hit ? items.filter((a) => a.actor?.id === hit.id) : [];
+      if (!items.length) return say(`${B.of(person)} সাম্প্রতিক কোনো কাজ পাইনি।`, { ok: false });
+    }
+    if (!items.length) return say("সাম্প্রতিক কোনো কাজের রেকর্ড নেই।");
+    return say(`শেষ কাজগুলো হলো: ${items.slice(0, 3).map(auditBn).join("। ")}।`, {
+      items: items.slice(0, 10).map((a) => `${new Date(a.createdAt).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · ${a.actor?.fullName ?? "System"} · ${a.action}`),
+    });
+  },
+
+  async subscription_status(c) {
+    if (!c.user.clinicId) return say("এই অ্যাকাউন্টের সাথে কোনো ক্লিনিক যুক্ত নেই।", { ok: false });
+    const s = (await c.api("GET", "/billing/me")).subscription;
+    if (!s) return say("আপনার ক্লিনিকে কোনো সাবস্ক্রিপশন নেই।");
+    const plan = s.plan?.name ?? "";
+    const end = s.currentPeriodEnd ? B.dateBn(dayOf(s.currentPeriodEnd), c.today) : "";
+    if (s.status === "ACTIVE") return say(`আপনার ${plan} প্যাকেজ চলছে${end ? `, মেয়াদ ${end} পর্যন্ত` : ""}।`);
+    if (s.status === "PAST_DUE") return say(`আপনার ${plan} প্যাকেজের বিল বাকি আছে।`);
+    if (s.status === "PENDING") return say(`আপনার ${plan} প্যাকেজ এখনো চালু হয়নি।`);
+    return say(`আপনার ${plan} প্যাকেজ বাতিল হয়েছে।`);
+  },
+};
+
+const RUN: Record<string, (c: Pick<Ctx, "api">, d: Record<string, Json>) => Promise<Outcome>> = {
+  async call_next(c, d) {
+    const r = await c.api("POST", "/queue/call", d);
+    return say(`${n(r.serial)} নম্বর, ${B.to(who(r.patient))} ডাকা হয়েছে।`, { changed: true, patient: r.patient });
+  },
+  async sign_print(_c, d) {
+    return say("সাইন হয়েছে, প্রিন্ট হচ্ছে।", { client: { type: "sign_print", patientId: d.patientId } });
+  },
+  async register_patient(c, { spoken, ...d }) {
+    const p = await c.api("POST", "/patients", d);
+    return say(`${B.to(spoken)} নতুন রোগী হিসেবে যোগ করা হয়েছে।`, { changed: true, patient: p });
+  },
+  async give_serial(c, { spoken, ...d }) {
+    const r = await c.api("POST", "/queue", d);
+    return say(`${B.of(spoken)} সিরিয়াল নম্বর ${n(r.serial)}।`, { changed: true, patient: r.patient });
+  },
+  async record_vitals(c, d) {
+    // The route replaces all vitals, so the others are carried over.
+    const rows: Json[] = await c.api("GET", `/queue?chamberId=${q(d.chamberId)}`);
+    const row = rows.find((r) => r.id === d.id);
+    if (!row) return say("এই রোগী আর আজকের সিরিয়ালে নেই।", { ok: false });
+    const vitalsJson = { ...(row.vitalsJson ?? {}), ...(d.bp ? { bp: d.bp } : {}), ...(d.pulse ? { pulse: String(d.pulse) } : {}) };
+    await c.api("PATCH", `/queue/${d.id}`, { vitalsJson });
+    return say("লিখে রেখেছি।", { changed: true, patient: row.patient });
+  },
+  async collect_fee(c, d) {
+    await c.api("POST", "/visit-fees/collect", d);
+    return say(`${n(d.feeBdt)} টাকা জমা হয়েছে।`, { changed: true });
+  },
+  async book_appointment(c, { when, ...d }) {
+    await c.api("POST", "/appointments", d);
+    return say(`${when} অ্যাপয়েন্টমেন্ট দেওয়া হয়েছে।`, { changed: true });
+  },
+};
+
+const ERRORS: [RegExp, string][] = [
+  [/locked/i, "এই সুবিধাটি আপনার জন্য বন্ধ রাখা আছে।"],
+  [/already has an appointment/i, "ওই দিন এই রোগীর অ্যাপয়েন্টমেন্ট আগেই দেওয়া আছে।"],
+  [/already on today's queue/i, "এই রোগী আগেই আজকের সিরিয়ালে আছেন।"],
+  [/already collected/i, "ভিজিটের টাকা আগেই জমা হয়েছে।"],
+  [/queue has just changed|no longer waiting/i, "এর মধ্যে সিরিয়াল বদলে গেছে। আরেকবার বলুন।"],
+  [/paused/i, "এখন বিরতি চলছে। আগে বিরতি শেষ করুন।"],
+  [/Choose a doctor|Pick which doctor/i, "এই চেম্বারে একাধিক ডাক্তার আছেন। কাজটি পর্দা থেকে করুন।"],
+  [/already closed/i, "আজকের হিসাব বন্ধ হয়ে গেছে।"],
+];
+
+async function guarded(fn: () => Promise<Outcome>): Promise<Outcome> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof Stop) return e.out;
+    if (e instanceof ApiError) {
+      const known = ERRORS.find(([re]) => re.test(e.message))?.[1];
+      const reply = known ?? (e.status === 403 ? "এই কাজের অনুমতি আপনার নেই।" : e.status === 401 ? "আবার লগইন করুন।" : "কাজটি করা গেল না।");
+      return say(reply, { ok: false, items: known ? undefined : [e.message] });
+    }
+    throw e;
+  }
+}
+
+export const hasHandler = (code: string) => code in HANDLERS;
+export const act = (code: string, c: Ctx) => guarded(() => HANDLERS[code](c));
+export const run = (plan: Plan, c: Pick<Ctx, "api">) => guarded(() => RUN[plan.code](c, plan.data));

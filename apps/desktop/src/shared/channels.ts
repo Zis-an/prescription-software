@@ -29,6 +29,9 @@ export const IpcChannels = {
   LOCAL_AI_STATUS: "clinical-os:local-ai-status",
   /** Local Ollama chat (assistant layer). */
   LOCAL_LLM_ASK: "clinical-os:local-llm-ask",
+  /** Bangla voice assistant models on this computer. */
+  VOICE_START: "clinical-os:voice-start",
+  VOICE_CALL: "clinical-os:voice-call",
 } as const;
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels];

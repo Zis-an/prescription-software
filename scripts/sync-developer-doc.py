@@ -50,6 +50,12 @@ KNOWN_MODULES: list[dict[str, str]] = [
         "maturity": "Implemented (Phase 0)",
     },
     {
+        "name": "voice-service",
+        "path": "apps/voice-service",
+        "role": "Bangla voice assistant models: Zipformer hearing, Gemma 4 E4B understanding, Indic Tiny TTS speech",
+        "maturity": "Implemented (first version)",
+    },
+    {
         "name": "web-admin",
         "path": "apps/web-admin",
         "role": "SUPER_ADMIN / ADMIN / company staff panel (users, chambers, doctor journey, calls, tickets, billing)",

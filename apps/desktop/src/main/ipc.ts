@@ -23,6 +23,7 @@ import { getSessionToken, setSessionToken } from "./session-token";
 import { ensureLocalLlm, getLocalLlmStatus, localLlmAsk } from "./llm-local";
 import { dictateOnceDesktop, localDictateStatus, stopDesktopDictate } from "./speech";
 import { getLocalSttStatus } from "./speech-local";
+import { callVoiceLocal, startVoiceLocal } from "./voice-local";
 import { checkForUpdates, getUpdateState } from "./updater";
 
 /** Updated by renderer sync-engine via reportSyncStatus */
@@ -177,6 +178,9 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
       keyFingerprint: localDbKeyFingerprint(),
     };
   });
+
+  ipcMain.handle(IpcChannels.VOICE_START, () => startVoiceLocal());
+  ipcMain.handle(IpcChannels.VOICE_CALL, (_event, route: string, body: unknown) => callVoiceLocal(route, body));
 
   ipcMain.handle(IpcChannels.SESSION_TOKEN_GET, async (_event, name: string) => getSessionToken(name));
   ipcMain.handle(IpcChannels.SESSION_TOKEN_SET, async (_event, name: string, token: string | null) =>

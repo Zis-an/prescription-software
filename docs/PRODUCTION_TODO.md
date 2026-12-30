@@ -1,10 +1,20 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. The queue voice now uses a natural Bangla voice made by the API (new package `msedge-tts` and `apps/api/assets/names`).
+Last updated: 2026-12-30. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Bangla voice assistant — `feat/bangla-voice-assistant`
+
+- [ ] Apply migration `20261230210000_voice_memory` before starting the new API.
+- [ ] For browser users, run `apps/voice-service/server.py` (Python 3.12, `requirements.txt`, Ollama, `setup_models.py`, about 7 GB of models, GPU recommended) as a supervised service. There is no Docker image for it yet. Without it only desktops with local models show the assistant.
+- [ ] Set `VOICE_SERVICE_URL` and `VOICE_SERVICE_TOKEN` (16+ characters) on the API and the same token on the service. Keep the service and Ollama on a private network.
+- [ ] Allow a proxy timeout of at least 120 seconds for `/voice/turn` while the model warms up.
+- [ ] Leave `VOICE_SERVER_WAKE` off unless the server can take every sentence heard in clinics.
+- [ ] Publish the doctor, assistant and admin panels over HTTPS (the microphone needs it) and a Windows desktop release.
+- [ ] Check that the model credits show in the assistant panel, and mention voice processing in the privacy terms.
 
 ### Natural Bangla queue voice
 
