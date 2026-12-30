@@ -206,7 +206,11 @@ export function ChambersPage() {
             <input value={clinicName} onChange={(e) => setClinicName(e.target.value)} required />
           </label>
         </div>
-        <button type="submit" disabled={clinicBusy}>{clinicBusy ? "Saving…" : "Save clinic name"}</button>
+        <div className="actions-row">
+          <button type="submit" className="btn btn-primary" disabled={clinicBusy}>
+            {clinicBusy ? "Saving…" : "Save clinic name"}
+          </button>
+        </div>
       </form>
 
       <form className="card chambers-create" onSubmit={(e) => void onSubmit(e)}>
