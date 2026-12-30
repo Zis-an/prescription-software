@@ -601,8 +601,10 @@ function stripSignature(html: string): string {
 }
 
 export function normalizeConfig(raw: unknown): PrintProfileConfig {
-  const d = defaultConfig();
   const r = obj(raw);
+  // The profile every doctor starts with is stored as a mark: the standard layout on the chamber's paper.
+  if (r.auto === true) return builtInConfig(String(obj(r.page).paper ?? ""));
+  const d = defaultConfig();
   const p = obj(r.page);
   const pt = obj(r.patient);
   const bd = obj(r.body);

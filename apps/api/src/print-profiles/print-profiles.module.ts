@@ -25,6 +25,7 @@ import { assertChamberAccess, isPlatformOperator } from "../common/clinic-scope"
 import { PrismaService } from "../prisma/prisma.service";
 import { assertFeature } from "../org/feature-locks";
 import { loadEffectiveOrgControls } from "../org/org.module";
+import { firstProfile, isOutdated, isUntouched } from "./first-profile";
 
 /** Images are stored inline as data URLs; keep a profile under 3 MB. */
 const MAX_CONFIG_BYTES = 3_000_000;
@@ -90,16 +91,44 @@ export class PrintProfilesService {
   /**
    * The doctor's profiles, defaults first. For one chamber, the profile the
    * admin set for everyone there (`doctorId` null) follows the doctor's own.
+   * A doctor with neither gets their first profile here, so everyone has one
+   * from the first sign-in, in every chamber they join.
    */
   async list(actor: Actor, chamberId?: string) {
     if (chamberId) await this.assertChamberAccess(actor, chamberId);
-    const own = await this.prisma.printProfile.findMany({
-      where: { doctorId: actor.id, ...(chamberId ? { chamberId } : {}) },
-      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
-      select: SELECT,
-    });
+    const mine = () =>
+      this.prisma.printProfile.findMany({
+        where: { doctorId: actor.id, ...(chamberId ? { chamberId } : {}) },
+        orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+        select: SELECT,
+      });
+    let own = await mine();
     const shared = chamberId ? await this.chamberDefault(chamberId) : null;
+    if (chamberId && actor.role === Role.DOCTOR && (await this.keepFirstProfile(actor.id, chamberId, own, !!shared))) own = await mine();
     return shared ? [...own, shared] : own;
+  }
+
+  /** Makes the first profile, or brings an untouched one in line with the chamber. True when something changed. */
+  private async keepFirstProfile(doctorId: string, chamberId: string, own: { id: string; name: string; config: unknown; createdAt: Date; updatedAt: Date }[], hasShared: boolean) {
+    const untouched = own.filter(isUntouched);
+    if (own.length ? !untouched.length : hasShared) return false;
+    const chamber = await this.prisma.chamber.findUnique({ where: { id: chamberId }, select: { name: true, paperDefault: true, isActive: true } });
+    if (!chamber?.isActive) return false;
+    const { name, config } = firstProfile(chamber);
+    if (own.length) {
+      const old = untouched.filter((p) => isOutdated(p, chamber));
+      // `updatedAt` stays, so it still counts as untouched; matched too, so an edit made meanwhile is not lost.
+      for (const p of old) await this.prisma.printProfile.updateMany({ where: { id: p.id, updatedAt: p.updatedAt }, data: { name, config, updatedAt: p.updatedAt } });
+      return old.length > 0;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      // The app asks from several places at once when it opens.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`print-profile:${doctorId}:${chamberId}`}, 0))`;
+      if (await tx.printProfile.count({ where: { doctorId, chamberId } })) return;
+      const now = new Date();
+      await tx.printProfile.create({ data: { doctorId, chamberId, name, config, isDefault: true, createdAt: now, updatedAt: now } });
+    });
+    return true;
   }
 
   private chamberDefault(chamberId: string) {
@@ -216,7 +245,15 @@ export class PrintProfilesService {
     // One doctor's signature must never print for the others.
     const config = { ...(source.config as Prisma.JsonObject) };
     delete config.signature;
+    // Doctors who never changed their first profile have not chosen one: they get the shared one.
+    const untouched = (
+      await this.prisma.printProfile.findMany({
+        where: { chamberId: dto.chamberId, doctorId: { not: null }, config: { path: ["auto"], equals: true } },
+        select: { id: true, config: true, createdAt: true, updatedAt: true },
+      })
+    ).filter(isUntouched);
     await this.prisma.$transaction([
+      ...untouched.map((p) => this.prisma.printProfile.deleteMany({ where: { id: p.id, updatedAt: p.updatedAt } })),
       this.prisma.printProfile.deleteMany({ where: { chamberId: dto.chamberId, doctorId: null } }),
       this.prisma.printProfile.create({
         data: {

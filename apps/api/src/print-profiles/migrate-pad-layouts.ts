@@ -5,11 +5,13 @@
  *   npm run print-profiles:migrate -- --dry-run   list what would be created
  *   npm run print-profiles:migrate                create them
  *
- * A doctor who already has a profile in a chamber keeps it. What was moved is
+ * A doctor who already has a profile in a chamber keeps it, unless it is the
+ * untouched one every doctor gets: the page setting takes its place. What was moved is
  * remembered in `org_settings`, so running it again never brings back a profile
  * the doctor deleted. `padLayout` itself is left as it was.
  */
 import { type Prisma, PrismaClient, Role } from "@prisma/client";
+import { isUntouched } from "./first-profile";
 import { profileFromPadLayout } from "./pad-layout";
 
 const DONE_KEY = "print-profiles.pad-layout.v1";
@@ -33,7 +35,12 @@ export async function migratePadLayouts(prisma: PrismaClient, dryRun: boolean) {
     for (const { chamber } of d.chambers) {
       const pair = `${d.id}:${chamber.id}`;
       if (done.has(pair)) continue;
-      const own = await prisma.printProfile.count({ where: { doctorId: d.id, chamberId: chamber.id } });
+      const rows = await prisma.printProfile.findMany({
+        where: { doctorId: d.id, chamberId: chamber.id },
+        select: { id: true, config: true, createdAt: true, updatedAt: true },
+      });
+      const untouched = rows.filter(isUntouched).map((p) => p.id);
+      const own = rows.length - untouched.length;
       if (own === 0) created.push(`${d.fullName} · ${chamber.name}`);
       if (dryRun) continue;
       done.add(pair);
@@ -41,6 +48,7 @@ export async function migratePadLayouts(prisma: PrismaClient, dryRun: boolean) {
       // The profile and its mark together: stopping half-way leaves nothing to repair.
       await prisma.$transaction(async (tx) => {
         if (own === 0) {
+          await tx.printProfile.deleteMany({ where: { id: { in: untouched } } });
           await tx.printProfile.create({
             data: {
               doctorId: d.id,

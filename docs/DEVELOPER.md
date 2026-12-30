@@ -173,7 +173,7 @@ Full workflow: [`docs/BRANCHING.md`](./BRANCHING.md).
 | Header EN/BN + print locale | Done — AppShell + `printData({ locale })` |
 | Handwritten signature | Done — Patient bar → `padPrint` / profiles |
 | Groups / templates / drafts / RxContentV2 | Done — Zaman editor; drafts sync across devices, offline included |
-| Print profiles (chamber paper) | Done — primary print path. QR field is drawn in the app. Admin can set a chamber default profile and manage any doctor's own profiles from Chambers. Old Page Setting moves over with `npm run print-profiles:migrate` in `apps/api`. |
+| Print profiles (chamber paper) | Done — primary print path. Every doctor has one: `GET /print-profiles?chamberId=` creates “<chamber> profile” as the default when the doctor has none there and the admin set no shared one (`first-profile.ts`). Until the doctor changes it, it follows the chamber's name and paper, and a shared profile set by an admin replaces it. QR field is drawn in the app. Admin can set a chamber default profile and manage any doctor's own profiles from Chambers. Old Page Setting moves over with `npm run print-profiles:migrate` in `apps/api`. |
 | Offline save / print / later sync | Done — same outbox as classic workbench |
 | CDSS / allergy override | Partial — editor `rxSafety` (align further with classic `cdss` later) |
 | WhatsApp / next-patient after sign | Later — still classic-oriented product flags |
@@ -729,6 +729,7 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-31 | Every doctor gets a default print profile named after their chamber |
 | 2026-12-31 | Rx editor: ⓘ beside the patient's name opens their information; a found patient's previous prescriptions show before the visit starts |
 | 2026-12-30 | A doctor's patient search lists the same patients as the Patients list |
 | 2026-12-30 | Doctors open and sync only their own patients and today's serials in their chambers |

@@ -30,6 +30,11 @@ describe("built-in layout", () => {
     assert.equal(builtInConfig("a5").page.paper, "A5");
     assert.equal(builtInConfig(undefined).page.paper, "A5");
   });
+
+  it("is what a doctor's first profile opens as, without its mark", () => {
+    assert.deepEqual(normalizeConfig({ version: 5, auto: true, page: { paper: "A4" } }), builtInConfig("a4"));
+    assert.deepEqual(normalizeConfig({ version: 5, auto: true, page: { paper: "A5" } }), builtInConfig("a5"));
+  });
 });
 
 describe("signature section", () => {
