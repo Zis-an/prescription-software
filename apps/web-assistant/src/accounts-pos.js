@@ -1,5 +1,9 @@
 /** Desktop assistant visit-fee POS. Hidden in the browser panel. */
 
+import { printSlip, readyPrinter } from "../../shared/pos-printer.mjs";
+import { storedReceiptLines } from "../../shared/receipt.mjs";
+import { mountPrinterSetup } from "./printer-setup.js";
+
 function isElectronShell() {
   return !!window.clinicalOSDesktop;
 }
@@ -16,46 +20,7 @@ function esc(value) {
     .replace(/"/g, "&quot;");
 }
 
-function receiptHtml(row) {
-  const paid = new Date(row.paidAt);
-  const voided = row.status === "VOID";
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8" /><title>${esc(row.invoiceNo)}</title>
-    <style>body{font-family:sans-serif;margin:16px} td{padding:6px 0;border-bottom:1px solid #ddd} table{width:100%} .void{color:#9b1c1c;font-weight:700}</style>
-    </head><body>
-    <h1>${esc(row.chamber?.name || "Chamber")}</h1>
-    <p>Visit fee invoice · ${esc(row.invoiceNo)}</p>
-    ${voided ? `<p class="void">VOID${row.voidReason ? " · " + esc(row.voidReason) : ""}</p>` : ""}
-    <p>${esc(row.doctor?.fullName || "")}</p>
-    <table>
-      <tr><td>Patient</td><td>${esc(row.patient?.name || "")}</td></tr>
-      <tr><td>Serial</td><td>${esc(row.serial ?? "—")}</td></tr>
-      <tr><td>Visit fee</td><td>${money(row.feeBdt)}</td></tr>
-      <tr><td>Cash received</td><td>${money(row.tenderedBdt)}</td></tr>
-      <tr><td>Change returned</td><td>${money(row.changeBdt)}</td></tr>
-      <tr><td>Collected by</td><td>${esc(row.collectedBy?.fullName || "")}</td></tr>
-      <tr><td>Time</td><td>${esc(paid.toLocaleString())}</td></tr>
-    </table>
-    </body></html>`;
-}
-
-function printReceipt(row) {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText =
-    "position:fixed;right:0;bottom:0;width:420px;height:640px;border:0;opacity:0;pointer-events:none";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc) {
-    frame.remove();
-    throw new Error("Could not open invoice print view");
-  }
-  doc.open();
-  doc.write(receiptHtml(row));
-  doc.close();
-  frame.contentWindow?.focus();
-  frame.contentWindow?.print();
-  window.setTimeout(() => frame.remove(), 1500);
-}
+const printReceipt = (row) => printSlip(storedReceiptLines(row), row.invoiceNo);
 
 export function mountAssistantAccounts({ api, getChamberId, getLocale, t, features = () => ({}) }) {
   const card = document.getElementById("accounts-pos");
@@ -64,6 +29,9 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     card.hidden = true;
     return { refresh: async () => {} };
   }
+
+  const printer = document.getElementById("pos-printer");
+  const paintPrinter = printer ? mountPrinterSetup(printer, (key) => t(getLocale(), key)) : () => {};
 
   const state = { desk: null, doctorId: "", picked: null, busy: false };
 
@@ -131,7 +99,7 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
       btn.addEventListener("click", async () => {
         try {
           const rec = await api(`/visit-fees/receipts/${encodeURIComponent(btn.dataset.reprint)}`);
-          printReceipt(rec);
+          await printReceipt(rec);
         } catch (ex) {
           alert(ex instanceof Error ? ex.message : "Could not print invoice");
         }
@@ -196,6 +164,7 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     if (!chamberId || !state.picked || state.busy) return;
     state.busy = true;
     if (els.collect) els.collect.disabled = true;
+    await readyPrinter();
     try {
       const receipt = await api("/visit-fees/collect", {
         method: "POST",
@@ -208,7 +177,7 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
         }),
       });
       try {
-        printReceipt(receipt);
+        await printReceipt(receipt);
       } catch (printErr) {
         alert(
           `Invoice ${receipt.invoiceNo} saved. Print failed: ${
@@ -242,5 +211,5 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     }
   });
 
-  return { refresh };
+  return { refresh, relabel: paintPrinter };
 }
