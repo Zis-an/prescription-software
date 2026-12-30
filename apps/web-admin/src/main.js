@@ -704,6 +704,7 @@ document.querySelectorAll("aside .nav").forEach((btn) => {
     if (view === "library") await renderLibrary();
     if (view === "sync") await renderSyncConflicts();
     if (view === "audit") await renderAudit();
+    paintAdminLang(document.body);
   });
 });
 
@@ -952,6 +953,7 @@ function openAdminModal({ title, subtitle = "", bodyHtml, wide = false }) {
   });
   document.addEventListener("keydown", adminModalOnKey);
   document.body.appendChild(modal);
+  paintAdminLang(modal);
   modal.querySelector("input, select, textarea, button")?.focus?.();
   return modal;
 }

@@ -756,37 +756,58 @@ function walk(root) {
   for (const node of texts) translateNodeText(node);
 }
 
+function setText(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
 export function applyAdminChrome() {
   const lang = getAdminLang();
   const titles = VIEW_TITLE[lang] || VIEW_TITLE.en;
   const groups = NAV_GROUP[lang] || NAV_GROUP.en;
-  document.documentElement.lang = lang === "bn" ? "bn" : "en";
-  document.title = lang === "bn" ? "ক্লিনিক্যাল ওএস — অ্যাডমিন" : "Clinical OS — Admin";
+  const htmlLang = lang === "bn" ? "bn" : "en";
+  if (document.documentElement.lang !== htmlLang) document.documentElement.lang = htmlLang;
+  const title = lang === "bn" ? "ক্লিনিক্যাল ওএস — অ্যাডমিন" : "Clinical OS — Admin";
+  if (document.title !== title) document.title = title;
   document.querySelectorAll("aside .nav").forEach((btn) => {
-    const title = titles[btn.dataset.view];
-    if (title) btn.textContent = title;
+    const label = titles[btn.dataset.view];
+    if (label) setText(btn, label);
   });
   const groupEls = [...document.querySelectorAll("aside .nav-group")];
   const groupKeys = ["start", "company", "clinic", "medicines", "help"];
   groupEls.forEach((el, i) => {
-    if (groups[groupKeys[i]]) el.textContent = groups[groupKeys[i]];
+    if (groups[groupKeys[i]]) setText(el, groups[groupKeys[i]]);
   });
   const logout = document.getElementById("logout");
-  if (logout) logout.textContent = lang === "bn" ? BN["Log out"] : "Log out";
+  if (logout) setText(logout, lang === "bn" ? BN["Log out"] : "Log out");
   document.querySelectorAll(".lang-switch").forEach((el) => {
-    el.setAttribute("aria-label", lang === "bn" ? BN.Language : "Language");
+    const label = lang === "bn" ? BN.Language : "Language";
+    if (el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
   });
 }
 
+let langObserver = null;
+let paintQueued = false;
+
 export function paintAdminLang(root = document.body) {
-  applyAdminChrome();
-  if (getAdminLang() !== "bn" || !root) return;
+  if (painting) return;
   painting = true;
+  langObserver?.disconnect();
   try {
-    walk(root);
+    applyAdminChrome();
+    if (getAdminLang() === "bn" && root) walk(root);
   } finally {
     painting = false;
+    langObserver?.observe(document.documentElement, { childList: true, subtree: true });
   }
+}
+
+function queueAdminPaint() {
+  if (paintQueued || painting || getAdminLang() !== "bn") return;
+  paintQueued = true;
+  requestAnimationFrame(() => {
+    paintQueued = false;
+    paintAdminLang(document.body);
+  });
 }
 
 export function installAdminLangHooks() {
@@ -796,10 +817,7 @@ export function installAdminLangHooks() {
   const nativeAlert = window.alert.bind(window);
   window.confirm = (msg) => nativeConfirm(translateAdminText(plainAdminMessage(msg)));
   window.alert = (msg) => nativeAlert(translateAdminText(plainAdminMessage(msg)));
-  const obs = new MutationObserver(() => {
-    if (painting || getAdminLang() !== "bn") return;
-    paintAdminLang(document.body);
-  });
-  obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  langObserver = new MutationObserver(() => queueAdminPaint());
+  langObserver.observe(document.documentElement, { childList: true, subtree: true });
   paintAdminLang(document.body);
 }
