@@ -4,10 +4,10 @@
  */
 
 import { authFetch, clearAuth, getSession, getToken } from "../api/client";
-import { applyPullToEhr, hydrateEhr } from "../lib/ehr";
+import { applyPullToEhr, dropSharedEhr, hasEhr, hydrateEhr, keepWaitingRx } from "../lib/ehr";
 import { recordError } from "../lib/errorJournal";
 import { getOrgPublicCached } from "../lib/orgControls";
-import { afterPush, claimOps, opsFor, type OutboxOp } from "./outboxRules";
+import { afterPush, claimOps, opsFor, pushBatch, type OutboxOp } from "./outboxRules";
 
 const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
 const META_KEY = "clinicalos.sync.meta.v1";
@@ -36,8 +36,8 @@ let outboxHydrated = false;
 let hydrateBuffer: SyncOp[] = [];
 let hydrateInFlight: Promise<SyncOp[]> | null = null;
 let flushing = false;
-let started = false;
-let intervalId: number | null = null;
+let users = 0;
+let stopSync: (() => void) | null = null;
 
 let status: SyncStatus = {
   state: "offline",
@@ -78,13 +78,17 @@ function loadOutbox(): SyncOp[] {
   }
 }
 
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage full */
+  }
+}
+
 function saveOutbox(items: SyncOp[]) {
   outboxCache = items.slice();
-  try {
-    localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
-  } catch {
-    /* ignore */
-  }
+  store(OUTBOX_KEY, JSON.stringify(items));
   if (hasDesktopDb()) {
     void window.clinicalOSDesktop!.localDbSetOutbox(
       items.map((op) => ({
@@ -150,24 +154,29 @@ const signedInDoctor = () => getSession()?.doctor?.id;
 /** The signed-in doctor's waiting ops. Another doctor's stay in the outbox until they sign in. */
 const myOps = () => opsFor(loadOutbox(), signedInDoctor());
 
+/** Each doctor has their own cursor and conflict notes on a shared computer. */
+const mine = (key: string) => `${key}.${signedInDoctor() || "none"}`;
+
 function loadMeta(): Record<string, unknown> {
   try {
-    return JSON.parse(localStorage.getItem(META_KEY) || "{}") as Record<string, unknown>;
+    return JSON.parse(localStorage.getItem(mine(META_KEY)) || "{}") as Record<string, unknown>;
   } catch {
     return {};
   }
 }
 
 function saveMeta(meta: Record<string, unknown>) {
-  localStorage.setItem(META_KEY, JSON.stringify(meta));
-  void window.clinicalOSDesktop?.localDbSet?.(META_KEY, JSON.stringify(meta));
+  const key = mine(META_KEY);
+  store(key, JSON.stringify(meta));
+  void window.clinicalOSDesktop?.localDbSet?.(key, JSON.stringify(meta));
 }
 
 async function hydrateMeta() {
+  const key = mine(META_KEY);
   if (window.clinicalOSDesktop?.localDbGet) {
     try {
-      const raw = await window.clinicalOSDesktop.localDbGet(META_KEY);
-      if (raw) localStorage.setItem(META_KEY, raw);
+      const raw = await window.clinicalOSDesktop.localDbGet(key);
+      if (raw) store(key, raw);
     } catch {
       /* ignore */
     }
@@ -177,7 +186,7 @@ async function hydrateMeta() {
 
 function loadConflicts(): Array<Record<string, unknown>> {
   try {
-    return JSON.parse(localStorage.getItem(CONFLICTS_KEY) || "[]") as Array<
+    return JSON.parse(localStorage.getItem(mine(CONFLICTS_KEY)) || "[]") as Array<
       Record<string, unknown>
     >;
   } catch {
@@ -187,8 +196,9 @@ function loadConflicts(): Array<Record<string, unknown>> {
 
 function saveConflicts(rows: Array<Record<string, unknown>>) {
   const trimmed = rows.slice(0, 40);
-  localStorage.setItem(CONFLICTS_KEY, JSON.stringify(trimmed));
-  void window.clinicalOSDesktop?.localDbSet?.(CONFLICTS_KEY, JSON.stringify(trimmed));
+  const key = mine(CONFLICTS_KEY);
+  store(key, JSON.stringify(trimmed));
+  void window.clinicalOSDesktop?.localDbSet?.(key, JSON.stringify(trimmed));
 }
 
 function rememberConflicts(rows: Array<Record<string, unknown>>) {
@@ -202,8 +212,8 @@ function rememberConflicts(rows: Array<Record<string, unknown>>) {
 function emit() {
   status.pendingOps = myOps().length;
   const meta = loadMeta();
-  if (typeof meta.lastSyncedAt === "string") status.lastSyncedAt = meta.lastSyncedAt;
-  if (typeof meta.lastPullAt === "string") status.lastPullAt = meta.lastPullAt;
+  status.lastSyncedAt = typeof meta.lastSyncedAt === "string" ? meta.lastSyncedAt : null;
+  status.lastPullAt = typeof meta.lastPullAt === "string" ? meta.lastPullAt : null;
   status.lastConflicts = loadConflicts().filter(
     (c) => c.resolution === "server_wins" || c.resolution === "dead_letter"
   ).length;
@@ -238,6 +248,8 @@ export function pendingPrescriptionSign(id: string): boolean {
   if (!id) return false;
   return loadOutbox().some((op) => op.type === "prescription.sign" && String(op.payload?.id || "") === id);
 }
+
+keepWaitingRx((id) => myOps().some((op) => op.type === "prescription.sign" && String(op.payload?.id || "") === id));
 
 export function enqueue(type: string, payload: Record<string, unknown>): string {
   return enqueueMany([{ type, payload }])[0];
@@ -329,8 +341,12 @@ async function pull(depth = 0): Promise<{
   status.message = "Pulling server changes…";
   emit();
 
+  const owner = signedInDoctor();
+  await hydrateEhr();
+  if (signedInDoctor() !== owner) return { pulled: false, reason: "other-doctor" };
   const meta = loadMeta();
-  const since = String(meta.pullCursor || meta.lastPullAt || "");
+  // The local copy was cleared: start over instead of carrying on from the old cursor.
+  const since = hasEhr() ? String(meta.pullCursor || meta.lastPullAt || "") : "";
   const qs = since ? `?since=${encodeURIComponent(since)}&take=100` : "?take=100";
 
   try {
@@ -364,7 +380,8 @@ async function pull(depth = 0): Promise<{
       if (op.type === "prescription.sign" && p.id) pendingKeys.add(`rx:${p.id}`);
     });
 
-    await hydrateEhr();
+    // Another doctor signed in meanwhile: this answer is not theirs to keep.
+    if (signedInDoctor() !== owner) return { pulled: false, reason: "other-doctor" };
     const applied = applyPullToEhr(body, pendingKeys);
     if (body.conflicts?.length) rememberConflicts(body.conflicts);
     if (applied.conflicts.length) rememberConflicts(applied.conflicts);
@@ -404,14 +421,25 @@ async function pull(depth = 0): Promise<{
   }
 }
 
-export async function flush(): Promise<{
+type FlushResult = {
   flushed: number;
   remaining: number;
   deferred?: boolean;
   error?: string;
   conflicts?: unknown[];
   pull?: Awaited<ReturnType<typeof pull>>;
-}> {
+  more?: boolean;
+};
+
+export async function flush(): Promise<FlushResult> {
+  const result = await flushOnce();
+  // A long outbox goes out in several pushes.
+  if (!result.more) return result;
+  const next = await flush();
+  return { ...next, flushed: result.flushed + next.flushed };
+}
+
+async function flushOnce(): Promise<FlushResult> {
   if (flushing) {
     return { flushed: 0, remaining: myOps().length, deferred: true };
   }
@@ -419,8 +447,10 @@ export async function flush(): Promise<{
   try {
     await hydrateOutbox();
     await hydrateMeta();
+    await dropSharedEhr();
     const owner = signedInDoctor();
-    const items = myOps();
+    const waiting = myOps();
+    const items = pushBatch(waiting);
 
     if (!items.length) {
       const pullResult = await pull();
@@ -496,7 +526,7 @@ export async function flush(): Promise<{
 
     const body = (await res.json()) as {
       ackedIds?: string[];
-      errors?: Array<{ id: string; message: string }>;
+      errors?: Array<{ id: string; message: string; held?: boolean }>;
       conflicts?: Array<Record<string, unknown>>;
       serverTime?: string;
     };
@@ -504,7 +534,8 @@ export async function flush(): Promise<{
     const failedMap = new Map((body.errors || []).map((e) => [e.id, e.message]));
 
     // Read the outbox again: ops added while the push was running must stay.
-    const after = afterPush(loadOutbox(), new Set(items.map((op) => op.id)), acked, failedMap, MAX_ATTEMPTS);
+    const held = new Set((body.errors || []).filter((e) => e.held).map((e) => e.id));
+    const after = afterPush(loadOutbox(), new Set(items.map((op) => op.id)), acked, failedMap, MAX_ATTEMPTS, held);
     const dead = after.dead.map((op) => ({
       opId: op.id,
       type: op.type,
@@ -512,6 +543,10 @@ export async function flush(): Promise<{
       resolution: "dead_letter",
     }));
 
+    if (signedInDoctor() !== owner) {
+      saveOutbox(after.remaining);
+      return { flushed: acked.size, remaining: myOps().length, deferred: true };
+    }
     if (dead.length) rememberConflicts(dead);
     if (body.conflicts?.length) rememberConflicts(body.conflicts);
     saveOutbox(after.remaining);
@@ -533,6 +568,11 @@ export async function flush(): Promise<{
         ? `Online · synced (${body.conflicts.length} conflict note(s))`
         : "Online · synced";
     emit();
+
+    // Go on only when this whole push landed, so later ops never overtake earlier ones.
+    if (waiting.length > items.length && acked.size === items.length) {
+      return { flushed: acked.size, remaining: remaining.length, more: true };
+    }
 
     const pullResult = await pull();
     return {
@@ -595,32 +635,36 @@ export function labelForChip(s?: SyncStatus): string {
 }
 
 export function start(intervalMs = 8000): () => void {
-  if (started) {
-    return () => {
-      if (intervalId != null) window.clearInterval(intervalId);
-      started = false;
+  users += 1;
+  if (!stopSync) {
+    // Await hydrate before first flush so SQLite cannot race past in-memory enqueue.
+    void Promise.all([hydrateOutbox(), hydrateMeta()]).then(() => flush());
+    const intervalId = window.setInterval(() => {
+      if (!outboxHydrated) return;
+      void flush();
+    }, intervalMs);
+    const onOnline = () => void flush();
+    const onOffline = () => {
+      status.state = "offline";
+      status.apiReachable = false;
+      status.message = `Offline · ${myOps().length} pending`;
+      emit();
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    stopSync = () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
     };
   }
-  started = true;
-  // Await hydrate before first flush so SQLite cannot race past in-memory enqueue.
-  void Promise.all([hydrateOutbox(), hydrateMeta()]).then(() => flush());
-  intervalId = window.setInterval(() => {
-    if (!outboxHydrated) return;
-    void flush();
-  }, intervalMs);
-  const onOnline = () => void flush();
-  const onOffline = () => {
-    status.state = "offline";
-    status.apiReachable = false;
-    status.message = `Offline · ${myOps().length} pending`;
-    emit();
-  };
-  window.addEventListener("online", onOnline);
-  window.addEventListener("offline", onOffline);
+  let stopped = false;
   return () => {
-    if (intervalId != null) window.clearInterval(intervalId);
-    window.removeEventListener("online", onOnline);
-    window.removeEventListener("offline", onOffline);
-    started = false;
+    if (stopped) return;
+    stopped = true;
+    users -= 1;
+    if (users > 0) return;
+    stopSync?.();
+    stopSync = null;
   };
 }

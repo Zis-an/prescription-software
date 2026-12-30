@@ -63,26 +63,34 @@ export async function openClinicForStaff(
   user: { id: string; fullName: string; phone?: string | null },
 ): Promise<string> {
   await ensurePlanCatalog(prisma);
-  let code = "";
-  for (let i = 0; i < 8; i += 1) {
-    code = inviteCode();
-    const clash = await prisma.clinic.findUnique({ where: { inviteCode: code } });
-    if (!clash) break;
-    code = "";
-  }
-  if (!code) throw new BadRequestException("Could not allocate a unique clinic invite code — try again");
-  const clinic = await prisma.clinic.create({
-    data: {
-      name: `${user.fullName.trim() || "Clinic"}'s clinic`,
-      phone: user.phone?.trim() || null,
-      inviteCode: code,
-      ownerUserId: user.id,
-    },
-  });
-  await prisma.user.update({ where: { id: user.id }, data: { clinicId: clinic.id } });
-  const existing = await prisma.subscription.findFirst({ where: { clinicId: clinic.id } });
-  if (!existing) {
-    await prisma.subscription.create({
+  return prisma.$transaction(async (tx) => {
+    // Two logins at once must not open two clinics for one person or one chamber. Rare, so one lock is enough.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('clinic-open', 0))`;
+    const current = await tx.user.findUnique({ where: { id: user.id }, select: { clinicId: true } });
+    if (current?.clinicId) return current.clinicId;
+    const joined = await clinicIdForUserChambers(tx as PrismaService, user.id);
+    if (joined) {
+      await tx.user.update({ where: { id: user.id }, data: { clinicId: joined } });
+      return joined;
+    }
+    let code = "";
+    for (let i = 0; i < 8; i += 1) {
+      code = inviteCode();
+      const clash = await tx.clinic.findUnique({ where: { inviteCode: code } });
+      if (!clash) break;
+      code = "";
+    }
+    if (!code) throw new BadRequestException("Could not allocate a unique clinic invite code — try again");
+    const clinic = await tx.clinic.create({
+      data: {
+        name: `${user.fullName.trim() || "Clinic"}'s clinic`,
+        phone: user.phone?.trim() || null,
+        inviteCode: code,
+        ownerUserId: user.id,
+      },
+    });
+    await tx.user.update({ where: { id: user.id }, data: { clinicId: clinic.id } });
+    await tx.subscription.create({
       data: {
         clinicId: clinic.id,
         planId: FREE_PLAN_ID,
@@ -92,8 +100,8 @@ export async function openClinicForStaff(
         paymentNote: "Free plan",
       },
     });
-  }
-  return clinic.id;
+    return clinic.id;
+  });
 }
 
 /** Doctors and assistants created without a clinic cannot sign in. Fill it from their chambers. */

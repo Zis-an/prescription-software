@@ -1,5 +1,14 @@
 import { Prisma, Role, User } from "@prisma/client";
 
+/** Not shown to assistants. */
+export const CLINICAL_FIELDS = { weightKg: true, heightCm: true, bloodGroup: true, chronicMeds: true, allergies: true, conditions: true } as const;
+
+/** The patient as this caller may see them. */
+export function patientFor<T extends object>(user: Pick<User, "role">, patient: T): T {
+  if (user.role !== Role.ASSISTANT) return patient;
+  return Object.fromEntries(Object.entries(patient).filter(([k]) => !(k in CLINICAL_FIELDS))) as T;
+}
+
 /** Prisma filter: patients this caller may search, open, or prescribe for. Deleted patients are never among them. */
 export function patientWhereFor(user: User): Prisma.PatientWhereInput {
   return { AND: [{ deletedAt: null }, patientAccess(user)] };

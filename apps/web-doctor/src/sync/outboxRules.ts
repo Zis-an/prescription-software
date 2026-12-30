@@ -31,15 +31,30 @@ export function afterPush<T extends OutboxOp>(
   acked: Set<string>,
   failed: Map<string, string>,
   maxAttempts: number,
+  held: Set<string> = new Set(),
 ): { remaining: T[]; dead: T[] } {
   const remaining: T[] = [];
   const dead: T[] = [];
   for (const op of current) {
     if (!sentIds.has(op.id)) remaining.push(op);
+    // Held by a temporary lock on the server: waits for as long as the lock lasts.
+    else if (!acked.has(op.id) && held.has(op.id)) remaining.push({ ...op, lastError: failed.get(op.id) || op.lastError });
     else if (!acked.has(op.id)) {
       const next = { ...op, attempts: (op.attempts || 0) + 1, lastError: failed.get(op.id) || op.lastError };
       (next.attempts >= maxAttempts ? dead : remaining).push(next);
     }
   }
   return { remaining, dead };
+}
+
+/** The oldest ops that fit in one push. The server takes 4 MB; a long offline day can hold more. */
+export function pushBatch<T extends OutboxOp>(ops: T[], maxOps = 200, maxChars = 1_500_000): T[] {
+  const batch: T[] = [];
+  let size = 0;
+  for (const op of ops) {
+    size += JSON.stringify(op.payload).length;
+    if (batch.length && (batch.length >= maxOps || size > maxChars)) break;
+    batch.push(op);
+  }
+  return batch;
 }

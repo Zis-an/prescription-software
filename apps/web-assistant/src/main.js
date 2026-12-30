@@ -65,29 +65,46 @@ function applyOrgBanner() {
   el.className = `show${orgPublic.maintenanceMode ? " maint" : ""}`;
 }
 
+/** Forms being sent: a second click must not register the patient twice. */
+const sending = new Set();
+
 function applyOrgLocks() {
   applyOrgBanner();
   const createBtn = document.querySelector("#create-patient button[type='submit']");
   const addBtn = document.querySelector("#add-form button[type='submit']");
   if (createBtn) {
-    createBtn.disabled = orgPublic.features.patientRegister === false;
+    createBtn.disabled = orgPublic.features.patientRegister === false || sending.has("create-patient");
     createBtn.title =
       orgPublic.features.patientRegister === false
         ? "Patient registration locked by Super Admin"
         : "";
   }
   if (addBtn) {
-    addBtn.disabled = orgPublic.features.queue === false;
+    addBtn.disabled = orgPublic.features.queue === false || sending.has("add-form");
     addBtn.title =
       orgPublic.features.queue === false
         ? "Queue intake locked by Super Admin"
         : "";
   }
   document.querySelectorAll(".voice-mic").forEach((btn) => {
-    if (orgPublic.features.dictation === false) {
-      btn.hidden = true;
-    }
+    btn.hidden = orgPublic.features.dictation === false;
   });
+}
+
+async function sendOnce(id, run) {
+  if (sending.has(id)) return;
+  sending.add(id);
+  applyOrgLocks();
+  try {
+    await run();
+  } finally {
+    sending.delete(id);
+    applyOrgLocks();
+  }
+}
+
+function showError(ex) {
+  if (session.token()) alert(ex instanceof Error ? ex.message : String(ex));
 }
 
 let orgRequest = 0;
@@ -160,7 +177,7 @@ async function api(path, options = {}) {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(err.message || res.statusText);
+    throw new Error((Array.isArray(err.message) ? err.message.join(", ") : err.message) || res.statusText);
   }
   if (res.status === 204) return null;
   const text = await res.text();
@@ -298,8 +315,11 @@ function goLive() {
 let queueAsk = 0;
 async function refreshQueue() {
   const chamberId = document.getElementById("chamber").value;
-  if (!chamberId) return;
   const ask = ++queueAsk;
+  if (!chamberId) {
+    document.getElementById("queue-body").innerHTML = "";
+    return;
+  }
   const rows = await api(`/queue?chamberId=${chamberId}`);
   if (ask !== queueAsk) return; // a newer load is on its way
   const currentLabel = t(uiLocale, "btnCurrent");
@@ -328,11 +348,17 @@ async function refreshQueue() {
   });
   document.querySelectorAll("#queue-body button[data-status]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await api(`/queue/${btn.dataset.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: btn.dataset.status }),
-      });
-      await refreshQueue();
+      btn.disabled = true;
+      try {
+        await api(`/queue/${btn.dataset.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: btn.dataset.status }),
+        });
+      } catch (ex) {
+        showError(ex);
+      }
+      btn.disabled = false;
+      await refreshQueue().catch(() => {});
       await accountsPos.refresh();
     });
   });
@@ -341,13 +367,15 @@ async function refreshQueue() {
 document.getElementById("refresh").addEventListener("click", () => {
   void (async () => {
     await refreshChambers().catch(() => {});
-    await refreshQueue();
+    await refreshQueue().catch(showError);
     await accountsPos.refresh();
   })();
 });
 document.getElementById("chamber").addEventListener("change", () => {
   goLive();
-  void refreshQueue().then(() => accountsPos.refresh());
+  void refreshQueue()
+    .catch(showError)
+    .then(() => accountsPos.refresh());
 });
 
 // Keep chamber list fresh when doctor assigns/de-assigns (web + Electron).
@@ -394,14 +422,27 @@ document.getElementById("ui-locale")?.addEventListener("change", (e) => {
   void refreshQueue().catch(() => {});
 });
 
-async function fillPatients(q) {
+let patientAsk = 0;
+async function fillPatients(q, pick = "") {
   const query = (q || "").trim();
   if (query.length < 2) return;
+  const ask = ++patientAsk;
   const raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
+  if (ask !== patientAsk) return; // a newer search is on its way
   const patients = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
-  document.getElementById("patient").innerHTML = patients
+  const sel = document.getElementById("patient");
+  sel.innerHTML = patients
     .map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.phone || "no phone")}</option>`)
     .join("");
+  if (pick && patients.some((p) => p.id === pick)) sel.value = pick;
+}
+
+function showCreated(created) {
+  document.getElementById("pq").value = created.name;
+  clearTimeout(searchTimer);
+  patientAsk += 1;
+  document.getElementById("patient").innerHTML = `<option value="${esc(created.id)}">${esc(created.name)} · ${esc(created.phone || "no phone")}</option>`;
+  return fillPatients(created.name, created.id).catch(() => {});
 }
 
 let searchTimer;
@@ -424,43 +465,51 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
       "Queue intake is locked by Super Admin";
     return;
   }
-  const fd = new FormData(e.target);
+  const form = e.target;
+  const fd = new FormData(form);
   const msg = document.getElementById("create-msg");
+  if (sending.has("create-patient")) return;
   msg.textContent = "";
-  try {
-    const ageRaw = fd.get("ageYears");
-    const chamberId = document.getElementById("chamber")?.value;
-    if (!chamberId) {
-      msg.textContent = "Pick a chamber first.";
-      return;
+  await sendOnce("create-patient", async () => {
+    try {
+      const ageRaw = fd.get("ageYears");
+      const chamberId = document.getElementById("chamber")?.value;
+      if (!chamberId) {
+        msg.textContent = "Pick a chamber first.";
+        return;
+      }
+      const created = await api("/patients", {
+        method: "POST",
+        body: JSON.stringify({
+          name: fd.get("name"),
+          phone: fd.get("phone") || undefined,
+          ageYears: ageRaw ? Number(ageRaw) : undefined,
+          sex: fd.get("sex") || undefined,
+          chamberId,
+        }),
+      });
+      // The patient exists now. Clearing the form keeps a retry from creating them again.
+      form.reset();
+      void showCreated(created);
+      // Instant doctor visibility: create also assigns today’s serial for this chamber.
+      try {
+        const queued = await api("/queue", {
+          method: "POST",
+          body: JSON.stringify({
+            chamberId,
+            patientId: created.id,
+          }),
+        });
+        msg.textContent = `Created ${created.name} · serial #${queued.serial} — on doctor queue now.`;
+      } catch (ex) {
+        msg.textContent = `Created ${created.name}, but no serial was given: ${ex.message}. Add them to the queue below.`;
+      }
+      await refreshQueue().catch(() => {});
+      await accountsPos.refresh();
+    } catch (ex) {
+      msg.textContent = ex.message;
     }
-    const created = await api("/patients", {
-      method: "POST",
-      body: JSON.stringify({
-        name: fd.get("name"),
-        phone: fd.get("phone") || undefined,
-        ageYears: ageRaw ? Number(ageRaw) : undefined,
-        sex: fd.get("sex") || undefined,
-        chamberId,
-      }),
-    });
-    // Instant doctor visibility: create also assigns today’s serial for this chamber.
-    const queued = await api("/queue", {
-      method: "POST",
-      body: JSON.stringify({
-        chamberId,
-        patientId: created.id,
-      }),
-    });
-    msg.textContent = `Created ${created.name} · serial #${queued.serial} — on doctor queue now.`;
-    document.getElementById("pq").value = created.name;
-    await fillPatients(created.name);
-    e.target.reset();
-    await refreshQueue();
-    await accountsPos.refresh();
-  } catch (ex) {
-    msg.textContent = ex.message;
-  }
+  });
 });
 
 document.getElementById("add-form").addEventListener("submit", async (e) => {
@@ -472,30 +521,33 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
   const patientId = document.getElementById("patient").value;
   const chamberId = document.getElementById("chamber").value;
   if (!patientId) return alert("Select a patient");
-  try {
-    await api("/queue", {
-      method: "POST",
-      body: JSON.stringify({
-        chamberId,
-        patientId,
-        feeBdt: (() => {
-          const raw = String(fd.get("feeBdt") ?? "").trim();
-          if (raw === "") return undefined;
-          const n = Number(raw);
-          return Number.isFinite(n) ? n : undefined;
-        })(),
-        vitalsJson: {
-          bp: fd.get("bp") || undefined,
-          pulse: fd.get("pulse") || undefined,
-        },
-      }),
-    });
-    e.target.reset();
-    await refreshQueue();
-    await accountsPos.refresh();
-  } catch (ex) {
-    alert(ex instanceof Error ? ex.message : "Could not add to queue");
-  }
+  const form = e.target;
+  await sendOnce("add-form", async () => {
+    try {
+      await api("/queue", {
+        method: "POST",
+        body: JSON.stringify({
+          chamberId,
+          patientId,
+          feeBdt: (() => {
+            const raw = String(fd.get("feeBdt") ?? "").trim();
+            if (raw === "") return undefined;
+            const n = Number(raw);
+            return Number.isFinite(n) ? n : undefined;
+          })(),
+          vitalsJson: {
+            bp: fd.get("bp") || undefined,
+            pulse: fd.get("pulse") || undefined,
+          },
+        }),
+      });
+      form.reset();
+      await refreshQueue().catch(() => {});
+      await accountsPos.refresh();
+    } catch (ex) {
+      alert(ex instanceof Error ? ex.message : "Could not add to queue");
+    }
+  });
 });
 
 document.getElementById("save-name-spelling")?.addEventListener("click", () => {

@@ -231,7 +231,7 @@ export function AppShell() {
           ) : null}
         </nav>
         <div className="hdr-tools">
-          <QueueMenu />
+          {org.tourMode || org.features.queue !== false ? <QueueMenu /> : null}
           <SyncMenu sync={sync} onSync={syncNow} />
           <ChamberMenu
             session={session}

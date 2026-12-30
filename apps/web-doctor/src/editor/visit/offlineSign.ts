@@ -7,7 +7,7 @@ import type { SavedRx } from "../store/VisitStore";
 import { newOfflineCodes } from "./offlineCodes";
 import { signPayload } from "./output";
 
-/** Mark today's serial done in the sync outbox (same fields as the classic workbench). */
+/** Mark today's serial done in the sync outbox. The fee stays as the desk has it now. */
 export function enqueueQueueDone(row: QueueRow, patientId: string, chamberId: string | null, now = new Date().toISOString()) {
   enqueue("queue.upsert", {
     id: row.id,
@@ -15,7 +15,6 @@ export function enqueueQueueDone(row: QueueRow, patientId: string, chamberId: st
     patientId,
     serial: row.serial,
     status: "done",
-    feeBdt: row.feeBdt,
     updatedAt: now,
   });
 }

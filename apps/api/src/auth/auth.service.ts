@@ -14,6 +14,7 @@ import { ensurePlanCatalog } from "../billing/plan-catalog";
 import { DEFAULT_CHAMBER_NAME, FREE_PLAN_ID, inviteCode } from "../billing/plan-features";
 import { hashCheckoutToken, newCheckoutToken } from "../billing/sslcommerz";
 import { attachMissingClinic } from "../common/clinic-scope";
+import { phoneForms, sameEmail } from "../common/contact";
 import { RateLimiter } from "../common/rate-limit";
 import { PrismaService } from "../prisma/prisma.service";
 import { BmdcService } from "./bmdc.service";
@@ -51,16 +52,29 @@ export class AuthService {
     };
   }
 
+  /** The account for a phone or email. What was typed exactly wins over another spelling of it. */
+  private async findAccount(phone: string | undefined, email: string | undefined, scope: Prisma.UserWhereInput) {
+    const exact: Prisma.UserWhereInput[] = [];
+    const loose: Prisma.UserWhereInput[] = [];
+    if (email?.trim()) {
+      exact.push({ email: email.trim() });
+      loose.push({ email: sameEmail(email) });
+    }
+    if (phone?.trim()) {
+      exact.push({ phone: phone.trim() });
+      loose.push({ phone: { in: phoneForms(phone) } });
+    }
+    if (!exact.length) return null;
+    return (
+      (await this.prisma.user.findFirst({ where: { ...scope, OR: exact } })) ??
+      (await this.prisma.user.findFirst({ where: { ...scope, OR: loose }, orderBy: { createdAt: "asc" } }))
+    );
+  }
+
   async verifyBmdcPublic(bmdc: string, phone?: string) {
     let expected: string | null | undefined;
     if (phone) {
-      const normalized = this.otp.normalizePhone(phone);
-      const user = await this.prisma.user.findFirst({
-        where: {
-          OR: [{ phone }, { phone: normalized }],
-          role: Role.DOCTOR,
-        },
-      });
+      const user = await this.findAccount(phone, undefined, { role: Role.DOCTOR });
       expected = user?.bmdcNumber;
     }
     return this.bmdc.verify(bmdc, expected);
@@ -73,23 +87,9 @@ export class AuthService {
     // caller pair a victim email with an attacker phone + OTP.
     let user = dto.otp
       ? dto.phone
-        ? await this.prisma.user.findFirst({
-            where: {
-              isActive: true,
-              OR: [{ phone: dto.phone }, ...(phoneNormalized ? [{ phone: phoneNormalized }] : [])],
-            },
-          })
+        ? await this.findAccount(dto.phone, undefined, { isActive: true })
         : null
-      : await this.prisma.user.findFirst({
-          where: {
-            OR: [
-              dto.email ? { email: dto.email } : undefined,
-              dto.phone ? { phone: dto.phone } : undefined,
-              phoneNormalized ? { phone: phoneNormalized } : undefined,
-            ].filter(Boolean) as { email?: string; phone?: string }[],
-            isActive: true,
-          },
-        });
+      : await this.findAccount(dto.phone, dto.email, { isActive: true });
 
     if (!user) throw new UnauthorizedException("Invalid credentials");
     if (dto.otp && dto.email && user.email && dto.email.trim().toLowerCase() !== user.email.toLowerCase()) {
@@ -193,9 +193,9 @@ export class AuthService {
     const existing = await this.prisma.user.findFirst({
       where: {
         OR: [
-          { phone },
-          dto.ownerEmail ? { email: dto.ownerEmail.trim() } : undefined,
-        ].filter(Boolean) as { phone?: string; email?: string }[],
+          { phone: { in: phoneForms(dto.ownerPhone) } },
+          dto.ownerEmail ? { email: sameEmail(dto.ownerEmail) } : undefined,
+        ].filter(Boolean) as Prisma.UserWhereInput[],
       },
     });
     if (existing) throw new BadRequestException("Phone or email already registered");
@@ -242,7 +242,7 @@ export class AuthService {
         data: {
           fullName: dto.ownerFullName.trim(),
           phone,
-          email: dto.ownerEmail?.trim() || null,
+          email: dto.ownerEmail?.trim().toLowerCase() || null,
           passwordHash,
           role: ownerRole,
           bmdcNumber: ownerRole === Role.DOCTOR ? dto.bmdc?.trim() : null,
@@ -376,9 +376,9 @@ export class AuthService {
     const existing = await this.prisma.user.findFirst({
       where: {
         OR: [
-          { phone },
-          dto.email ? { email: dto.email.trim() } : undefined,
-        ].filter(Boolean) as { phone?: string; email?: string }[],
+          { phone: { in: phoneForms(dto.phone) } },
+          dto.email ? { email: sameEmail(dto.email) } : undefined,
+        ].filter(Boolean) as Prisma.UserWhereInput[],
       },
     });
     if (existing) throw new BadRequestException("Phone or email already registered");
@@ -398,7 +398,7 @@ export class AuthService {
         data: {
           fullName: dto.fullName.trim(),
           phone,
-          email: dto.email?.trim() || null,
+          email: dto.email?.trim().toLowerCase() || null,
           passwordHash,
           role,
           clinicId: clinic.id,
@@ -507,7 +507,7 @@ export class AuthService {
         }
         const clash = await this.prisma.user.findFirst({
           where: {
-            email: { equals: email, mode: "insensitive" },
+            email: sameEmail(email),
             id: { not: userId },
           },
           select: { fullName: true, role: true },
@@ -517,7 +517,7 @@ export class AuthService {
             `Email “${email}” is already used by ${clash.fullName} (${clash.role})`
           );
         }
-        data.email = email;
+        data.email = email.toLowerCase();
       }
     }
 

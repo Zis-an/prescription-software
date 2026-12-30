@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. System bug fixes for drafts, clinic login, locks, billing, and PDF.
+Last updated: 2026-12-30. Second round of system bug fixes for sync, sign-in, drafts, and the company desk.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -61,6 +61,16 @@ No migration, seed or setting is needed. Deploy the API with the doctor panel: i
 - [ ] Have a doctor check the 27 new pictures and their labels before clinics use them, above all the dermatomes, brain and pregnancy.
 - [ ] Print a prescription with 15 or more medicines on the clinic's own pad and on blank paper: 2 or more pages, each with header, patient, page number and footer in place, and no empty page at the end. On a pad, load enough pads.
 - [ ] Add a picture with two marks, print it on the clinic's own A5 or A4 pad, save, and reopen the prescription.
+
+### System bug fixes, second round — sync, sign-in, drafts, company desk
+
+No migration. Deploy the API before the doctor panel, so held offline prescriptions are marked `held` and kept.
+
+- [ ] Rebuild and publish the API, then the doctor, admin, and assistant panels and the desktop build.
+- [ ] Check for accounts that share one mobile number in different spellings (`01…` and `+8801…`) or one email in different letter case, and merge or correct them.
+- [ ] Sign in with a local `01…` number and with an email in capitals.
+- [ ] Save a prescription offline, reconnect, and confirm it reaches the server and the serial is done.
+- [ ] As a sales user, confirm the Calls due count matches Today's calls.
 
 ### System bug fixes — drafts, clinic login, locks, billing, PDF
 

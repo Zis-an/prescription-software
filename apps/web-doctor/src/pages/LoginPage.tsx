@@ -94,7 +94,7 @@ export function LoginPage() {
       const next = await api.login({
         phone: phone.trim(),
         bmdc: bmdc.trim(),
-        ...(usePassword ? { password: password.trim() } : { otp: otp.trim() }),
+        ...(usePassword ? { password } : { otp: otp.trim() }),
       });
       setSession(next);
       if (remember) {

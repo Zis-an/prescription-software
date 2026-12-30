@@ -46,22 +46,26 @@ export async function putDraft(
 ): Promise<boolean> {
   if (!idbOk()) return false;
   try {
-    const db = await openDoctorDb(doctorId);
-    const previous = kept === undefined ? await getDraft(doctorId, patient.id) : null;
-    const tx = db.transaction("drafts", "readwrite");
     // Plain copies: the editor's patient and content are MobX observables
     // (Proxies), which IndexedDB cannot clone (DataCloneError).
     const plain = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-    const keep = kept ?? previous?.kept ?? false;
     const draft: Draft = {
       id: patient.id,
       patient: plain(patient),
       content: plain(content),
       savedAt: new Date().toISOString(),
       ...(saved ? { saved: plain(saved) } : {}),
-      ...(keep ? { kept: true } : {}),
     };
-    tx.objectStore("drafts").put(draft);
+    const db = await openDoctorDb(doctorId);
+    // Read and write in one transaction, so a delete asked for later also runs later.
+    const tx = db.transaction("drafts", "readwrite");
+    const store = tx.objectStore("drafts");
+    const found = store.get(draft.id);
+    found.onsuccess = () => {
+      // Autosave must not drop a draft the doctor already saved with Save draft.
+      const keep = kept === true || (found.result as Draft | undefined)?.kept === true;
+      store.put(keep ? { ...draft, kept: true } : draft);
+    };
     await txDone(tx);
     return true;
   } catch (e) {

@@ -9,6 +9,7 @@ import { Prisma, Role, User } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
 import { assertChambersShareOneClinic, clinicChamberWhere, clinicIdForUserChambers, isPlatformOperator, openClinicForStaff } from "../common/clinic-scope";
 import { COMPANY_ROLES, newReferralCode } from "../company/company.module";
+import { normalizePhone, phoneForms, phoneSearch, sameEmail } from "../common/contact";
 import { SessionsService } from "../auth/sessions.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateUserDto, UpdateUserDto } from "./dto/create-user.dto";
@@ -41,6 +42,12 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
   ) {}
+
+  private storedPhone(phone?: string | null): string | undefined {
+    const raw = phone?.trim() || "";
+    if (!raw) return undefined;
+    return normalizePhone(raw) || raw;
+  }
 
   private async actorChamberIds(actorId: string): Promise<string[]> {
     const rows = await this.prisma.userChamber.findMany({
@@ -127,7 +134,7 @@ export class UsersService {
     if (email) {
       const hit = await this.prisma.user.findFirst({
         where: {
-          email: { equals: email, mode: "insensitive" },
+          email: sameEmail(email),
           ...(opts.excludeUserId ? { id: { not: opts.excludeUserId } } : {}),
         },
         select: { fullName: true, role: true, email: true },
@@ -141,7 +148,7 @@ export class UsersService {
     if (phone) {
       const hit = await this.prisma.user.findFirst({
         where: {
-          phone,
+          phone: { in: phoneForms(phone) },
           ...(opts.excludeUserId ? { id: { not: opts.excludeUserId } } : {}),
         },
         select: { fullName: true, role: true, phone: true },
@@ -219,7 +226,7 @@ export class UsersService {
                   OR: [
                     { fullName: { contains: q, mode: "insensitive" as const } },
                     { email: { contains: q, mode: "insensitive" as const } },
-                    { phone: { contains: q, mode: "insensitive" as const } },
+                    { phone: { contains: phoneSearch(q), mode: "insensitive" as const } },
                   ],
                 },
               ]
@@ -257,7 +264,9 @@ export class UsersService {
       ...(actor.role === Role.ADMIN && actor.clinicId
         ? { clinicId: actor.clinicId }
         : {}),
-      ...(query.role ? { role: query.role } : {}),
+      ...(query.role
+        ? { role: query.role === Role.SUPER_ADMIN && actor.role !== Role.SUPER_ADMIN ? { in: [] } : query.role }
+        : {}),
       ...(status === "active"
         ? { isActive: true }
         : status === "locked"
@@ -268,7 +277,7 @@ export class UsersService {
             OR: [
               { fullName: { contains: q, mode: "insensitive" } },
               { email: { contains: q, mode: "insensitive" } },
-              { phone: { contains: q, mode: "insensitive" } },
+              { phone: { contains: phoneSearch(q), mode: "insensitive" } },
               { bmdcNumber: { contains: q, mode: "insensitive" } },
             ],
           }
@@ -339,8 +348,8 @@ export class UsersService {
           data: {
             fullName: dto.fullName,
             role: dto.role,
-            email: dto.email?.trim() || undefined,
-            phone: dto.phone?.trim() || undefined,
+            email: dto.email?.trim().toLowerCase() || undefined,
+            phone: this.storedPhone(dto.phone),
             bmdcNumber: dto.bmdcNumber,
             specialty: dto.specialty?.trim() || "general",
             passwordHash,
@@ -459,10 +468,16 @@ export class UsersService {
       }
     }
 
-    if (dto.email !== undefined || dto.phone !== undefined) {
+    // Forms resend every field. An unchanged contact stays as stored, so an old duplicate cannot block other edits.
+    const emailChanged =
+      dto.email !== undefined && (dto.email?.trim().toLowerCase() || null) !== (existing.email?.toLowerCase() || null);
+    const phoneChanged =
+      dto.phone !== undefined &&
+      (this.storedPhone(dto.phone) || null) !== (this.storedPhone(existing.phone) || null);
+    if (emailChanged || phoneChanged) {
       await this.assertContactAvailable({
-        email: dto.email,
-        phone: dto.phone,
+        email: emailChanged ? dto.email : undefined,
+        phone: phoneChanged ? dto.phone : undefined,
         excludeUserId: id,
       });
     }
@@ -475,8 +490,8 @@ export class UsersService {
           data: {
             fullName: dto.fullName,
             role: actor.role === Role.DOCTOR ? undefined : dto.role,
-            email: dto.email === undefined ? undefined : dto.email?.trim() || null,
-            phone: dto.phone === undefined ? undefined : dto.phone?.trim() || null,
+            email: !emailChanged ? undefined : dto.email?.trim().toLowerCase() || null,
+            phone: !phoneChanged ? undefined : this.storedPhone(dto.phone) || null,
             bmdcNumber: dto.bmdcNumber,
             specialty: dto.specialty?.trim() || undefined,
             isActive: dto.isActive,

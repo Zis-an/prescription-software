@@ -33,6 +33,10 @@ export const DraftsDialog = observer(function DraftsDialog() {
   const remove = async (d: Draft) => {
     if (!(await getDialog().confirm(`Delete the draft for ${d.patient.name}?`, { title: "Delete draft", confirmText: "Delete", danger: true }))) return;
     await deleteDraft(doctorId, d.id);
+    if (visit.patient?.id === d.id) {
+      visit.keepDraft(false);
+      if (visit.draftOffer) visit.offerDraft(null);
+    }
     setDrafts((all) => all?.filter((x) => x.id !== d.id) ?? null);
   };
 

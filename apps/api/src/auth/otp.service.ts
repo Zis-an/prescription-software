@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHmac, randomInt } from "node:crypto";
+import { normalizePhone, phoneForms, phoneSearch } from "../common/contact";
 import { MessageRetryService, otpText } from "../notify/message-retry.service";
 import { NotifyService } from "../notify/notify.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -65,13 +66,7 @@ export class OtpService {
   }
 
   normalizePhone(phone: string): string {
-    const digits = String(phone || "").replace(/\D/g, "");
-    if (!digits) return "";
-    if (digits.startsWith("880") && digits.length >= 13) return `+${digits}`;
-    if (digits.startsWith("0") && digits.length === 11) return `+880${digits.slice(1)}`;
-    if (digits.length === 10 && digits.startsWith("1")) return `+880${digits}`;
-    if (phone.trim().startsWith("+")) return `+${digits}`;
-    return `+${digits}`;
+    return normalizePhone(phone);
   }
 
   async requestOtp(
@@ -98,12 +93,13 @@ export class OtpService {
     if (may === "wait") throw new BadRequestException("Wait 30 seconds before requesting another OTP");
     if (may === "limit") throw new BadRequestException("Too many OTP requests — try again later");
 
-    const user = await this.prisma.user.findFirst({
-      where: {
-        OR: [{ phone }, { phone: rawPhone.trim() }],
-        isActive: true,
-      },
-    });
+    // Same order as sign-in, so the code is emailed to the account it opens.
+    const user =
+      (await this.prisma.user.findFirst({ where: { phone: rawPhone.trim(), isActive: true } })) ??
+      (await this.prisma.user.findFirst({
+        where: { phone: { in: phoneForms(rawPhone) }, isActive: true },
+        orderBy: { createdAt: "asc" },
+      }));
     // Login codes go only to the account email. A caller-supplied hint must not
     // redirect the OTP to another inbox.
     const email = (user?.email || "").trim() || null;
@@ -215,8 +211,8 @@ export class OtpService {
               select: { phone: true },
             })
           )
-            .map((u) => u.phone)
-            .filter((p): p is string => Boolean(p))
+            .map((u) => normalizePhone(u.phone || ""))
+            .filter(Boolean)
         : null;
     const reveal = actor?.role === "SUPER_ADMIN" || (actor?.role === "ADMIN" && !actor.clinicId);
     const phoneFilter = phone
@@ -243,7 +239,7 @@ export class OtpService {
         q
           ? {
               OR: [
-                { phone: { contains: q } },
+                { phone: { contains: phoneSearch(q) } },
                 { email: { contains: q, mode: "insensitive" as const } },
                 { recipientName: { contains: q, mode: "insensitive" as const } },
                 ...(reveal ? [{ code: { contains: q } }] : []),

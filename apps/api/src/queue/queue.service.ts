@@ -558,8 +558,15 @@ export class QueueService {
       where: { chamberId, user: { role: Role.DOCTOR, isActive: true } },
       select: { user: true },
     });
-    if (!doctors.length) return;
-    for (const { user } of doctors) {
+    // A chamber with only assistants still belongs to a clinic plan.
+    const staff = doctors.length
+      ? doctors
+      : await this.prisma.userChamber.findMany({
+          where: { chamberId, user: { isActive: true } },
+          select: { user: true },
+        });
+    if (!staff.length) return;
+    for (const { user } of staff) {
       const effective = await loadEffectiveOrgControls(this.prisma, user);
       if (effective.queueScreenEnabled) return;
     }

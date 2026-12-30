@@ -212,7 +212,7 @@ function mapChambers(user: Record<string, unknown>): Chamber[] {
     .filter((c): c is Chamber => c != null);
 }
 
-function mapPatient(p: Record<string, unknown> | null): Patient | null {
+export function mapPatient(p: Record<string, unknown> | null): Patient | null {
   if (!p) return null;
   return {
     id: String(p.id),
@@ -276,13 +276,13 @@ export function storedLines(raw: unknown): StoredLine[] {
   }));
 }
 
-function mapPrescription(rx: Record<string, unknown>): Prescription {
+export function mapPrescription(rx: Record<string, unknown>): Prescription {
   const lines = (rx.lines as Array<Record<string, unknown>>) || [];
   const patientRaw = rx.patient as Record<string, unknown> | undefined;
   return {
     id: String(rx.id),
     patientId: String(rx.patientId),
-    chamberId: String(rx.chamberId),
+    chamberId: String(rx.chamberId || ""),
     status: String(rx.status || "").toLowerCase(),
     chiefComplaint: String(rx.chiefComplaint || ""),
     diagnosis: String(rx.diagnosis || ""),
@@ -354,7 +354,8 @@ export async function login(credentials: {
     phone: credentials.phone,
     bmdc: credentials.bmdc,
   };
-  if (credentials.password?.trim()) body.password = credentials.password.trim();
+  // Spaces can be part of a password.
+  if (credentials.password) body.password = credentials.password;
   else if (credentials.otp?.trim()) body.otp = credentials.otp.trim();
   const data = await request<{ accessToken: string; expiresInSec?: number; refreshToken?: string; auth?: Record<string, unknown> }>(
     "/auth/login",

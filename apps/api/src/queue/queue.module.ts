@@ -24,6 +24,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, Is
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { patientFor } from "../patients/patient-access";
 import { RealtimeService } from "../realtime/realtime.service";
 import { topic } from "../realtime/signals";
 import { VISIT_TYPES } from "./queue-rules";
@@ -98,6 +99,14 @@ function chamber(id?: string): string {
 
 type Authed = { user: User };
 
+/** Queue rows without the chart fields assistants may not see. */
+async function shown<T extends { patient: object }>(req: Authed, answer: Promise<T | T[]>) {
+  const rows = await answer;
+  if (req.user.role !== Role.ASSISTANT) return rows;
+  const one = (r: T) => ({ ...r, patient: patientFor(req.user, r.patient) });
+  return Array.isArray(rows) ? rows.map(one) : one(rows);
+}
+
 @Controller("queue")
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
@@ -106,12 +115,13 @@ class QueueController {
 
   @Get()
   list(@Req() req: Authed, @Query("chamberId") chamberId?: string) {
-    return this.queue.list(req.user, chamber(chamberId));
+    return shown(req, this.queue.list(req.user, chamber(chamberId)));
   }
 
   @Get("board")
-  board(@Req() req: Authed, @Query("chamberId") chamberId?: string) {
-    return this.queue.board(req.user, chamber(chamberId));
+  async board(@Req() req: Authed, @Query("chamberId") chamberId?: string) {
+    const board = await this.queue.board(req.user, chamber(chamberId));
+    return { ...board, rows: await shown(req, Promise.resolve(board.rows)) };
   }
 
   @Get("setup")
@@ -149,8 +159,9 @@ class QueueController {
   }
 
   @Post("order")
-  saveOrder(@Req() req: Authed, @Body() dto: SaveOrderDto) {
-    return this.queue.saveOrder(req.user, dto.chamberId, dto.items);
+  async saveOrder(@Req() req: Authed, @Body() dto: SaveOrderDto) {
+    const board = await this.queue.saveOrder(req.user, dto.chamberId, dto.items);
+    return { ...board, rows: await shown(req, Promise.resolve(board.rows)) };
   }
 
   @Post("resume")
@@ -160,22 +171,22 @@ class QueueController {
 
   @Post()
   create(@Req() req: Authed, @Body() dto: CreateQueueDto) {
-    return this.queue.create(req.user, dto);
+    return shown(req, this.queue.create(req.user, dto));
   }
 
   @Post("call")
   call(@Req() req: Authed, @Body() dto: CallQueueDto) {
-    return this.queue.call(req.user, dto);
+    return shown(req, this.queue.call(req.user, dto));
   }
 
   @Post(":id/move")
   move(@Req() req: Authed, @Param("id") id: string, @Body() dto: MoveQueueDto) {
-    return this.queue.move(req.user, id, dto);
+    return shown(req, this.queue.move(req.user, id, dto));
   }
 
   @Patch(":id")
   update(@Req() req: Authed, @Param("id") id: string, @Body() body: UpdateQueueDto) {
-    return this.queue.update(req.user, id, body);
+    return shown(req, this.queue.update(req.user, id, body));
   }
 }
 

@@ -41,6 +41,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { isPlatformOperator } from "../common/clinic-scope";
+import { phoneSearch } from "../common/contact";
 import { PrismaService } from "../prisma/prisma.service";
 
 export const COMPANY_ROLES: Role[] = [
@@ -103,8 +104,73 @@ function clinicDayStart(now = new Date()): Date {
   return new Date(`${day}T00:00:00+06:00`);
 }
 
+const DHAKA_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Dhaka",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function countDays(times: Date[], since?: Date): number {
+  return new Set(times.filter((t) => !since || t >= since).map((t) => DHAKA_DAY.format(t))).size;
+}
+
 function daysAgo(days: number, now = new Date()): Date {
   return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function trialDayOf(startedAt: Date, now = Date.now()): number {
+  return Math.floor((now - startedAt.getTime()) / DAY_MS) + 1;
+}
+
+/** Who needs a call today. The dashboard count and the call list both use this. */
+export function dueCallsWhere(scope: Prisma.CompanyDoctorWhereInput, now = new Date()): Prisma.CompanyDoctorWhereInput {
+  const tomorrow = new Date(clinicDayStart(now).getTime() + DAY_MS);
+  return {
+    AND: [
+      scope,
+      {
+        OR: [
+          { followUpAt: { lt: tomorrow } },
+          { status: { in: ["LEAD", "IRREGULAR", "CHURNED"] } },
+          ...[2, 7, 12].map((day) => ({
+            status: CompanyJourneyStatus.TRIAL,
+            trialStartedAt: { gt: new Date(now.getTime() - day * DAY_MS), lte: new Date(now.getTime() - (day - 1) * DAY_MS) },
+          })),
+        ],
+      },
+    ],
+  };
+}
+
+function parseFollowUp(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) throw new BadRequestException("Follow-up date is not valid");
+  return at;
+}
+
+/** Text that must stay filled in. */
+function filled(raw: string | null | undefined, min: number, label: string): string {
+  const text = String(raw ?? "").trim();
+  if (text.length < min) throw new BadRequestException(`${label} needs at least ${min} characters`);
+  return text;
+}
+
+function clean(raw: string | null | undefined): string | null {
+  return String(raw ?? "").trim() || null;
+}
+
+function stepDates(
+  status: CompanyJourneyStatus | undefined,
+  existing: { trialStartedAt: Date | null; confirmedAt: Date | null },
+) {
+  return {
+    ...(status === "TRIAL" && !existing.trialStartedAt ? { trialStartedAt: new Date() } : {}),
+    ...(status === "CONFIRMED" && !existing.confirmedAt ? { confirmedAt: new Date() } : {}),
+  };
 }
 
 export function newReferralCode(): string {
@@ -147,6 +213,7 @@ class CallDto {
   @IsOptional() @IsString() note?: string;
   @IsOptional() @IsString() followUpAt?: string;
   @IsOptional() @IsEnum(CompanyJourneyStatus) status?: CompanyJourneyStatus;
+  @IsOptional() @IsString() churnReason?: string;
 }
 
 class TicketDto {
@@ -195,28 +262,22 @@ export class CompanyService {
     return user.role === Role.CALL_CENTER || user.role === Role.SUPPORT || user.role === Role.ANALYTICS;
   }
 
+  /** Days in the last `days` on which the clinic wrote prescriptions. */
   async usageDays(clinicId: string | null, days: number): Promise<number> {
-    if (!clinicId) return 0;
-    const since = daysAgo(days);
+    return countDays(await this.usageTimes(clinicId, days));
+  }
+
+  async usageTimes(clinicId: string | null, days: number): Promise<Date[]> {
+    if (!clinicId) return [];
     const rows = await this.prisma.prescription.findMany({
       where: {
         status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
-        createdAt: { gte: since },
+        createdAt: { gte: daysAgo(days) },
         doctor: { clinicId },
       },
       select: { createdAt: true },
     });
-    const set = new Set(
-      rows.map((r) =>
-        new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Dhaka",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(r.createdAt)
-      )
-    );
-    return set.size;
+    return rows.map((r) => r.createdAt);
   }
 
   suggestedStatus(status: CompanyJourneyStatus, active14: number, idle30: boolean, unpaid15: boolean): CompanyJourneyStatus | null {
@@ -253,8 +314,9 @@ export class CompanyService {
     clinic?: { id: string; name: string; phone: string | null } | null;
     _count?: { calls: number; tickets: number };
   }) {
-    const active14 = await this.usageDays(row.clinicId, 14);
-    const active30 = await this.usageDays(row.clinicId, 30);
+    const used = await this.usageTimes(row.clinicId, 30);
+    const active14 = countDays(used, daysAgo(14));
+    const active30 = countDays(used);
     let unpaid15 = false;
     let subscriptionStatus: string | null = null;
     if (row.clinicId) {
@@ -271,7 +333,7 @@ export class CompanyService {
     const suggested = this.suggestedStatus(row.status, active14, active30 === 0 && Boolean(row.clinicId), unpaid15);
     const trialDay =
       row.status === "TRIAL" && row.trialStartedAt
-        ? Math.floor((Date.now() - row.trialStartedAt.getTime()) / 86400000) + 1
+        ? trialDayOf(row.trialStartedAt)
         : null;
     const hideMoney = this.hideCommission(user);
     return {
@@ -329,17 +391,11 @@ export class CompanyController {
     const openTickets = await this.prisma.companyTicket.count({
       where: {
         status: { not: CompanyTicketStatus.RESOLVED },
-        ...(req.user.role === Role.SUPPORT ? {} : {}),
+        // Sales and agents count only the tickets of the doctors they follow.
+        ...(Object.keys(where).length ? { doctor: where } : {}),
       },
     });
-    const today = clinicDayStart();
-    const tomorrow = new Date(today.getTime() + 86400000);
-    const dueCalls = await this.prisma.companyDoctor.count({
-      where: {
-        ...where,
-        OR: [{ followUpAt: { lte: tomorrow } }, { status: "TRIAL" }, { status: "IRREGULAR" }, { status: "LEAD" }],
-      },
-    });
+    const dueCalls = await this.prisma.companyDoctor.count({ where: dueCallsWhere(where) });
     return {
       role: req.user.role,
       companyManager: req.user.companyManager,
@@ -410,7 +466,7 @@ export class CompanyController {
                 OR: [
                   { doctorName: { contains: q, mode: "insensitive" } },
                   { clinicName: { contains: q, mode: "insensitive" } },
-                  { phone: { contains: q, mode: "insensitive" } },
+                  { phone: { contains: phoneSearch(q), mode: "insensitive" } },
                 ],
               }
             : {},
@@ -430,23 +486,8 @@ export class CompanyController {
   @Get("calls/today")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.SALES, Role.CALL_CENTER)
   async todayCalls(@Req() req: { user: User }) {
-    const today = clinicDayStart();
-    const tomorrow = new Date(today.getTime() + 86400000);
     const rows = await this.prisma.companyDoctor.findMany({
-      where: {
-        AND: [
-          this.company.doctorWhere(req.user),
-          {
-            OR: [
-              { followUpAt: { lte: tomorrow } },
-              { status: "LEAD" },
-              { status: "IRREGULAR" },
-              { status: "TRIAL" },
-              { status: "CHURNED" },
-            ],
-          },
-        ],
-      },
+      where: dueCallsWhere(this.company.doctorWhere(req.user)),
       orderBy: [{ followUpAt: "asc" }, { updatedAt: "desc" }],
       take: 200,
       include: {
@@ -456,13 +497,8 @@ export class CompanyController {
         _count: { select: { calls: true, tickets: true } },
       },
     });
-    const shaped = [];
-    for (const row of rows) {
-      const doctor = await this.company.shapeDoctor(req.user, row);
-      const trialDue = doctor.trialDay != null && [2, 7, 12].includes(doctor.trialDay);
-      if (row.status === "TRIAL" && !trialDue && !(row.followUpAt && row.followUpAt <= tomorrow)) continue;
-      shaped.push({
-        ...doctor,
+    return Promise.all(rows.map(async (row) => ({
+        ...(await this.company.shapeDoctor(req.user, row)),
         recentCalls: row.calls.map((c) => ({
           id: c.id,
           result: c.result,
@@ -470,9 +506,7 @@ export class CompanyController {
           calledAt: c.calledAt,
           staffName: c.staff.fullName,
         })),
-      });
-    }
-    return shaped;
+    })));
   }
 
   @Post("doctors")
@@ -482,6 +516,7 @@ export class CompanyController {
       req.user.role === Role.SALES || req.user.role === Role.AGENT
         ? req.user.id
         : dto.ownerId || null;
+    if (ownerId !== req.user.id) await this.assertStaff(ownerId);
     if (dto.clinicId) {
       const clinic = await this.prisma.clinic.findUnique({ where: { id: dto.clinicId }, select: { id: true } });
       if (!clinic) throw new BadRequestException("Clinic not found");
@@ -491,8 +526,8 @@ export class CompanyController {
       (req.user.role === Role.AGENT ? CompanyLeadSource.AGENT : CompanyLeadSource.SALES);
     const row = await this.prisma.companyDoctor.create({
       data: {
-        doctorName: dto.doctorName.trim(),
-        clinicName: dto.clinicName.trim(),
+        doctorName: filled(dto.doctorName, 2, "Doctor name"),
+        clinicName: filled(dto.clinicName, 2, "Clinic name"),
         phone: dto.phone?.trim() || null,
         email: dto.email?.trim() || null,
         clinicId: dto.clinicId || null,
@@ -594,38 +629,39 @@ export class CompanyController {
     if (req.user.role === Role.AGENT && (dto.ownerId || dto.commissionPaid !== undefined)) {
       throw new ForbiddenException("Agent cannot reassign or mark commission paid");
     }
-    if (dto.status === "CHURNED" && !(dto.churnReason || existing.churnReason)) {
+    const nextStatus = dto.status || existing.status;
+    const churnReason = dto.churnReason !== undefined ? clean(dto.churnReason) : existing.churnReason;
+    if (nextStatus === "CHURNED" && !churnReason && (dto.status === "CHURNED" || dto.churnReason !== undefined)) {
       throw new BadRequestException("Record the churn reason");
     }
+    if (dto.ownerId && this.company.canOversee(req.user)) await this.assertStaff(dto.ownerId);
     if (dto.clinicId) {
       const clinic = await this.prisma.clinic.findUnique({ where: { id: dto.clinicId }, select: { id: true } });
       if (!clinic) throw new BadRequestException("Clinic not found");
     }
-    const nextStatus = dto.status || existing.status;
     const row = await this.prisma.companyDoctor.update({
       where: { id },
       data: {
-        ...(dto.doctorName !== undefined ? { doctorName: dto.doctorName.trim() } : {}),
-        ...(dto.clinicName !== undefined ? { clinicName: dto.clinicName.trim() } : {}),
-        ...(dto.phone !== undefined ? { phone: dto.phone.trim() || null } : {}),
-        ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
+        ...(dto.doctorName !== undefined ? { doctorName: filled(dto.doctorName, 2, "Doctor name") } : {}),
+        ...(dto.clinicName !== undefined ? { clinicName: filled(dto.clinicName, 2, "Clinic name") } : {}),
+        ...(dto.phone !== undefined ? { phone: clean(dto.phone) } : {}),
+        ...(dto.email !== undefined ? { email: clean(dto.email) } : {}),
         ...(dto.clinicId !== undefined ? { clinicId: dto.clinicId || null } : {}),
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.status ? { status: dto.status } : {}),
         ...(dto.nextAction !== undefined
-          ? { nextAction: dto.nextAction.trim() || NEXT_ACTION[nextStatus] }
-          : dto.status
-            ? { nextAction: NEXT_ACTION[dto.status] }
+          ? { nextAction: clean(dto.nextAction) || NEXT_ACTION[nextStatus] }
+          : nextStatus !== existing.status
+            ? { nextAction: NEXT_ACTION[nextStatus] }
             : {}),
-        ...(dto.followUpAt !== undefined ? { followUpAt: dto.followUpAt ? new Date(dto.followUpAt) : null } : {}),
-        ...(dto.churnReason !== undefined ? { churnReason: dto.churnReason.trim() || null } : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+        ...(dto.followUpAt !== undefined ? { followUpAt: parseFollowUp(dto.followUpAt) } : {}),
+        ...(dto.churnReason !== undefined ? { churnReason } : {}),
+        ...(dto.notes !== undefined ? { notes: clean(dto.notes) } : {}),
         ...(dto.ownerId !== undefined && this.company.canOversee(req.user) ? { ownerId: dto.ownerId || null } : {}),
-        ...(dto.commissionBdt !== undefined && this.company.canOversee(req.user) ? { commissionBdt: dto.commissionBdt } : {}),
-        ...(dto.commissionPaid !== undefined && (this.company.canOversee(req.user) || req.user.role === Role.BILLING)
+        ...(dto.commissionBdt != null && this.company.canOversee(req.user) ? { commissionBdt: dto.commissionBdt } : {}),
+        ...(dto.commissionPaid != null && (this.company.canOversee(req.user) || req.user.role === Role.BILLING)
           ? { commissionPaid: dto.commissionPaid }
           : {}),
-        ...(dto.status === "TRIAL" && !existing.trialStartedAt ? { trialStartedAt: new Date() } : {}),
-        ...(dto.status === "CONFIRMED" && !existing.confirmedAt ? { confirmedAt: new Date() } : {}),
+        ...stepDates(dto.status, existing),
       },
       include: {
         owner: { select: { id: true, fullName: true, role: true } },
@@ -653,9 +689,14 @@ export class CompanyController {
     if (row.ownerId && row.ownerId !== req.user.id && !req.user.companyManager) {
       throw new ForbiddenException("This lead already belongs to someone else");
     }
-    const updated = await this.prisma.companyDoctor.update({
-      where: { id },
+    // Conditional, so two people claiming at once cannot both win.
+    const claimed = await this.prisma.companyDoctor.updateMany({
+      where: req.user.companyManager ? { id } : { id, OR: [{ ownerId: null }, { ownerId: req.user.id }] },
       data: { ownerId: req.user.id },
+    });
+    if (!claimed.count) throw new ForbiddenException("This lead already belongs to someone else");
+    const updated = await this.prisma.companyDoctor.findUniqueOrThrow({
+      where: { id },
       include: {
         owner: { select: { id: true, fullName: true, role: true } },
         clinic: { select: { id: true, name: true, phone: true } },
@@ -668,25 +709,25 @@ export class CompanyController {
   @Post("doctors/:id/calls")
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.SALES, Role.AGENT, Role.CALL_CENTER)
   async addCall(@Req() req: { user: User }, @Param("id") id: string, @Body() dto: CallDto) {
-    await this.company.assertDoctor(req.user, id);
-    const followUpAt = dto.followUpAt ? new Date(dto.followUpAt) : null;
-    const call = await this.prisma.companyCall.create({
-      data: {
-        doctorId: id,
-        staffId: req.user.id,
-        result: dto.result.trim(),
-        note: dto.note?.trim() || null,
-        followUpAt,
-      },
-    });
-    await this.prisma.companyDoctor.update({
-      where: { id },
-      data: {
-        ...(followUpAt ? { followUpAt } : {}),
-        ...(dto.status ? { status: dto.status, nextAction: NEXT_ACTION[dto.status] } : {}),
-        ...(dto.status === "TRIAL" ? { trialStartedAt: new Date() } : {}),
-      },
-    });
+    const existing = await this.company.assertDoctor(req.user, id);
+    const followUpAt = parseFollowUp(dto.followUpAt);
+    const result = filled(dto.result, 2, "Call result");
+    const churnReason = clean(dto.churnReason) || existing.churnReason;
+    if (dto.status === "CHURNED" && !churnReason) throw new BadRequestException("Record the churn reason");
+    const [call] = await this.prisma.$transaction([
+      this.prisma.companyCall.create({
+        data: { doctorId: id, staffId: req.user.id, result, note: clean(dto.note), followUpAt },
+      }),
+      this.prisma.companyDoctor.update({
+        where: { id },
+        data: {
+          ...(followUpAt ? { followUpAt } : {}),
+          ...(dto.status && dto.status !== existing.status ? { status: dto.status, nextAction: NEXT_ACTION[dto.status] } : {}),
+          ...(dto.status === "CHURNED" ? { churnReason } : {}),
+          ...stepDates(dto.status, existing),
+        },
+      }),
+    ]);
     return call;
   }
 
@@ -696,7 +737,8 @@ export class CompanyController {
     const st = String(status || "").toUpperCase();
     return this.prisma.companyTicket.findMany({
       where: st && ["OPEN", "IN_PROGRESS", "RESOLVED"].includes(st) ? { status: st as CompanyTicketStatus } : {},
-      orderBy: { createdAt: "desc" },
+      // The enum runs OPEN, IN_PROGRESS, RESOLVED: open tickets come first.
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       take: 200,
       include: {
         doctor: { select: { id: true, doctorName: true, clinicName: true, phone: true, status: true } },
@@ -713,7 +755,7 @@ export class CompanyController {
     if (dto.doctorId) await this.company.assertDoctor(req.user, dto.doctorId);
     return this.prisma.companyTicket.create({
       data: {
-        subject: dto.subject.trim(),
+        subject: filled(dto.subject, 3, "Subject"),
         detail: dto.detail?.trim() || null,
         doctorId: dto.doctorId || null,
         openedById: req.user.id,
@@ -727,19 +769,16 @@ export class CompanyController {
   async updateTicket(@Req() req: { user: User }, @Param("id") id: string, @Body() dto: TicketUpdateDto) {
     const existing = await this.prisma.companyTicket.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Ticket not found");
-    const ticket = await this.prisma.companyTicket.update({
+    await this.assertStaff(dto.assignedToId);
+    const note = clean(dto.note);
+    return this.prisma.companyTicket.update({
       where: { id },
       data: {
         ...(dto.status ? { status: dto.status } : {}),
         ...(dto.assignedToId !== undefined ? { assignedToId: dto.assignedToId || null } : {}),
+        ...(note ? { notes: { create: { authorId: req.user.id, body: note } } } : {}),
       },
     });
-    if (dto.note?.trim()) {
-      await this.prisma.companyTicketNote.create({
-        data: { ticketId: id, authorId: req.user.id, body: dto.note.trim() },
-      });
-    }
-    return ticket;
   }
 
   @Get("staff")
@@ -760,6 +799,15 @@ export class CompanyController {
         referralCode: true,
       },
     });
+  }
+
+  private async assertStaff(id: string | null | undefined) {
+    if (!id) return;
+    const staff = await this.prisma.user.findFirst({
+      where: { id, role: { in: COMPANY_STAFF_ROLES } },
+      select: { id: true },
+    });
+    if (!staff) throw new BadRequestException("Staff member not found");
   }
 
   private safeWhere(user: User): Prisma.CompanyDoctorWhereInput {

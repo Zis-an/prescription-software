@@ -244,6 +244,7 @@ const STR = {
     shortcutTools: "Specialty modules + BMI/BSA/eGFR/GCS/TNM and more",
     nkdaExpand: "No Known Drug Allergies",
     nkdaAbbrev: "NKDA",
+    featureLocked: "This is locked by the administrator.",
   },
   bn: {
     brand: "ক্লিনিক্যাল ওএস",
@@ -452,6 +453,7 @@ const STR = {
     shortcutTools: "স্পেশালিটি মডিউল + BMI/BSA/eGFR/GCS/TNM ইত্যাদি",
     nkdaExpand: "জানা কোনো ওষুধ অ্যালার্জি নেই (No Known Drug Allergies)",
     nkdaAbbrev: "NKDA",
+    featureLocked: "প্রশাসক এটি বন্ধ রেখেছেন।",
   },
 } as const;
 

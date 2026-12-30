@@ -8,7 +8,8 @@ import { doctorDoesOwnIntake, refreshChamberDeskStatus } from "../../lib/chamber
 import { getDialog } from "../../lib/dialog";
 import { useLocale } from "../../lib/i18n";
 import { getOrgPublicCached, loadOrgPublic } from "../../lib/orgControls";
-import { localRxForPatient, markLocalRxSuperseded, upsertLocalRx } from "../../lib/ehr";
+import { localPatient, localRxForPatient, markLocalRxSuperseded, upsertLocalRx } from "../../lib/ehr";
+import { withLocalRx } from "../../lib/ehrRules";
 import { useToast } from "../../lib/toast";
 import { resolveDefaultProfile } from "../../print-profiles/api";
 import { builtInConfig } from "../../print-profiles/defaults";
@@ -45,10 +46,8 @@ async function flushPendingSign(id: string) {
 }
 
 /** Server list plus any Rx signed on this computer that has not synced yet. */
-function mergeLocalRx(patientId: string, list: Prescription[]) {
-  const seen = new Set(list.map((r) => r.id));
-  const extra = localRxForPatient(patientId).filter((r) => !seen.has(r.id) && r.status !== "superseded");
-  return extra.length ? [...extra, ...list] : list;
+function mergeLocalRx(patientId: string, list: Prescription[] | null) {
+  return withLocalRx(list, localRxForPatient(patientId), pendingPrescriptionSign);
 }
 
 function markQueueDoneLocal(visit: { queueRow: QueueRow | null }) {
@@ -93,7 +92,7 @@ export function useVisitActions() {
         const list = await api.prescriptionsForPatient(patientId);
         if (visit.patient?.id === patientId) visit.setPastRx(mergeLocalRx(patientId, list));
       } catch {
-        if (visit.patient?.id === patientId) visit.setPastRx(mergeLocalRx(patientId, []));
+        if (visit.patient?.id === patientId) visit.setPastRx(mergeLocalRx(patientId, null));
       }
     };
 
@@ -117,6 +116,17 @@ export function useVisitActions() {
       said("Draft opened", dropped);
     };
 
+    /** An earlier draft waits for Restore or Discard: like autosave, leaving must not overwrite it. */
+    const draftHeld = () => !!visit.draftOffer || visit.draftChecking;
+
+    /** Keeps unsaved writing before the patient is closed. False when there was nothing to keep. */
+    const stashDraft = () => {
+      if (!visit.patient || draftHeld() || !doc.hasWriting) return false;
+      if (visit.saved && (!visit.draftKept || isSavedNow())) return false;
+      void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, visit.draftKept);
+      return true;
+    };
+
     const selectPatient = (p: Patient, queueRow: QueueRow | null = null) => {
       const prev = visit.patient;
       // Picking the same serial again must not wipe a just-saved Rx or drop previousId.
@@ -129,8 +139,7 @@ export function useVisitActions() {
       // A new patient always starts a blank pad. Vitals from the previous
       // patient must not stay, even when nothing else was written.
       if (prev && prev.id !== p.id) {
-        if (!visit.saved && doc.hasWriting) {
-          void putDraft(doctorId, prev, doc.toContent(), visit.saved);
+        if (stashDraft()) {
           toast(`${prev.name}'s unsaved prescription is kept. Open ${prev.name} again to continue it.`, "ok");
         }
         doc.clear();
@@ -148,12 +157,14 @@ export function useVisitActions() {
           writeDraft(d);
           return;
         }
-        // Chart Repeat already filled the pad: do not offer an older draft over it.
+        // Chart Repeat already filled the pad: only a draft the doctor saved on purpose is offered over it.
         if (copying) {
-          visit.offerDraft(null);
+          visit.offerDraft(d?.kept ? d : null);
           return;
         }
-        visit.offerDraft(d && JSON.stringify(d.content) !== JSON.stringify(doc.toContent()) ? d : null);
+        const same = !!d && JSON.stringify(d.content) === JSON.stringify(doc.toContent());
+        if (same) visit.keepDraft(!!d.kept);
+        visit.offerDraft(d && !same ? d : null);
       });
       for (const [k, v] of Object.entries(startingVitals(p, queueRow))) {
         if (!doc.content.oe.vitals[k as keyof typeof doc.content.oe.vitals]) doc.setVital(k as never, v);
@@ -174,9 +185,7 @@ export function useVisitActions() {
     /** Header chamber changed: keep any unsaved writing, then drop the open visit. */
     const leaveOpenVisit = () => {
       if (!visit.patient) return;
-      if (!visit.saved && doc.hasWriting) {
-        void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved);
-      }
+      stashDraft();
       doc.clear();
       visit.setPatient(null);
       forgetOpenVisit(doctorId);
@@ -186,8 +195,9 @@ export function useVisitActions() {
     /** For the next patient. A draft the doctor saved stays in the list; anything else unsaved goes. */
     const newPrescription = () => {
       if (visit.patient) {
-        if (visit.draftKept && doc.hasWriting && !isSavedNow()) void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, true);
-        else if (!visit.draftOffer) void deleteDraft(doctorId, visit.patient.id);
+        if (visit.draftKept) {
+          if (doc.hasWriting && !isSavedNow()) void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, true);
+        } else if (!draftHeld()) void deleteDraft(doctorId, visit.patient.id);
       }
       doc.clear();
       visit.setPatient(null);
@@ -257,7 +267,7 @@ export function useVisitActions() {
       const last = visit.lastVisit;
       if (!last) return;
       copyPast(contentFromPast(last), "Last visit copied. Change what you need.");
-      visit.offerDraft(null);
+      if (!visit.draftOffer?.kept) visit.offerDraft(null);
     };
 
     /**
@@ -309,14 +319,17 @@ export function useVisitActions() {
       }
       const gen = ++chartStart;
       let patient: Patient | null = null;
+      let offline = false;
       try {
         patient = await api.getPatient(remembered.patientId);
-      } catch {
-        patient = null;
+      } catch (e) {
+        // No connection: carry on from this computer's copy, and remember the visit either way.
+        offline = isNetworkError(e);
+        patient = offline ? ((await getDraft(doctorId, remembered.patientId))?.patient ?? localPatient(remembered.patientId)) : null;
       }
       if (gen !== chartStart) return;
       if (!patient) {
-        forgetOpenVisit(doctorId);
+        if (!offline) forgetOpenVisit(doctorId);
         visit.open("patient");
         return;
       }
@@ -421,7 +434,11 @@ export function useVisitActions() {
         const keepLocal = (saved: SavedRx) => {
           visit.setSaved(saved);
           visit.keepDraft(false);
-          void deleteDraft(doctorId, visit.patient!.id);
+          // A draft saved on purpose that was never opened outlives this other prescription.
+          if (!visit.draftOffer?.kept) {
+            visit.offerDraft(null);
+            void deleteDraft(doctorId, visit.patient!.id);
+          }
           content.rx.filter((l) => !fitsOneChild(visit.patient?.ageYears, l)).forEach(rememberDose);
           countUses(newUses(content, { previous, patient: visit.patient, knownNotes: notesInSection }));
           markQueueDoneLocal(visit);

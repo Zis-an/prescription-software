@@ -27,16 +27,13 @@ import { todayVisitDateCandidates } from "../common/visit-date";
 import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
-import { patientWhereFor } from "./patient-access";
+import { CLINICAL_FIELDS, patientWhereFor } from "./patient-access";
 import { patientNoFrom } from "./patient-number";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** The most prescriptions, visits, labs or follow-ups one chart answer carries. */
 const CHART_MAX = 300;
-
-/** Not shown to assistants. */
-const CLINICAL_FIELDS = { weightKg: true, heightCm: true, bloodGroup: true, chronicMeds: true, allergies: true, conditions: true } as const;
 
 const SIGNED = ["SIGNED", "SUPERSEDED"] as const;
 
@@ -412,6 +409,10 @@ class PatientsController {
       );
     }
     const { chamberId, ...fields } = dto;
+    const assistant = req.user.role === Role.ASSISTANT;
+    if (assistant && (fields.allergies?.length || fields.conditions?.length || fields.chronicMeds?.length)) {
+      throw new ForbiddenException("Assistants cannot edit clinical chart fields");
+    }
     if (chamberId) await assertChamberAccess(this.prisma, req.user, chamberId);
     let ownerDoctorId: string | undefined =
       req.user.role === Role.DOCTOR ? req.user.id : undefined;
@@ -455,6 +456,7 @@ class PatientsController {
         chamberId: chamberId || null,
         ownerDoctorId,
       },
+      omit: assistant ? CLINICAL_FIELDS : {},
     });
     void this.realtime.patientChanged(patient.id, true);
     return patient;
@@ -514,6 +516,7 @@ class PatientsController {
         ...(dto.referredBy !== undefined ? { referredBy: tidyList(dto.referredBy) } : {}),
         ...(dto.chamberId !== undefined ? { chamberId: dto.chamberId } : {}),
       },
+      omit: clinicalOk ? {} : CLINICAL_FIELDS,
     });
     void this.realtime.patientChanged(patient.id);
     return patient;

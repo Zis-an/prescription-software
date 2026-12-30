@@ -24,9 +24,10 @@ import { allocateQueueSerial, isUniqueViolation, withSerialRetry } from "../comm
 import { assertChamberAccess } from "../common/clinic-scope";
 import { conflictScopeFor } from "../common/conflict-scope";
 import { clinicDay } from "../appointments/follow-up";
-import { visitDateFromClient } from "../common/visit-date";
-import { patientAccess, patientWhereFor } from "../patients/patient-access";
-import { callNextIfAutomatic, lockQueue } from "../queue/queue-flow";
+import { todayVisitDateCandidates, visitDateFromClient } from "../common/visit-date";
+import { CLINICAL_FIELDS, patientAccess, patientFor, patientWhereFor } from "../patients/patient-access";
+import { callNextIfAutomatic, frontPosition, lockQueue, markLeftRoom, markRoomIn } from "../queue/queue-flow";
+import { pullCursor, pullPage } from "./pull-page";
 import { loadEffectiveOrgControls, offlineRxLimit } from "../org/org.module";
 import { featureOn, lockedSpecialtySection } from "../org/feature-locks";
 import { PrismaService } from "../prisma/prisma.service";
@@ -72,6 +73,18 @@ type ConflictRow = {
   resolution: "server_wins" | "client_applied" | "idempotent_ack";
   serverUpdatedAt?: string;
 };
+
+/** A temporary lock: the client keeps the op and tries again, without using up its tries. */
+class HeldError extends Error {}
+
+/** Sends whoever is in the room back to the front of the queue. */
+async function clearRoom(tx: Prisma.TransactionClient, day: { chamberId: string; visitDate: Date }, except?: string) {
+  const where = { ...day, status: "current", ...(except ? { NOT: { id: except } } : {}) };
+  const out = await tx.queueItem.findMany({ where, select: { patientId: true } });
+  if (!out.length) return;
+  await markLeftRoom(tx, day.chamberId, out.map((r) => r.patientId), "confirmed");
+  await tx.queueItem.updateMany({ where, data: { status: "waiting", position: await frontPosition(tx, day) } });
+}
 
 function normalizeQueueStatus(raw: unknown): string {
   const s = String(raw || "waiting").trim().toLowerCase();
@@ -234,13 +247,18 @@ class SyncController {
     }
     const actorId = req.user.id;
     const ackedIds: string[] = [];
-    const errors: { id: string; message: string }[] = [];
+    const errors: { id: string; message: string; held?: boolean }[] = [];
+    // A change to a held prescription waits behind it, or both would end up signed.
+    const heldRx = new Set<string>();
     const conflicts: ConflictRow[] = [];
     const chambers = new Set<string>();
     const patients = new Set<string>();
 
     for (const op of body.ops || []) {
       try {
+        if (op.type === "prescription.sign" && heldRx.has(String(op.payload?.previousId || ""))) {
+          throw new HeldError("Waiting for the earlier copy of this prescription");
+        }
         const result = await this.applyOp(op, actorId, req.user, controls);
         ackedIds.push(op.id);
         if (result.chamberId) chambers.add(result.chamberId);
@@ -272,9 +290,12 @@ class SyncController {
           });
         }
       } catch (err) {
+        const held = err instanceof HeldError;
+        if (held && op.type === "prescription.sign" && op.payload?.id) heldRx.add(String(op.payload.id));
         errors.push({
           id: op.id,
           message: err instanceof Error ? err.message : String(err),
+          ...(held ? { held: true } : {}),
         });
       }
     }
@@ -308,7 +329,7 @@ class SyncController {
     @Query("since") since?: string,
     @Query("take") take?: string
   ) {
-    const limit = Math.min(Math.max(Number(take) || 100, 1), 300);
+    const limit = Math.min(Math.max(Math.trunc(Number(take)) || 100, 1), 300);
     const sinceDate = since ? new Date(since) : new Date(Date.now() - 7 * 24 * 3600 * 1000);
     if (Number.isNaN(sinceDate.getTime())) {
       return {
@@ -341,141 +362,107 @@ class SyncController {
           ).map((c) => c.id)
         : [];
 
-    // Assistants must not pull the whole patient table — scope to chamber doctors / queue.
-    let patientWhere: Record<string, unknown> = {
-      updatedAt: { gte: sinceDate },
-      deletedAt: null,
-    };
-    if (doctorId) {
-      patientWhere = { ...patientWhere, ownerDoctorId: doctorId };
-    } else if (clinicAdmin) {
-      patientWhere = {
-        ...patientWhere,
-        OR: [
-          { ownerDoctor: { clinicId: req.user.clinicId } },
-          ...(chamberIds.length ? [{ queueItems: { some: { chamberId: { in: chamberIds } } } }] : []),
-        ],
-      };
-    } else if (req.user.role === Role.ASSISTANT) {
-      if (!chamberIds.length) {
-        patientWhere = { ...patientWhere, id: { in: [] } };
-      } else {
-        const chamberDoctors = await this.prisma.userChamber.findMany({
-          where: { chamberId: { in: chamberIds }, user: { role: Role.DOCTOR } },
-          select: { userId: true },
-        });
-        const ownerIds = [...new Set(chamberDoctors.map((c) => c.userId))];
-        patientWhere = {
-          ...patientWhere,
+    const assistant = req.user.role === Role.ASSISTANT;
+    // A doctor keeps their own patients on the computer (as GET /patients/mine); others get what they may open.
+    const scope: Prisma.PatientWhereInput = doctorId
+      ? {
           OR: [
-            ...(ownerIds.length ? [{ ownerDoctorId: { in: ownerIds } }] : []),
-            { queueItems: { some: { chamberId: { in: chamberIds } } } },
+            { ownerDoctorId: doctorId },
+            { prescriptions: { some: { doctorId } } },
+            ...(chamberIds.length ? [{ queueItems: { some: { chamberId: { in: chamberIds } } } }] : []),
           ],
-        };
-      }
-    }
+        }
+      : patientAccess(req.user);
+    const patientWhere = (at?: Date): Prisma.PatientWhereInput => ({
+      updatedAt: at ?? { gte: sinceDate },
+      deletedAt: null,
+      AND: [scope],
+    });
+    const orderBy = { updatedAt: "asc" } as const;
 
     // Clinicians with zero chamber memberships must not pull the whole org queue.
-    const queueWhere =
-      (isClinician || clinicAdmin) && chamberIds.length === 0
-        ? null
-        : {
-            updatedAt: { gte: sinceDate },
-            ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
-          };
-
-    const deletedWhere = { ...patientWhere, deletedAt: { not: null } };
-    const [patients, deletedPatients, prescriptions, queue] = await Promise.all([
-      this.prisma.patient.findMany({
-        where: patientWhere,
-        orderBy: { updatedAt: "asc" },
-        take: limit,
-      }),
+    const noQueue = (isClinician || clinicAdmin) && chamberIds.length === 0;
+    const none = { rows: [], tail: null };
+    const pages = await Promise.all([
+      pullPage(limit, sinceDate, ({ take, at }) =>
+        this.prisma.patient.findMany({
+          where: patientWhere(at),
+          orderBy,
+          take,
+          omit: assistant ? CLINICAL_FIELDS : {},
+        }),
+      ),
       // Tombstones only: the client drops the patient and never sees the name again.
-      this.prisma.patient.findMany({
-        where: deletedWhere,
-        orderBy: { updatedAt: "asc" },
-        take: limit,
-        select: { id: true, deletedAt: true, updatedAt: true },
-      }),
-      this.prisma.prescription.findMany({
-        where: {
-          updatedAt: { gte: sinceDate },
-          status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
-          patient: { deletedAt: null },
-          ...(doctorId ? { doctorId } : {}),
-          ...(clinicAdmin ? { doctor: { clinicId: req.user.clinicId } } : {}),
-          ...(req.user.role === Role.ASSISTANT
-            ? { chamberId: { in: chamberIds.length ? chamberIds : ["__none__"] } }
-            : {}),
-        },
-        orderBy: { updatedAt: "asc" },
-        take: limit,
-        include: {
-          lines: { orderBy: { sortOrder: "asc" } },
-          patient: { select: { id: true, name: true, phone: true } },
-        },
-      }),
-      queueWhere
-        ? this.prisma.queueItem.findMany({
-            where: { ...queueWhere, patient: { deletedAt: null } },
-            orderBy: { updatedAt: "asc" },
-            take: limit,
-            include: {
-              patient: {
-                select: {
-                  id: true,
-                  patientNo: true,
-                  name: true,
-                  nameBn: true,
-                  phone: true,
-                  ageYears: true,
-                  sex: true,
-                  weightKg: true,
-                  heightCm: true,
-                  bloodGroup: true,
-                  address: true,
-                  chronicMeds: true,
-                  allergies: true,
-                  conditions: true,
+      pullPage(limit, sinceDate, ({ take, at }) =>
+        this.prisma.patient.findMany({
+          where: { ...patientWhere(at), deletedAt: { not: null } },
+          orderBy,
+          take,
+          select: { id: true, deletedAt: true, updatedAt: true },
+        }),
+      ),
+      // Assistants do not read prescriptions, as on GET /prescriptions.
+      assistant
+        ? none
+        : pullPage(limit, sinceDate, ({ take, at }) =>
+            this.prisma.prescription.findMany({
+              where: {
+                updatedAt: at ?? { gte: sinceDate },
+                status: { in: [PrescriptionStatus.SIGNED, PrescriptionStatus.SUPERSEDED] },
+                patient: { deletedAt: null },
+                ...(doctorId ? { doctorId } : {}),
+                ...(clinicAdmin ? { doctor: { clinicId: req.user.clinicId } } : {}),
+              },
+              orderBy,
+              take,
+              include: {
+                lines: { orderBy: { sortOrder: "asc" } },
+                patient: { select: { id: true, name: true, phone: true } },
+              },
+            }),
+          ),
+      noQueue
+        ? none
+        : pullPage(limit, sinceDate, ({ take, at }) =>
+            this.prisma.queueItem.findMany({
+              where: {
+                updatedAt: at ?? { gte: sinceDate },
+                ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
+                patient: { deletedAt: null },
+              },
+              orderBy,
+              take,
+              include: {
+                patient: {
+                  select: {
+                    id: true,
+                    patientNo: true,
+                    name: true,
+                    nameBn: true,
+                    phone: true,
+                    ageYears: true,
+                    sex: true,
+                    weightKg: true,
+                    heightCm: true,
+                    bloodGroup: true,
+                    address: true,
+                    chronicMeds: true,
+                    allergies: true,
+                    conditions: true,
+                  },
                 },
               },
-            },
-          })
-        : Promise.resolve([]),
-    ]);
-
-    const stamps = [
-      ...patients.map((p) => p.updatedAt.getTime()),
-      ...deletedPatients.map((p) => p.updatedAt.getTime()),
-      ...prescriptions.map((p) => p.updatedAt.getTime()),
-      ...queue.map((q) => q.updatedAt.getTime()),
-    ];
-    const hitLimit =
-      patients.length >= limit ||
-      deletedPatients.length >= limit ||
-      prescriptions.length >= limit ||
-      queue.length >= limit;
-    // When one collection hits `take`, advance only to the earliest truncated
-    // tail so the other collections are not skipped on the next pull.
-    const truncatedTails = [
-      patients.length >= limit ? patients[patients.length - 1]?.updatedAt.getTime() : null,
-      deletedPatients.length >= limit ? deletedPatients[deletedPatients.length - 1]?.updatedAt.getTime() : null,
-      prescriptions.length >= limit ? prescriptions[prescriptions.length - 1]?.updatedAt.getTime() : null,
-      queue.length >= limit ? queue[queue.length - 1]?.updatedAt.getTime() : null,
-    ].filter((n): n is number => typeof n === "number");
-    const cursor =
-      truncatedTails.length > 0
-        ? new Date(Math.min(...truncatedTails)).toISOString()
-        : stamps.length > 0
-          ? new Date(Math.max(...stamps)).toISOString()
-          : sinceDate.toISOString();
+            }),
+          ),
+    ] as const);
+    const [patients, deletedPatients, prescriptions, queue] = [pages[0].rows, pages[1].rows, pages[2].rows, pages[3].rows];
+    const { cursor, hasMore } = pullCursor(pages, sinceDate);
 
     return {
       serverTime: new Date().toISOString(),
       since: sinceDate.toISOString(),
       cursor,
-      hasMore: hitLimit,
+      hasMore,
       policy: {
         patients: "last_write_wins",
         queue: "last_write_wins",
@@ -490,7 +477,7 @@ class SyncController {
         })),
       ],
       prescriptions,
-      queue,
+      queue: assistant ? queue.map((row) => ({ ...row, patient: patientFor(req.user, row.patient) })) : queue,
     };
   }
 
@@ -556,15 +543,17 @@ class SyncController {
     switch (op.type) {
       case "patient.upsert": {
         if (!controls.patientRegisterEnabled) {
-          throw new Error("Patient registration is temporarily locked by Super Admin or your clinic plan");
+          throw new HeldError("Patient registration is temporarily locked by Super Admin or your clinic plan");
         }
         const id = String(p.id || "");
         const ownerDoctorId = await this.ownerDoctorForSync(user, p.ownerDoctorId);
         // Only overwrite array fields when the client explicitly sends them —
         // a partial upsert must not wipe allergies/conditions to [].
-        const allergies = Array.isArray(p.allergies) ? (p.allergies as string[]) : undefined;
-        const conditions = Array.isArray(p.conditions) ? (p.conditions as string[]) : undefined;
-        const chronicMeds = Array.isArray(p.chronicMeds) ? (p.chronicMeds as string[]) : undefined;
+        // Assistants may not write these, as on PATCH /patients/:id.
+        const clinical = (v: unknown) => (user.role !== Role.ASSISTANT && Array.isArray(v) ? (v as string[]) : undefined);
+        const allergies = clinical(p.allergies);
+        const conditions = clinical(p.conditions);
+        const chronicMeds = clinical(p.chronicMeds);
         const base = {
           name: String(p.name || "Unknown"),
           nameBn: p.nameBn ? String(p.nameBn) : undefined,
@@ -663,96 +652,54 @@ class SyncController {
               ? (p.vitals as Prisma.InputJsonValue)
               : undefined;
         let touched = chamberId;
-        if (existingId) {
-          const existing = await this.prisma.queueItem.findUnique({ where: { id: existingId } });
-          if (existing) await assertChamberAccess(this.prisma, user, existing.chamberId);
-          if (existing && existing.updatedAt > this.clientStamp(op, p)) {
-            if (!(status === "done" && existing.status !== "done")) {
-              return {
-                conflict: {
-                  opId: op.id,
-                  type: op.type,
-                  entityType: "QueueItem",
-                  entityId: existingId,
-                  reason: "Server queue row is newer — kept server version",
-                  resolution: "server_wins",
-                  serverUpdatedAt: existing.updatedAt.toISOString(),
-                },
-              };
+        const existing = existingId ? await this.prisma.queueItem.findUnique({ where: { id: existingId } }) : null;
+        if (existingId && existing) {
+          await assertChamberAccess(this.prisma, user, existing.chamberId);
+          const stale = existing.updatedAt > this.clientStamp(op, p);
+          if (stale && !(status === "done" && existing.status !== "done")) {
+            return {
+              conflict: {
+                opId: op.id,
+                type: op.type,
+                entityType: "QueueItem",
+                entityId: existingId,
+                reason: "Server queue row is newer — kept server version",
+                resolution: "server_wins",
+                serverUpdatedAt: existing.updatedAt.toISOString(),
+              },
+            };
+          }
+          touched = existing.chamberId;
+          await this.prisma.$transaction(async (tx) => {
+            await lockQueue(tx, existing.chamberId);
+            const now = await tx.queueItem.findUniqueOrThrow({ where: { id: existingId } });
+            if (user.role === Role.ASSISTANT && status === "done" && now.status !== "current" && now.status !== "done") {
+              throw new Error("Only the patient in the room can be marked done");
             }
-          }
-          if (existing) {
-            touched = existing.chamberId;
-            await this.prisma.$transaction(async (tx) => {
-              await lockQueue(tx, existing.chamberId);
-              if (status === "current") {
-                await tx.queueItem.updateMany({
-                  where: {
-                    chamberId: existing.chamberId,
-                    visitDate: existing.visitDate,
-                    status: "current",
-                    NOT: { id: existingId },
-                  },
-                  data: { status: "waiting" },
-                });
-              }
-              await tx.queueItem.update({
-                where: { id: existingId },
-                data: {
-                  status,
-                  feeBdt,
-                  ...(vitalsJson !== undefined ? { vitalsJson } : {}),
-                },
-              });
-              if ((status === "done" || status === "skipped") && existing.status === "current") {
-                await callNextIfAutomatic(tx, {
-                  chamberId: existing.chamberId,
-                  visitDate: existing.visitDate,
-                });
-              }
+            const day = { chamberId: now.chamberId, visitDate: now.visitDate };
+            // Work from an earlier day must not touch today's appointments or call anyone.
+            const today = todayVisitDateCandidates().some((d) => d.getTime() === now.visitDate.getTime());
+            if (status === "current") await clearRoom(tx, day, existingId);
+            const back = status === "waiting" && now.status !== "waiting";
+            const entering = status === "current" && now.status !== "current";
+            await tx.queueItem.update({
+              where: { id: existingId },
+              data: {
+                status,
+                // A late "done" only finishes the visit; the newer fee and vitals stay.
+                ...(stale ? {} : { feeBdt, ...(vitalsJson !== undefined ? { vitalsJson } : {}) }),
+                ...(back ? { position: await frontPosition(tx, day) } : {}),
+                // Replayed later: not read aloud now.
+                ...(entering ? { calledAt: null } : {}),
+              },
             });
-          } else {
-            await withSerialRetry(async () => {
-              await this.prisma.$transaction(async (tx) => {
-                await lockQueue(tx, chamberId);
-                const already = await tx.queueItem.findFirst({
-                  where: {
-                    chamberId,
-                    patientId,
-                    visitDate,
-                    status: { in: ["waiting", "current"] },
-                  },
-                  select: { id: true },
-                });
-                if (already) throw new Error("Patient is already in today's queue");
-                if (status === "current") {
-                  await tx.queueItem.updateMany({
-                    where: { chamberId, visitDate, status: "current" },
-                    data: { status: "waiting" },
-                  });
-                }
-                const serial =
-                  clientSerial ?? (await allocateQueueSerial(tx, chamberId, visitDate));
-                try {
-                  await tx.queueItem.create({
-                    data: {
-                      id: existingId,
-                      chamberId,
-                      patientId,
-                      serial,
-                      status,
-                      feeBdt,
-                      vitalsJson,
-                      visitDate,
-                    },
-                  });
-                } catch (err) {
-                  if (isUniqueViolation(err) && clientSerial != null) clientSerial = null;
-                  throw err;
-                }
-              });
-            });
-          }
+            if (!today) return;
+            if (entering) await markRoomIn(tx, day.chamberId, now.patientId);
+            else if (now.status === "current" && status !== "current") {
+              await markLeftRoom(tx, day.chamberId, [now.patientId], status === "done" ? "completed" : "confirmed");
+              if (status === "done" || status === "skipped") await callNextIfAutomatic(tx, day);
+            }
+          });
         } else {
           await withSerialRetry(async () => {
             await this.prisma.$transaction(async (tx) => {
@@ -767,17 +714,13 @@ class SyncController {
                 select: { id: true },
               });
               if (already) throw new Error("Patient is already in today's queue");
-              if (status === "current") {
-                await tx.queueItem.updateMany({
-                  where: { chamberId, visitDate, status: "current" },
-                  data: { status: "waiting" },
-                });
-              }
+              if (status === "current") await clearRoom(tx, { chamberId, visitDate });
               const serial =
                 clientSerial ?? (await allocateQueueSerial(tx, chamberId, visitDate));
               try {
                 await tx.queueItem.create({
                   data: {
+                    ...(existingId ? { id: existingId } : {}),
                     chamberId,
                     patientId,
                     serial,
@@ -791,15 +734,15 @@ class SyncController {
                 if (isUniqueViolation(err) && clientSerial != null) clientSerial = null;
                 throw err;
               }
+              if (status === "current" && todayVisitDateCandidates().some((d) => d.getTime() === visitDate.getTime())) {
+                await markRoomIn(tx, chamberId, patientId);
+              }
             });
           });
         }
         return { chamberId: touched };
       }
       case "prescription.sign": {
-        if (!controls.prescriptionSignEnabled) {
-          throw new Error("Prescription signing is temporarily locked by Super Admin or your clinic plan");
-        }
         const patientId = String(p.patientId || "");
         // Always bind signed Rx to the authenticated doctor (ignore spoofed payload doctorId)
         const doctorId = actorId;
@@ -824,6 +767,9 @@ class SyncController {
             };
           }
         }
+        if (!controls.prescriptionSignEnabled) {
+          throw new HeldError("Prescription signing is temporarily locked by Super Admin or your clinic plan");
+        }
         // Also a patient deleted meanwhile: a prescription written offline is never lost.
         const patient = await this.prisma.patient.findFirst({
           where: { AND: [{ id: patientId }, patientAccess(user)] },
@@ -844,7 +790,7 @@ class SyncController {
           throw new Error(`Prescription limited to ${most} medicine lines by Super Admin`);
         }
         const lockedSection = lockedSpecialtySection(content, controls);
-        if (lockedSection) throw new Error(`${lockedSection} is locked by Super Admin or your clinic plan`);
+        if (lockedSection) throw new HeldError(`${lockedSection} is locked by Super Admin or your clinic plan`);
 
         const clientShare = p.shareToken ? String(p.shareToken) : "";
         const clientVerify = p.verifyCode ? String(p.verifyCode) : "";
@@ -926,7 +872,11 @@ class SyncController {
       case "doctorGroup.delete":
       case "doctorGroup.used": {
         if (user.role !== Role.DOCTOR) throw new Error("Only doctors have groups and templates");
-        if (!featureOn(controls, "doctorItems")) throw new Error("Templates, groups, and My items are locked by Super Admin or your clinic plan");
+        if (!featureOn(controls, "doctorItems")) {
+          // Counting a use happens by itself; there is nothing to keep waiting.
+          if (op.type === "doctorGroup.used") return {};
+          throw new HeldError("Templates, groups, and My items are locked by Super Admin or your clinic plan");
+        }
         const r =
           op.type === "doctorGroup.upsert"
             ? await this.doctorGroups.upsert(actorId, p)
@@ -950,7 +900,8 @@ class SyncController {
       case "doctorItem.delete":
       case "doctorItem.used": {
         if (user.role !== Role.DOCTOR) throw new Error("Only doctors have saved terms and doses");
-        if (!featureOn(controls, "doctorItems")) throw new Error("Templates, groups, and My items are locked by Super Admin or your clinic plan");
+        // The editor records these by itself. While locked they stay on the doctor's computer.
+        if (!featureOn(controls, "doctorItems")) return {};
         const r =
           op.type === "doctorItem.put"
             ? await this.doctorItems.put(actorId, p)

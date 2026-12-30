@@ -126,6 +126,56 @@ function dayValue(value) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** The picked time is local to this browser; send it with its zone so the server keeps the same moment. */
+function isoValue(value) {
+  if (!value) return "";
+  const d = new Date(String(value));
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
+function showError(host, err) {
+  let msg = host.querySelector("[data-company-msg]");
+  if (!msg) {
+    msg = document.createElement("p");
+    msg.dataset.companyMsg = "";
+    msg.setAttribute("role", "alert");
+    host.append(msg);
+  }
+  msg.className = "error small";
+  msg.textContent = err?.message || String(err);
+}
+
+/** Runs one save at a time per form or button and shows what went wrong. */
+async function once(control, host, run) {
+  if (!control || control.dataset.busy) return;
+  control.dataset.busy = "1";
+  const buttons = control.matches("button") ? [control] : [...control.querySelectorAll('button[type="submit"]')];
+  buttons.forEach((b) => (b.disabled = true));
+  const old = host.querySelector("[data-company-msg]");
+  if (old) old.textContent = "";
+  try {
+    await run();
+  } catch (err) {
+    showError(host, err);
+  } finally {
+    delete control.dataset.busy;
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+
+function onSave(form, run) {
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const host = form.classList.contains("list-toolbar") ? form.parentElement : form;
+    return once(form, host, () => run(fd));
+  });
+}
+
+function onAct(btn, run) {
+  btn.addEventListener("click", () => once(btn, btn.closest("td, article") || btn.parentElement, run));
+}
+
 function whenLabel(value) {
   if (!value) return "Not set";
   const d = new Date(value);
@@ -352,13 +402,13 @@ async function renderWork(ctx) {
   });
   el.querySelector("#company-lead-open")?.addEventListener("click", () => openLeadForm(ctx));
   el.querySelectorAll("[data-company-claim]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    onAct(btn, async () => {
       await ctx.api(`/company/doctors/${btn.dataset.companyClaim}/claim`, { method: "POST", body: "{}" });
       await renderWork(ctx);
     });
   });
   el.querySelectorAll("[data-company-open]").forEach((btn) => {
-    btn.addEventListener("click", () => openDoctor(ctx, btn.dataset.companyOpen, () => renderWork(ctx)));
+    onAct(btn, () => openDoctor(ctx, btn.dataset.companyOpen, () => renderWork(ctx)));
   });
 }
 
@@ -368,36 +418,28 @@ function openLeadForm(ctx) {
     subtitle: "A lead is a doctor who is not on a trial yet.",
     bodyHtml: `
       <form id="company-lead-form" class="form-stack">
-        <label><span>Doctor name</span><input name="doctorName" required /></label>
-        <label><span>Clinic name</span><input name="clinicName" required /></label>
+        <label><span>Doctor name</span><input name="doctorName" required minlength="2" /></label>
+        <label><span>Clinic name</span><input name="clinicName" required minlength="2" /></label>
         <label><span>Phone</span><input name="phone" placeholder="01XXXXXXXXX" /></label>
         <label><span>Email</span><input name="email" type="email" /></label>
         <div class="modal-actions">
           <button type="submit">Save lead</button>
           <button type="button" class="secondary" data-admin-modal-close>Cancel</button>
         </div>
-        <p id="company-lead-msg" class="muted small"></p>
       </form>`,
   });
-  document.getElementById("company-lead-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const msg = document.getElementById("company-lead-msg");
-    try {
-      await ctx.api("/company/doctors", {
-        method: "POST",
-        body: JSON.stringify({
-          doctorName: String(fd.get("doctorName") || "").trim(),
-          clinicName: String(fd.get("clinicName") || "").trim(),
-          phone: String(fd.get("phone") || "").trim() || undefined,
-          email: String(fd.get("email") || "").trim() || undefined,
-        }),
-      });
-      ctx.closeModal();
-      await renderWork(ctx);
-    } catch (err) {
-      if (msg) msg.textContent = err.message;
-    }
+  onSave(document.getElementById("company-lead-form"), async (fd) => {
+    await ctx.api("/company/doctors", {
+      method: "POST",
+      body: JSON.stringify({
+        doctorName: String(fd.get("doctorName") || "").trim(),
+        clinicName: String(fd.get("clinicName") || "").trim(),
+        phone: String(fd.get("phone") || "").trim() || undefined,
+        email: String(fd.get("email") || "").trim() || undefined,
+      }),
+    });
+    ctx.closeModal();
+    await renderWork(ctx);
   });
 }
 
@@ -405,6 +447,9 @@ async function openDoctor(ctx, id, refresh) {
   const row = await ctx.api(`/company/doctors/${id}`);
   const canEdit = ["SUPER_ADMIN", "ADMIN", "SALES", "AGENT", "CALL_CENTER", "BILLING"].includes(ctx.user.role);
   const canCall = ["SUPER_ADMIN", "ADMIN", "SALES", "AGENT", "CALL_CENTER"].includes(ctx.user.role);
+  // The server lets call center change only the step, the next action, and the follow-up.
+  const canNote = ctx.user.role !== "CALL_CENTER";
+  const nextAction = row.nextAction || STATUS_HELP[row.status] || "";
   ctx.openModal({
     title: row.doctorName,
     subtitle: `${row.clinicName} · ${statusLabel(row.status)}`,
@@ -433,12 +478,11 @@ async function openDoctor(ctx, id, refresh) {
           ? `<form id="company-doctor-form" class="card form-stack">
               <h3>Update this doctor ${help(ctx, "Update the step", "Choose the current step. If the clinic stopped, write the churn reason. Follow-up is the next date someone should call.")}</h3>
               <label><span>Step</span><select name="status">${statusOptions(row.status)}</select></label>
-              <label><span>Next action</span><input name="nextAction" value="${ctx.escHtml(row.nextAction || STATUS_HELP[row.status] || "")}" /></label>
+              <label><span>Next action</span><input name="nextAction" value="${ctx.escHtml(nextAction)}" /></label>
               <label><span>Follow-up</span><input name="followUpAt" type="datetime-local" value="${dayValue(row.followUpAt)}" /></label>
               <label><span>Churn reason</span><input name="churnReason" value="${ctx.escHtml(row.churnReason || "")}" placeholder="Needed when the step is Churned" /></label>
-              <label><span>Notes</span><textarea name="notes">${ctx.escHtml(row.notes || "")}</textarea></label>
+              <label><span>Notes</span><textarea name="notes" ${canNote ? "" : "readonly"}>${ctx.escHtml(row.notes || "")}</textarea></label>
               <div class="modal-actions"><button type="submit">Save</button></div>
-              <p id="company-doctor-msg" class="muted small"></p>
             </form>`
           : ""
       }
@@ -446,7 +490,7 @@ async function openDoctor(ctx, id, refresh) {
         canCall
           ? `<form id="company-call-form" class="card form-stack">
               <h3>Log a call</h3>
-              <label><span>What happened</span><input name="result" required placeholder="Reached, no answer, or demo booked" /></label>
+              <label><span>What happened</span><input name="result" required minlength="2" placeholder="Reached, no answer, or demo booked" /></label>
               <label><span>Note</span><input name="note" /></label>
               <label><span>Call again on</span><input name="followUpAt" type="datetime-local" /></label>
               <div class="modal-actions"><button type="submit">Save call</button></div>
@@ -460,36 +504,30 @@ async function openDoctor(ctx, id, refresh) {
           .join("") || "<li class='muted'>No calls yet</li>"}</ul>
       </div>`,
   });
-  document.getElementById("company-doctor-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const msg = document.getElementById("company-doctor-msg");
-    try {
-      await ctx.api(`/company/doctors/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          status: String(fd.get("status") || row.status),
-          nextAction: String(fd.get("nextAction") || "").trim(),
-          followUpAt: String(fd.get("followUpAt") || ""),
-          churnReason: String(fd.get("churnReason") || ""),
-          notes: String(fd.get("notes") || ""),
-        }),
-      });
-      ctx.closeModal();
-      await refresh();
-    } catch (err) {
-      if (msg) msg.textContent = err.message;
-    }
+  onSave(document.getElementById("company-doctor-form"), async (fd) => {
+    const status = String(fd.get("status") || row.status);
+    const action = String(fd.get("nextAction") || "").trim();
+    await ctx.api(`/company/doctors/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        status,
+        // An untouched action belongs to the old step; the server fills in the new step's action.
+        ...(status !== row.status && action === nextAction.trim() ? {} : { nextAction: action }),
+        followUpAt: isoValue(fd.get("followUpAt")),
+        churnReason: String(fd.get("churnReason") || ""),
+        ...(canNote ? { notes: String(fd.get("notes") || "") } : {}),
+      }),
+    });
+    ctx.closeModal();
+    await refresh();
   });
-  document.getElementById("company-call-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
+  onSave(document.getElementById("company-call-form"), async (fd) => {
     await ctx.api(`/company/doctors/${id}/calls`, {
       method: "POST",
       body: JSON.stringify({
         result: String(fd.get("result") || "").trim(),
         note: String(fd.get("note") || "").trim() || undefined,
-        followUpAt: String(fd.get("followUpAt") || ""),
+        followUpAt: isoValue(fd.get("followUpAt")),
       }),
     });
     ctx.closeModal();
@@ -552,7 +590,7 @@ async function renderCalls(ctx) {
     await renderCalls(ctx);
   });
   el.querySelectorAll("[data-company-open]").forEach((btn) => {
-    btn.addEventListener("click", () => openDoctor(ctx, btn.dataset.companyOpen, () => renderCalls(ctx)));
+    onAct(btn, () => openDoctor(ctx, btn.dataset.companyOpen, () => renderCalls(ctx)));
   });
 }
 
@@ -568,7 +606,7 @@ async function renderTickets(ctx) {
     return;
   }
   const shownTickets = rows.filter((t) =>
-    matchesText(ticketsUi.q, t.subject, t.detail, t.doctor?.doctorName, t.status)
+    matchesText(ticketsUi.q, t.subject, t.detail, t.doctor?.doctorName, t.status, ...(t.notes || []).map((n) => n.body))
   );
   el.innerHTML = `
     ${head(
@@ -599,6 +637,13 @@ async function renderTickets(ctx) {
             (t) => `<article class="card">
             <div class="ticket-card-head"><strong>${ctx.escHtml(t.subject)}</strong> ${statusPill(t.status)}</div>
             <p class="muted small">${ctx.escHtml(t.doctor?.doctorName || "No doctor linked")} · ${ctx.escHtml(t.detail || "No detail")}</p>
+            ${
+              t.notes?.length
+                ? `<ul class="muted small">${t.notes
+                    .map((n) => `<li>${ctx.escHtml(n.author?.fullName || "")} · ${ctx.escHtml(n.body)} · ${whenLabel(n.createdAt)}</li>`)
+                    .join("")}</ul>`
+                : ""
+            }
             <form data-ticket="${t.id}" class="list-toolbar">
               <label><span>Status</span>
                 <select name="status">
@@ -627,7 +672,7 @@ async function renderTickets(ctx) {
       subtitle: "Link the doctor if you know which clinic asked for help.",
       bodyHtml: `
         <form id="company-ticket-form" class="form-stack">
-          <label><span>Subject</span><input name="subject" required placeholder="Cannot sign in" /></label>
+          <label><span>Subject</span><input name="subject" required minlength="3" placeholder="Cannot sign in" /></label>
           <label><span>Detail</span><textarea name="detail"></textarea></label>
           <label><span>Doctor</span>
             <select name="doctorId">
@@ -641,9 +686,7 @@ async function renderTickets(ctx) {
           </div>
         </form>`,
     });
-    document.getElementById("company-ticket-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
+    onSave(document.getElementById("company-ticket-form"), async (fd) => {
       await ctx.api("/company/tickets", {
         method: "POST",
         body: JSON.stringify({
@@ -657,9 +700,7 @@ async function renderTickets(ctx) {
     });
   });
   el.querySelectorAll("form[data-ticket]").forEach((form) => {
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(form);
+    onSave(form, async (fd) => {
       await ctx.api(`/company/tickets/${form.dataset.ticket}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -671,7 +712,7 @@ async function renderTickets(ctx) {
     });
   });
   el.querySelectorAll("[data-company-open]").forEach((btn) => {
-    btn.addEventListener("click", () => openDoctor(ctx, btn.dataset.companyOpen, () => renderTickets(ctx)));
+    onAct(btn, () => openDoctor(ctx, btn.dataset.companyOpen, () => renderTickets(ctx)));
   });
 }
 
@@ -755,7 +796,7 @@ async function renderBilling(ctx) {
     await renderBilling(ctx);
   });
   el.querySelectorAll("[data-activate]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    onAct(btn, async () => {
       if (!window.confirm("Confirm this payment and turn the clinic plan on?")) return;
       await ctx.api(`/billing/subscriptions/${btn.dataset.activate}/activate`, {
         method: "POST",
@@ -765,7 +806,7 @@ async function renderBilling(ctx) {
     });
   });
   el.querySelectorAll("[data-approve]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    onAct(btn, async () => {
       if (!window.confirm("Approve this held payment?")) return;
       await ctx.api(`/billing/payments/${btn.dataset.approve}/approve-review`, {
         method: "POST",
@@ -867,35 +908,27 @@ async function renderStaff(ctx) {
             <button type="submit">Create staff</button>
             <button type="button" class="secondary" data-admin-modal-close>Cancel</button>
           </div>
-          <p id="company-staff-msg" class="muted small"></p>
         </form>`,
     });
     document.getElementById("company-staff-role")?.addEventListener("change", (e) => {
       const helpEl = document.getElementById("company-staff-role-help");
       if (helpEl) helpEl.textContent = ROLE_HELP[e.target.value] || "";
     });
-    document.getElementById("company-staff-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const msg = document.getElementById("company-staff-msg");
-      try {
-        await ctx.api("/users", {
-          method: "POST",
-          body: JSON.stringify({
-            fullName: String(fd.get("fullName") || "").trim(),
-            email: String(fd.get("email") || "").trim(),
-            phone: String(fd.get("phone") || "").trim() || undefined,
-            password: String(fd.get("password") || ""),
-            role: String(fd.get("role") || ""),
-            companyManager: fd.get("companyManager") === "on",
-            referralCode: String(fd.get("referralCode") || "").trim() || undefined,
-          }),
-        });
-        ctx.closeModal();
-        await renderStaff(ctx);
-      } catch (err) {
-        if (msg) msg.textContent = err.message;
-      }
+    onSave(document.getElementById("company-staff-form"), async (fd) => {
+      await ctx.api("/users", {
+        method: "POST",
+        body: JSON.stringify({
+          fullName: String(fd.get("fullName") || "").trim(),
+          email: String(fd.get("email") || "").trim(),
+          phone: String(fd.get("phone") || "").trim() || undefined,
+          password: String(fd.get("password") || ""),
+          role: String(fd.get("role") || ""),
+          companyManager: fd.get("companyManager") === "on",
+          referralCode: String(fd.get("referralCode") || "").trim() || undefined,
+        }),
+      });
+      ctx.closeModal();
+      await renderStaff(ctx);
     });
   });
 }
