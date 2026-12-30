@@ -6,6 +6,7 @@ import { pullItemsAfterChange } from "../doctorData/items";
 import { hydratePadLayoutFromServer } from "../lib/padLayout";
 import { startGroups } from "../groups/store";
 import { startItems } from "../doctorData/items";
+import { startDrafts } from "../doctorData/drafts";
 import { useAuth } from "../lib/auth";
 import {
   clearGeoChamberManualPause,
@@ -79,6 +80,7 @@ export function AppShell() {
     if (doctorId) {
       void startGroups(doctorId);
       void startItems(doctorId);
+      void startDrafts(doctorId);
     }
   }, [doctorId]);
 

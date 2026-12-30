@@ -1,10 +1,10 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
-import { deleteDraft, listDrafts, type Draft } from "../../doctorData/drafts";
+import { DRAFT_DAYS, draftStore, refreshDrafts, type Draft } from "../../doctorData/drafts";
 import { getDialog } from "../../lib/dialog";
 import { useEditor } from "../store/context";
 import { useVisitActions } from "./actions";
-import { when } from "./DraftBanner";
+import { draftWhen } from "./draftWhen";
 import { Modal } from "./Modal";
 import { patientFacts } from "./pastVisit";
 
@@ -13,31 +13,33 @@ const gist = (d: Draft) => {
   return [d.content.dx[0]?.label ?? d.content.cc[0]?.label, n ? `${n} ${n === 1 ? "medicine" : "medicines"}` : ""].filter(Boolean).join(", ");
 };
 
-/** Unsaved prescriptions kept on this computer, one per patient. */
+/** The doctor's unfinished prescriptions, from all their devices. */
 export const DraftsDialog = observer(function DraftsDialog() {
-  const { visit, doc, doctorId } = useEditor();
-  const { openDraft, isSavedNow } = useVisitActions();
+  const { visit, doctorId, drafts: session } = useEditor();
+  const { openDraft } = useVisitActions();
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
 
   useEffect(() => {
-    void listDrafts(doctorId).then(setDrafts);
-  }, [doctorId]);
-
-  const open = async (d: Draft) => {
-    // Another patient's writing is kept as a draft by itself; this patient has one draft only.
-    const replaces = visit.patient?.id === d.id && doc.hasWriting && !isSavedNow() && JSON.stringify(doc.toContent()) !== JSON.stringify(d.content);
-    if (replaces && !(await getDialog().confirm("Replace what is written now with this draft?", { title: "Open draft", confirmText: "Replace" }))) return;
-    await openDraft(d);
-  };
+    const store = draftStore(doctorId);
+    const show = () => setDrafts(store.list());
+    let live = true;
+    void store.ready().then(() => {
+      if (!live) return;
+      session.flush(true);
+      show();
+    });
+    void refreshDrafts(doctorId);
+    const stop = store.watch(show);
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [doctorId, session]);
 
   const remove = async (d: Draft) => {
-    if (!(await getDialog().confirm(`Delete the draft for ${d.patient.name}?`, { title: "Delete draft", confirmText: "Delete", danger: true }))) return;
-    await deleteDraft(doctorId, d.id);
-    if (visit.patient?.id === d.id) {
-      visit.keepDraft(false);
-      if (visit.draftOffer) visit.offerDraft(null);
-    }
-    setDrafts((all) => all?.filter((x) => x.id !== d.id) ?? null);
+    if (!(await getDialog().confirm(`Delete the draft for ${d.patient.name} from all your devices?`, { title: "Delete draft", confirmText: "Delete", danger: true }))) return;
+    void draftStore(doctorId).remove(d.id);
+    session.forget(d.id);
   };
 
   return (
@@ -50,10 +52,14 @@ export const DraftsDialog = observer(function DraftsDialog() {
         <ul className="rxe-drafts">
           {drafts.map((d) => (
             <li key={d.id}>
-              <button type="button" className="rxe-drafts-open" onClick={() => void open(d)}>
+              <button type="button" className="rxe-drafts-open" onClick={() => void openDraft(d)}>
                 <strong>{d.patient.name}</strong> <span className="rxe-muted">{patientFacts(d.patient)}</span>
                 <span>{gist(d)}</span>
-                <span className="rxe-muted">{when(d.savedAt)}</span>
+                <span className="rxe-muted">
+                  {draftWhen(d.savedAt)}
+                  {d.id === session.activeId ? " · Open now" : ""}
+                  {d.waiting ? " · Waiting to sync" : ""}
+                </span>
               </button>
               <button type="button" className="rxe-link is-danger" aria-label={`Delete the draft for ${d.patient.name}`} onClick={() => void remove(d)}>
                 Delete
@@ -62,7 +68,7 @@ export const DraftsDialog = observer(function DraftsDialog() {
           ))}
         </ul>
       )}
-      <p className="rxe-hint">Drafts stay on this computer for 14 days.</p>
+      <p className="rxe-hint">Drafts are kept for {DRAFT_DAYS} days and are available on all your devices.</p>
     </Modal>
   );
 });

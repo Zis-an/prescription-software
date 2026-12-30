@@ -548,6 +548,7 @@ class PatientsController {
         data: { status: "cancelled" },
       });
       await tx.patient.update({ where: { id }, data: { deletedAt: new Date() } });
+      await tx.rxDraft.deleteMany({ where: { patientId: id } });
     });
     void this.realtime.patientChanged(id);
     return { ok: true };

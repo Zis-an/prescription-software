@@ -41,11 +41,13 @@ export class VisitStore {
   busy: "save" | "sms" | "pdf" | null = null;
   /** An unsaved prescription found for this patient, offered for restore. */
   draftOffer: Draft | null = null;
+  /** More drafts of this patient wait behind the offered one. */
+  draftMore = 0;
   /** True from picking a patient until their draft has been looked up: autosave waits. */
   draftChecking = false;
   /** The doctor pressed Save draft: starting a new prescription keeps it. */
   draftKept = false;
-  /** A draft picked from the list: written on the pad once its patient is open. */
+  /** Id of a draft picked from the list: written on the pad once its patient is open. */
   resumeDraftId: string | null = null;
   /** Chosen in the patient's chart: the drawer opens at this patient's fee and vitals. */
   intake: Patient | null = null;
@@ -65,17 +67,16 @@ export class VisitStore {
     this.pastRx = [];
     this.saved = null;
     this.draftOffer = null;
+    this.draftMore = 0;
     this.draftKept = false;
     this.draftChecking = !!patient;
   }
 
-  offerDraft(draft: Draft | null) {
-    this.draftOffer = draft;
-    this.draftChecking = false;
-  }
-
-  keepDraft(kept: boolean) {
-    this.draftKept = kept;
+  showDrafts(v: { offer: Draft | null; more: number; checking: boolean; kept: boolean }) {
+    this.draftOffer = v.offer;
+    this.draftMore = v.more;
+    this.draftChecking = v.checking;
+    this.draftKept = v.kept;
   }
 
   resumeDraft(patientId: string | null) {

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { PharmaSpotlight } from "../components/PharmaSpotlight";
 import { useAuth } from "../lib/auth";
+import { useToast } from "../lib/toast";
 import { LayoutDrawer } from "./components/LayoutDrawer";
 import { Pad } from "./components/Pad";
 import { SectionPanel } from "./components/SectionPanel";
@@ -35,12 +36,21 @@ export function RxEditorPage() {
 }
 
 const EditorScreen = observer(function EditorScreen() {
-  const { ui, visit } = useEditor();
+  const root = useEditor();
+  const { ui, visit } = root;
+  const { toast } = useToast();
   const { session } = useAuth();
   const { startFromChart, resumeVisit, leaveOpenVisit } = useVisitActions();
   const chamberId = session?.activeChamberId || session?.chambers[0]?.id || "";
   const [handoff] = useState(takeHandoff);
   useEditorKeys();
+
+  useEffect(() => {
+    root.onDraftNotice = (text) => toast(text, "ok");
+    return () => {
+      root.onDraftNotice = null;
+    };
+  }, [root, toast]);
 
   useEffect(() => {
     if (visit.patient) return;

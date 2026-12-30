@@ -7,7 +7,7 @@ import { authFetch, clearAuth, getSession, getToken } from "../api/client";
 import { applyPullToEhr, dropSharedEhr, hasEhr, hydrateEhr, keepWaitingRx } from "../lib/ehr";
 import { recordError } from "../lib/errorJournal";
 import { getOrgPublicCached } from "../lib/orgControls";
-import { afterPush, claimOps, opsFor, pushBatch, type OutboxOp } from "./outboxRules";
+import { afterPush, claimOps, isDraftOp, opsFor, pushBatch, withDraftOps, type OutboxOp } from "./outboxRules";
 
 const OUTBOX_KEY = "clinicalos.sync.outbox.v1";
 const META_KEY = "clinicalos.sync.meta.v1";
@@ -251,6 +251,116 @@ export function pendingPrescriptionSign(id: string): boolean {
 
 keepWaitingRx((id) => myOps().some((op) => op.type === "prescription.sign" && String(op.payload?.id || "") === id));
 
+type DraftAckRow = { opId: string; id: string; version: string; applied: boolean };
+type DraftPageBody = { rev: number; hasMore: boolean; serverTime: string; drafts: unknown[] };
+
+/** Prescription drafts ride along with every sync round (doctorData/drafts.ts). */
+export type DraftSync = {
+  doctorId: string;
+  /** This device's clock, corrected to the server's. */
+  now(): number;
+  prepare(offline: boolean): void;
+  ack(acks: { version: string; applied: boolean; serverId: string }[], refused: string[]): void;
+  ticket(): { since: number; epoch: number };
+  receive(page: DraftPageBody, ticket: { since: number; epoch: number }): Promise<boolean>;
+  pull(): Promise<void>;
+  dropPatients(ids: string[]): void;
+};
+
+let draftSync: DraftSync | null = null;
+
+export function attachDraftSync(s: DraftSync) {
+  draftSync = s;
+}
+
+const drafts = () => (draftSync && draftSync.doctorId === signedInDoctor() ? draftSync : null);
+
+/** Queues draft changes for `doctorId`, one waiting op per draft. */
+export function enqueueDrafts(doctorId: string, list: { type: string; payload: Record<string, unknown> }[]) {
+  const now = new Date().toISOString();
+  const ops = list.map(({ type, payload }): SyncOp => ({ id: uuid(), type, payload, createdAt: now, attempts: 0, doctorId }));
+  if (!outboxHydrated || hydrateInFlight) hydrateBuffer.push(...ops);
+  saveOutbox(withDraftOps(loadOutbox(), ops));
+  emit();
+  if (outboxHydrated && status.apiReachable && getToken() && !flushing) void flush();
+}
+
+export function queuedDraft(doctorId: string, id: string): string | undefined {
+  const op = opsFor(loadOutbox(), doctorId).find((o) => isDraftOp(o) && o.payload.id === id);
+  return op ? String(op.payload.version) : undefined;
+}
+
+export const syncOnline = () => status.apiReachable && status.state !== "offline";
+
+const wireOp = ({ id, type, payload, createdAt }: SyncOp) => ({
+  id,
+  type,
+  payload: isDraftOp({ type }) && drafts() ? { ...payload, sentAt: new Date(drafts()!.now()).toISOString() } : payload,
+  createdAt,
+});
+
+function settleDrafts(items: SyncOp[], rows: DraftAckRow[] | undefined, acked: Set<string>, dead: SyncOp[]) {
+  const s = drafts();
+  if (!s) return;
+  const byOp = new Map((rows || []).map((r) => [r.opId, r]));
+  const acks = items
+    .filter((op) => isDraftOp(op) && acked.has(op.id))
+    .map((op) => {
+      const r = byOp.get(op.id);
+      return { version: String(op.payload.version), applied: r ? r.applied : true, serverId: r?.id ?? String(op.payload.id) };
+    });
+  s.ack(acks, dead.filter(isDraftOp).map((op) => String(op.payload.version)));
+}
+
+/** Sync push is off but prescribing is on: drafts still go out, on their own route. */
+async function pushDraftsAlone() {
+  const s = drafts();
+  if (!s || getOrgPublicCached().features.prescriptionSign === false) return;
+  const items = pushBatch(myOps().filter(isDraftOp), 50);
+  if (items.length) {
+    try {
+      const res = await authFetch(`${apiBase()}/doctors/me/drafts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ops: items.map((op) => ({ id: op.id, type: op.type, payload: wireOp(op).payload })) }),
+      });
+      if (res.ok) {
+        const body = (await res.json()) as { ackedIds: string[]; errors: { id: string; message: string }[]; drafts: DraftAckRow[] };
+        const acked = new Set(body.ackedIds);
+        const failed = new Map(body.errors.map((e) => [e.id, e.message]));
+        const after = afterPush(loadOutbox(), new Set(items.map((op) => op.id)), acked, failed, 1);
+        saveOutbox(after.remaining);
+        if (drafts() === s) settleDrafts(items, body.drafts, acked, after.dead);
+      }
+    } catch {
+      /* tried again next round */
+    }
+  }
+  await s.pull();
+}
+
+/** The page is closing: send waiting drafts in a request that outlives it. They stay queued until confirmed. */
+export function sendDraftsOnExit() {
+  const token = getToken();
+  if (!token || !status.apiReachable || getOrgPublicCached().features.syncPush === false) return;
+  const ops = myOps().filter(isDraftOp).map(wireOp);
+  if (!ops.length) return;
+  const body = JSON.stringify({ ops });
+  if (new Blob([body]).size > 60_000) return;
+  void fetch(`${apiBase()}/sync/push`, {
+    method: "POST",
+    keepalive: true,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body,
+  }).catch(() => undefined);
+}
+
+/** Waits for a running sync round, then runs one more. */
+export async function flushNow() {
+  for (let i = 0; i < 40 && flushing; i += 1) await new Promise((r) => setTimeout(r, 100));
+  return flush();
+}
+
 export function enqueue(type: string, payload: Record<string, unknown>): string {
   return enqueueMany([{ type, payload }])[0];
 }
@@ -347,7 +457,9 @@ async function pull(depth = 0): Promise<{
   const meta = loadMeta();
   // The local copy was cleared: start over instead of carrying on from the old cursor.
   const since = hasEhr() ? String(meta.pullCursor || meta.lastPullAt || "") : "";
-  const qs = since ? `?since=${encodeURIComponent(since)}&take=100` : "?take=100";
+  const ds = drafts();
+  const ticket = ds?.ticket();
+  const qs = (since ? `?since=${encodeURIComponent(since)}&take=100` : "?take=100") + (ticket ? `&draftsSince=${ticket.since}` : "");
 
   try {
     const res = await authFetch(`${apiBase()}/sync/pull${qs}`);
@@ -370,6 +482,7 @@ async function pull(depth = 0): Promise<{
       prescriptions?: Array<Record<string, unknown>>;
       queue?: Array<Record<string, unknown>>;
       conflicts?: Array<Record<string, unknown>>;
+      drafts?: DraftPageBody;
     };
 
     const pendingKeys = new Set<string>();
@@ -383,6 +496,12 @@ async function pull(depth = 0): Promise<{
     // Another doctor signed in meanwhile: this answer is not theirs to keep.
     if (signedInDoctor() !== owner) return { pulled: false, reason: "other-doctor" };
     const applied = applyPullToEhr(body, pendingKeys);
+    if (ds && ticket && body.drafts) {
+      const gone = (body.patients || []).filter((p) => p.deletedAt).map((p) => String(p.id));
+      if (gone.length) ds.dropPatients(gone);
+      const used = await ds.receive(body.drafts, ticket);
+      if (!used || body.drafts.hasMore || ds.ticket().since !== body.drafts.rev) await ds.pull();
+    }
     if (body.conflicts?.length) rememberConflicts(body.conflicts);
     if (applied.conflicts.length) rememberConflicts(applied.conflicts);
 
@@ -449,6 +568,7 @@ async function flushOnce(): Promise<FlushResult> {
     await hydrateMeta();
     await dropSharedEhr();
     const owner = signedInDoctor();
+    drafts()?.prepare(!status.apiReachable);
     const waiting = myOps();
     const items = pushBatch(waiting);
 
@@ -481,6 +601,7 @@ async function flushOnce(): Promise<FlushResult> {
     if (signedInDoctor() !== owner) return { flushed: 0, remaining: myOps().length, deferred: true };
 
     if (getOrgPublicCached().features.syncPush === false) {
+      await pushDraftsAlone();
       status.state = "online";
       status.message = `Online · push locked · ${items.length} pending`;
       status.lastError = "Sync push locked by Super Admin";
@@ -493,12 +614,7 @@ async function flushOnce(): Promise<FlushResult> {
     emit();
 
     // Server DTO only needs id/type/payload/createdAt — strip local retry fields.
-    const wireOps = items.map(({ id, type, payload, createdAt }) => ({
-      id,
-      type,
-      payload,
-      createdAt,
-    }));
+    const wireOps = items.map(wireOp);
 
     const res = await authFetch(`${apiBase()}/sync/push`, {
       method: "POST",
@@ -512,6 +628,7 @@ async function flushOnce(): Promise<FlushResult> {
       throw new Error("Sync auth expired — sign in again");
     }
     if (res.status === 503) {
+      await pushDraftsAlone();
       const err = await res.json().catch(() => ({ message: res.statusText }));
       status.state = "online";
       status.message = `Online · push locked · ${items.length} pending`;
@@ -528,6 +645,7 @@ async function flushOnce(): Promise<FlushResult> {
       ackedIds?: string[];
       errors?: Array<{ id: string; message: string; held?: boolean }>;
       conflicts?: Array<Record<string, unknown>>;
+      drafts?: DraftAckRow[];
       serverTime?: string;
     };
     const acked = new Set(body.ackedIds || []);
@@ -550,6 +668,7 @@ async function flushOnce(): Promise<FlushResult> {
     if (dead.length) rememberConflicts(dead);
     if (body.conflicts?.length) rememberConflicts(body.conflicts);
     saveOutbox(after.remaining);
+    settleDrafts(items, body.drafts, acked, after.dead);
     const remaining = myOps();
 
     const now = body.serverTime || new Date().toISOString();
@@ -570,7 +689,9 @@ async function flushOnce(): Promise<FlushResult> {
     emit();
 
     // Go on only when this whole push landed, so later ops never overtake earlier ones.
-    if (waiting.length > items.length && acked.size === items.length) {
+    const sent = new Set(items.map((op) => op.id));
+    const lateDrafts = remaining.some((op) => isDraftOp(op) && !sent.has(op.id));
+    if ((waiting.length > items.length || lateDrafts) && acked.size === items.length) {
       return { flushed: acked.size, remaining: remaining.length, more: true };
     }
 

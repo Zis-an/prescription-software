@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import * as api from "../api/client";
+import { sendDraftsBeforeSignOut } from "../doctorData/drafts";
 import type { DoctorSession } from "../api/types";
 
 interface AuthContextValue {
@@ -83,8 +84,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    api.logout();
-    setSession(null);
+    void sendDraftsBeforeSignOut().finally(() => {
+      api.logout();
+      setSession(null);
+    });
   }, []);
 
   const setChamber = useCallback((id: string) => {

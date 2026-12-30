@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listDevices, logoutAll, signOutDevice, type Device } from "../api/client";
+import { sendDraftsBeforeSignOut } from "../doctorData/drafts";
 import { useAuth } from "../lib/auth";
 import { useToast } from "../lib/toast";
 
@@ -66,7 +67,7 @@ export function DevicesCard() {
           className="btn btn-secondary"
           disabled={busy}
           onClick={() => {
-            if (window.confirm("Sign out on every device, including this one?")) void run(async () => { await logoutAll(); logout(); });
+            if (window.confirm("Sign out on every device, including this one?")) void run(async () => { await sendDraftsBeforeSignOut(); await logoutAll(); logout(); });
           }}
         >
           Sign out everywhere

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import * as api from "../../api/client";
 import type { Patient, Prescription, QueueRow } from "../../api/types";
 import { allowedContent, allowedLines, leftOutText, rxLimitProblem } from "../../catalog/blocklist";
-import { deleteDraft, getDraft, putDraft, type Draft } from "../../doctorData/drafts";
+import { latestDraft, type Draft } from "../../doctorData/drafts";
 import { useAuth } from "../../lib/auth";
 import { doctorDoesOwnIntake, refreshChamberDeskStatus } from "../../lib/chamberAssistantPref";
 import { getDialog } from "../../lib/dialog";
@@ -17,7 +17,8 @@ import { tweakedConfig, type PrintTweaks } from "../../print-profiles/once";
 import { downloadPdf } from "../../print-profiles/pdf";
 import { printWithProfile } from "../../print-profiles/print";
 import type { PrintProfileConfig } from "../../print-profiles/types";
-import { flush, isNetworkError, pendingPrescriptionSign } from "../../sync/engine";
+import { flush, isNetworkError, pendingPrescriptionSign, syncOnline } from "../../sync/engine";
+import { draftWhen } from "./draftWhen";
 import { countUses } from "../../doctorData/items";
 import { todayIso } from "../sections/shared/padFormat";
 import { notesInSection } from "../sections/shared/recentTerms";
@@ -78,7 +79,7 @@ export type PrintChoice = { cfg: PrintProfileConfig; tweaks: PrintTweaks };
  * Each one checks what it needs and says what is missing in plain words.
  */
 export function useVisitActions() {
-  const { doc, ui, visit, doctorId } = useEditor();
+  const { doc, ui, visit, doctorId, drafts } = useEditor();
   const { session } = useAuth();
   const { chamberId, chamber, doctor } = useChamber();
   const { toast } = useToast();
@@ -106,25 +107,15 @@ export function useVisitActions() {
       for (const [k, v] of Object.entries(vitals)) if (v) doc.setVital(k as never, v);
     };
 
-    /** Puts a draft on the pad, with the saved prescription it changes when there is one. */
-    const writeDraft = (d: Draft) => {
-      const { content, dropped } = allowedContent(d.content);
-      doc.replace(content);
-      visit.setSaved(d.saved ?? null);
-      visit.offerDraft(null);
-      visit.keepDraft(!!d.kept);
-      said("Draft opened", dropped);
-    };
-
-    /** An earlier draft waits for Restore or Discard: like autosave, leaving must not overwrite it. */
-    const draftHeld = () => !!visit.draftOffer || visit.draftChecking;
-
-    /** Keeps unsaved writing before the patient is closed. False when there was nothing to keep. */
-    const stashDraft = () => {
-      if (!visit.patient || draftHeld() || !doc.hasWriting) return false;
-      if (visit.saved && (!visit.draftKept || isSavedNow())) return false;
-      void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, visit.draftKept);
-      return true;
+    /** Puts a draft on the pad, with the saved prescription it changes or none. */
+    const writeDraft = (d: Draft, text: string) => {
+      const { dropped } = allowedContent(d.content);
+      const parked = drafts.holdsWriting && drafts.activeId !== d.id;
+      if (!drafts.open(d.id)) {
+        toast("This draft is no longer available", "err");
+        return;
+      }
+      said(parked ? `${text}. What you wrote before is kept as another draft.` : text, dropped);
     };
 
     const selectPatient = (p: Patient, queueRow: QueueRow | null = null) => {
@@ -139,9 +130,12 @@ export function useVisitActions() {
       // A new patient always starts a blank pad. Vitals from the previous
       // patient must not stay, even when nothing else was written.
       if (prev && prev.id !== p.id) {
-        if (stashDraft()) {
+        if (drafts.leave()) {
           toast(`${prev.name}'s unsaved prescription is kept. Open ${prev.name} again to continue it.`, "ok");
         }
+        doc.clear();
+      } else if (prev) {
+        drafts.leave();
         doc.clear();
       } else if (visit.saved) {
         doc.clear();
@@ -149,29 +143,15 @@ export function useVisitActions() {
       visit.setPatient(p, queueRow, chamberId);
       rememberOpenVisit({ doctorId, chamberId, patientId: p.id });
       const copying = visit.repeat?.patientId === p.id;
-      void getDraft(doctorId, p.id).then((d) => {
-        if (visit.patient?.id !== p.id) return;
-        const resuming = visit.resumeDraftId === p.id;
-        visit.resumeDraft(null);
-        if (resuming && d) {
-          writeDraft(d);
-          return;
-        }
-        // Chart Repeat already filled the pad: only a draft the doctor saved on purpose is offered over it.
-        if (copying) {
-          visit.offerDraft(d?.kept ? d : null);
-          return;
-        }
-        const same = !!d && JSON.stringify(d.content) === JSON.stringify(doc.toContent());
-        if (same) visit.keepDraft(!!d.kept);
-        visit.offerDraft(d && !same ? d : null);
-      });
       for (const [k, v] of Object.entries(startingVitals(p, queueRow))) {
         if (!doc.content.oe.vitals[k as keyof typeof doc.content.oe.vitals]) doc.setVital(k as never, v);
       }
       const repeat = copying ? visit.repeat!.content : null;
       visit.startFrom(null);
       if (repeat) copyPast(repeat, "Prescription copied. Change what you need.");
+      const open = visit.resumeDraftId ?? undefined;
+      visit.resumeDraft(null);
+      void drafts.begin(p, { open, copied: !!repeat });
       visit.close();
       void loadPast(p.id);
       // Opening a waiting patient brings them into the room: the queue shows them as "Now seeing"
@@ -185,7 +165,7 @@ export function useVisitActions() {
     /** Header chamber changed: keep any unsaved writing, then drop the open visit. */
     const leaveOpenVisit = () => {
       if (!visit.patient) return;
-      stashDraft();
+      drafts.leave();
       doc.clear();
       visit.setPatient(null);
       forgetOpenVisit(doctorId);
@@ -194,11 +174,7 @@ export function useVisitActions() {
 
     /** For the next patient. A draft the doctor saved stays in the list; anything else unsaved goes. */
     const newPrescription = () => {
-      if (visit.patient) {
-        if (visit.draftKept) {
-          if (doc.hasWriting && !isSavedNow()) void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, true);
-        } else if (!draftHeld()) void deleteDraft(doctorId, visit.patient.id);
-      }
+      drafts.abandon();
       doc.clear();
       visit.setPatient(null);
       forgetOpenVisit(doctorId);
@@ -210,6 +186,7 @@ export function useVisitActions() {
     /** An empty pad for the same patient, as a prescription of its own. */
     const blankPrescription = () => {
       const p = visit.patient;
+      drafts.blank();
       doc.clear();
       visit.setSaved(null);
       ui.close();
@@ -224,17 +201,29 @@ export function useVisitActions() {
         return;
       }
       if (!doc.hasWriting) {
-        toast("The prescription is empty", "err");
+        toast("Write the prescription first", "err");
         return;
       }
       if (isSavedNow()) {
         toast("This prescription is saved already", "ok");
         return;
       }
-      visit.offerDraft(null);
-      if (await putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, true)) {
-        visit.keepDraft(true);
-        toast("Draft saved on this computer. Find it under More, Drafts.", "ok");
+      const patientId = visit.patient.id;
+      await drafts.settled();
+      const earlier = drafts.offer;
+      let replace: string | undefined;
+      if (earlier) {
+        const choice = await getDialog().choose(
+          `${visit.patient?.name ?? "This patient"} already has an earlier draft from ${draftWhen(earlier.savedAt)}. Keep both drafts, or replace the earlier one?`,
+          { title: "Save draft", confirmText: "Keep both", otherText: "Replace earlier draft" },
+        );
+        if (choice === "cancel") return;
+        if (choice === "other") replace = earlier.id;
+      }
+      if (visit.patient?.id !== patientId) return;
+      if (await drafts.save(replace)) {
+        const where = syncOnline() ? "Draft saved." : "Draft saved on this computer. It will sync when the connection returns.";
+        toast(`${where} Find it under More, Drafts.`, "ok");
       } else toast("This computer could not keep the draft. Save the prescription instead.", "err");
     };
 
@@ -242,10 +231,9 @@ export function useVisitActions() {
     const openDraft = async (d: Draft) => {
       visit.close();
       if (visit.patient?.id === d.id) {
-        writeDraft(d);
+        writeDraft(d, "Draft opened");
         return;
       }
-      visit.resumeDraft(d.id);
       const fresh = await api.getPatient(d.id).catch(() => null);
       const patient = fresh ?? d.patient;
       let row: QueueRow | null = null;
@@ -260,6 +248,7 @@ export function useVisitActions() {
           row = null;
         }
       }
+      visit.resumeDraft(d.id);
       selectPatient(row?.patient ?? patient, row);
     };
 
@@ -267,7 +256,7 @@ export function useVisitActions() {
       const last = visit.lastVisit;
       if (!last) return;
       copyPast(contentFromPast(last), "Last visit copied. Change what you need.");
-      if (!visit.draftOffer?.kept) visit.offerDraft(null);
+      drafts.replaced();
     };
 
     /**
@@ -275,8 +264,13 @@ export function useVisitActions() {
      * today's serial when they have one, else fee and vitals first; with an
      * assistant at the desk the serial comes from the assistant.
      */
-    const startFromChart = async ({ patient, repeat }: Handoff) => {
+    const startFromChart = async ({ patient, repeat, draft }: Handoff) => {
       const gen = ++chartStart;
+      if (draft) {
+        const d = await latestDraft(doctorId, patient.id);
+        if (gen !== chartStart) return;
+        if (d) return openDraft(d);
+      }
       visit.startFrom(repeat ? { patientId: patient.id, content: repeat } : null);
       let queue: QueueRow[] = [];
       let queueFailed = false;
@@ -325,7 +319,7 @@ export function useVisitActions() {
       } catch (e) {
         // No connection: carry on from this computer's copy, and remember the visit either way.
         offline = isNetworkError(e);
-        patient = offline ? ((await getDraft(doctorId, remembered.patientId))?.patient ?? localPatient(remembered.patientId)) : null;
+        patient = offline ? ((await latestDraft(doctorId, remembered.patientId))?.patient ?? localPatient(remembered.patientId)) : null;
       }
       if (gen !== chartStart) return;
       if (!patient) {
@@ -433,12 +427,7 @@ export function useVisitActions() {
         if (previousId && pendingPrescriptionSign(previousId)) await flushPendingSign(previousId);
         const keepLocal = (saved: SavedRx) => {
           visit.setSaved(saved);
-          visit.keepDraft(false);
-          // A draft saved on purpose that was never opened outlives this other prescription.
-          if (!visit.draftOffer?.kept) {
-            visit.offerDraft(null);
-            void deleteDraft(doctorId, visit.patient!.id);
-          }
+          drafts.signed();
           content.rx.filter((l) => !fitsOneChild(visit.patient?.ageYears, l)).forEach(rememberDose);
           countUses(newUses(content, { previous, patient: visit.patient, knownNotes: notesInSection }));
           markQueueDoneLocal(visit);
@@ -600,23 +589,17 @@ export function useVisitActions() {
 
     /** Puts back the unsaved prescription found for this patient. */
     const restoreDraft = () => {
-      const d = visit.draftOffer;
-      if (!d) return;
-      const { content, dropped } = allowedContent(d.content);
-      doc.replace(content);
-      if (d.saved) visit.setSaved(d.saved);
-      visit.offerDraft(null);
-      visit.keepDraft(!!d.kept);
-      said("Unsaved prescription restored", dropped);
+      const d = drafts.offer;
+      if (d) writeDraft(d, "Unsaved prescription restored");
     };
 
-    const discardDraft = () => {
-      const d = visit.draftOffer;
+    const discardDraft = async () => {
+      const d = drafts.offer;
       if (!d) return;
-      void deleteDraft(doctorId, d.id);
-      visit.offerDraft(null);
+      if (d.kept && !(await getDialog().confirm(`Delete the saved draft for ${d.patient.name}?`, { title: "Delete draft", confirmText: "Delete", danger: true }))) return;
+      drafts.discard(d.id);
     };
 
     return { startFromChart, resumeVisit, leaveOpenVisit, selectPatient, newPrescription, blankPrescription, saveDraft, openDraft, repeatLast, save, print, saveAndPrint, savePdf, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
-  }, [doc, ui, visit, doctorId, chamberId, chamber, doctor, session, toast, locale]);
+  }, [doc, ui, visit, drafts, doctorId, chamberId, chamber, doctor, session, toast, locale]);
 }

@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. Second round of system bug fixes for sync, sign-in, drafts, and the company desk.
+Last updated: 2026-12-30. Prescription drafts now sync across devices (new `rx_drafts` table).
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -61,6 +61,12 @@ No migration, seed or setting is needed. Deploy the API with the doctor panel: i
 - [ ] Have a doctor check the 27 new pictures and their labels before clinics use them, above all the dermatomes, brain and pregnancy.
 - [ ] Print a prescription with 15 or more medicines on the clinic's own pad and on blank paper: 2 or more pages, each with header, patient, page number and footer in place, and no empty page at the end. On a pad, load enough pads.
 - [ ] Add a picture with two marks, print it on the clinic's own A5 or A4 pad, save, and reopen the prescription.
+
+### Prescription drafts across devices
+
+- [ ] Run migration `20261230170000_rx_drafts` (`npx prisma migrate deploy`) and deploy the API before the doctor panel and desktop build.
+- [ ] Save a draft on the desktop app and confirm it appears for the same doctor in the web panel.
+- [ ] Write a draft offline, reconnect, and confirm it appears on another device.
 
 ### System bug fixes, second round — sync, sign-in, drafts, company desk
 

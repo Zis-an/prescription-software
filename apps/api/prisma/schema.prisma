@@ -131,6 +131,7 @@ model User {
   printProfiles          PrintProfile[]
   doctorGroups           DoctorGroup[]
   doctorItems            DoctorItem[]
+  rxDrafts               RxDraft[]
   appointments           Appointment[]       @relation("DoctorAppointments")
   subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
   accountsSetting        DoctorAccountsSetting?
@@ -455,6 +456,7 @@ model Patient {
   visitFeeReceipts   VisitFeeReceipt[]
   attachments        PatientAttachment[]
   certificates       PatientCertificate[]
+  rxDrafts           RxDraft[]
 
   @@index([phone])
   @@index([name])
@@ -998,6 +1000,40 @@ model DoctorGroup {
 
   @@index([doctorId, rev])
   @@map("doctor_groups")
+}
+
+/// An unfinished prescription, shared across one doctor's devices for 14 days.
+/// Kept apart from `prescriptions`, so a draft is never read as a prescription.
+model RxDraft {
+  doctorId  String    @map("doctor_id")
+  /// Chosen by the device that started the draft.
+  id        String
+  patientId String    @map("patient_id")
+  /// RxContentV2 as written. Null once deleted.
+  content   Json?
+  /// The signed prescription this draft changes, if any.
+  saved     Json?
+  /// Saved with Save draft.
+  kept      Boolean   @default(false)
+  /// Id of the write that made this state. A write based on another one is a conflict.
+  version   String
+  /// Recent write ids, so a replayed write is applied once.
+  history   String[]  @default([])
+  /// When the doctor last edited it, on the server's clock.
+  savedAt   DateTime  @map("saved_at")
+  deletedAt DateTime? @map("deleted_at")
+  /// Doctor data revision, set by a trigger in commit order (delta pull).
+  rev       BigInt    @default(dbgenerated("nextval('doctor_data_rev_seq'::regclass)"))
+
+  doctor  User    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@id([doctorId, id])
+  @@index([doctorId, rev])
+  @@index([doctorId, patientId])
+  @@index([patientId])
+  @@index([savedAt])
+  @@map("rx_drafts")
 }
 
 /// Small per-doctor records the editor keeps in step across computers

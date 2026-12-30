@@ -1927,6 +1927,7 @@ body:has(.rxe-actionbar) .toast-host {
 
 .rxe-draft-actions {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 12px;
 }

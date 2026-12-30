@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getPatientChart, type ChartPrescription, type PatientChart } from "../api/client";
-import { getDraft, type Draft } from "../doctorData/drafts";
+import { draftStore, refreshDrafts, type Draft } from "../doctorData/drafts";
 import { contentFromPast, patientFacts, shortDate } from "../editor/visit/pastVisit";
 import { handOff } from "../editor/visit/handoff";
 import { useAuth } from "../lib/auth";
@@ -49,8 +49,15 @@ function Chart({ id }: { id: string }) {
 
   useEffect(() => {
     load();
-    void getDraft(doctorId, id).then(setDraft);
-  }, [load, doctorId, id]);
+  }, [load]);
+
+  useEffect(() => {
+    const store = draftStore(doctorId);
+    const show = () => setDraft(store.forPatient(id)[0] ?? null);
+    void store.ready().then(show);
+    void refreshDrafts(doctorId);
+    return store.watch(show);
+  }, [doctorId, id]);
 
   const days = useMemo(() => (chart && (tab === "labs" || tab === "visits") ? timeline(chart, tab === "labs" ? "labs" : "visit") : []), [chart, tab]);
   const labCount = useMemo(() => (chart ? labRows(chart).length : 0), [chart]);
@@ -75,12 +82,6 @@ function Chart({ id }: { id: string }) {
 
   const p = chart.patient;
   const write = (repeat: ChartPrescription | null) => {
-    if (repeat && draft) {
-      const keep = window.confirm(
-        "An unsaved prescription for this patient is kept on this computer. The follow-up will replace it. Continue?"
-      );
-      if (!keep) return;
-    }
     handOff({ patient: p, repeat: repeat ? contentFromPast(repeat) : null });
     navigate("/rx-editor");
   };
@@ -120,8 +121,15 @@ function Chart({ id }: { id: string }) {
 
       {draft && (
         <p className="pt-draft">
-          An unsaved prescription from {shortDate(draft.savedAt)} is kept on this computer.
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => write(null)}>
+          An unsaved prescription from {shortDate(draft.savedAt)} is kept as a draft.
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              handOff({ patient: p, repeat: null, draft: true });
+              navigate("/rx-editor");
+            }}
+          >
             Open it
           </button>
         </p>

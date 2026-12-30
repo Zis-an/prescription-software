@@ -32,7 +32,16 @@ type AlertOpts = {
   confirmText?: string;
 };
 
+type ChooseOpts = { title?: string; confirmText: string; otherText: string };
+export type Choice = "confirm" | "other" | "cancel";
+
 type DialogRequest =
+  | {
+      kind: "choose";
+      message: string;
+      opts: ChooseOpts;
+      resolve: (c: Choice) => void;
+    }
   | {
       kind: "confirm";
       message: string;
@@ -53,6 +62,8 @@ type DialogRequest =
     };
 
 export type DialogApi = {
+  /** Two ways to go on, or cancel. */
+  choose: (message: string, opts: ChooseOpts) => Promise<Choice>;
   confirm: (message: string, opts?: ConfirmOpts) => Promise<boolean>;
   prompt: (message: string, opts?: PromptOpts | string) => Promise<string | null>;
   alert: (message: string, opts?: AlertOpts) => Promise<void>;
@@ -67,6 +78,7 @@ export function getDialog(): DialogApi {
   if (bridge) return bridge;
   // Fallback before provider mounts (should be rare).
   return {
+    choose: async (message) => (window.confirm(message) ? "confirm" : "cancel"),
     confirm: async (message) => window.confirm(message),
     prompt: async (message, opts) => {
       const def = typeof opts === "string" ? opts : opts?.defaultValue || "";
@@ -110,6 +122,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<DialogApi>(
     () => ({
+      choose: (message, opts) => new Promise<Choice>((resolve) => enqueue({ kind: "choose", message, opts, resolve })),
       confirm: (message, opts = {}) =>
         new Promise<boolean>((resolve) => {
           enqueue({ kind: "confirm", message, opts, resolve });
@@ -149,6 +162,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
         // This dialog only: the panel behind it stays open.
         e.stopImmediatePropagation();
         if (active.kind === "confirm") active.resolve(false);
+        else if (active.kind === "choose") active.resolve("cancel");
         else if (active.kind === "prompt") active.resolve(null);
         else active.resolve();
         closeCurrent();
@@ -165,6 +179,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const onConfirm = () => {
     if (!active) return;
     if (active.kind === "confirm") active.resolve(true);
+    else if (active.kind === "choose") active.resolve("confirm");
     else if (active.kind === "prompt") active.resolve(promptValue);
     else active.resolve();
     closeCurrent();
@@ -173,6 +188,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const onCancel = () => {
     if (!active) return;
     if (active.kind === "confirm") active.resolve(false);
+    else if (active.kind === "choose") active.resolve("cancel");
     else if (active.kind === "prompt") active.resolve(null);
     else active.resolve();
     closeCurrent();
@@ -211,7 +227,19 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             <div className="cos-dialog-actions">
               {active.kind !== "alert" ? (
                 <button type="button" className="btn btn-secondary" autoFocus={active.kind === "confirm" && active.opts.focusCancel} onClick={onCancel}>
-                  {active.opts.cancelText || "Cancel"}
+                  {(active.kind !== "choose" && active.opts.cancelText) || "Cancel"}
+                </button>
+              ) : null}
+              {active.kind === "choose" ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    active.resolve("other");
+                    closeCurrent();
+                  }}
+                >
+                  {active.opts.otherText}
                 </button>
               ) : null}
               <button

@@ -35,6 +35,7 @@ import { RealtimeService } from "../realtime/realtime.service";
 import { parseContentV2, toLegacy } from "../prescriptions/content";
 import { DoctorGroupsModule, DoctorGroupsService } from "../doctor-groups/doctor-groups.module";
 import { DoctorItemsModule, DoctorItemsService } from "../doctor-items/doctor-items.module";
+import { RxDraftsModule, RxDraftsService, type DraftResult } from "../rx-drafts/rx-drafts.module";
 import { AppointmentsModule, AppointmentsService } from "../appointments/appointments.module";
 
 class SyncOpDto {
@@ -105,6 +106,7 @@ class SyncController {
     private readonly doctorGroups: DoctorGroupsService,
     private readonly doctorItems: DoctorItemsService,
     private readonly appointments: AppointmentsService,
+    private readonly rxDrafts: RxDraftsService,
     private readonly realtime: RealtimeService,
   ) {}
 
@@ -114,11 +116,12 @@ class SyncController {
       service: "clinical-os-sync",
       ready: true,
       serverTime: new Date().toISOString(),
-      features: ["push", "pull", "conflicts", "auth_required"],
+      features: ["push", "pull", "conflicts", "auth_required", "drafts"],
       policy: {
         patients: "last_write_wins",
         queue: "last_write_wins",
         prescriptions: "signed_immutable_idempotent",
+        drafts: "keep_both",
       },
     };
   }
@@ -253,11 +256,20 @@ class SyncController {
     const conflicts: ConflictRow[] = [];
     const chambers = new Set<string>();
     const patients = new Set<string>();
+    const drafts: (DraftResult & { opId: string })[] = [];
 
     for (const op of body.ops || []) {
       try {
         if (op.type === "prescription.sign" && heldRx.has(String(op.payload?.previousId || ""))) {
           throw new HeldError("Waiting for the earlier copy of this prescription");
+        }
+        // Drafts are frequent and private: no audit row each.
+        if (op.type === "rxDraft.put" || op.type === "rxDraft.delete") {
+          if (req.user.role !== Role.DOCTOR) throw new Error("Only doctors have prescription drafts");
+          const r = await this.rxDrafts.apply(req.user, op.type === "rxDraft.put" ? "put" : "delete", op.payload || {});
+          drafts.push({ opId: op.id, ...r });
+          ackedIds.push(op.id);
+          continue;
         }
         const result = await this.applyOp(op, actorId, req.user, controls);
         ackedIds.push(op.id);
@@ -308,6 +320,7 @@ class SyncController {
       ackedIds,
       errors,
       conflicts,
+      ...(drafts.length ? { drafts } : {}),
       serverTime: new Date().toISOString(),
       policy: {
         patients: "last_write_wins",
@@ -327,7 +340,8 @@ class SyncController {
   async pull(
     @Req() req: { user: User },
     @Query("since") since?: string,
-    @Query("take") take?: string
+    @Query("take") take?: string,
+    @Query("draftsSince") draftsSince?: string
   ) {
     const limit = Math.min(Math.max(Math.trunc(Number(take)) || 100, 1), 300);
     const sinceDate = since ? new Date(since) : new Date(Date.now() - 7 * 24 * 3600 * 1000);
@@ -457,6 +471,8 @@ class SyncController {
     ] as const);
     const [patients, deletedPatients, prescriptions, queue] = [pages[0].rows, pages[1].rows, pages[2].rows, pages[3].rows];
     const { cursor, hasMore } = pullCursor(pages, sinceDate);
+    // Drafts have their own revision, and only the doctor who wrote them gets them.
+    const drafts = doctorId && draftsSince !== undefined ? await this.rxDrafts.changes(req.user, Number(draftsSince)) : undefined;
 
     return {
       serverTime: new Date().toISOString(),
@@ -478,6 +494,7 @@ class SyncController {
       ],
       prescriptions,
       queue: assistant ? queue.map((row) => ({ ...row, patient: patientFor(req.user, row.patient) })) : queue,
+      ...(drafts ? { drafts } : {}),
     };
   }
 
@@ -929,7 +946,7 @@ class SyncController {
 }
 
 @Module({
-  imports: [AuthModule, DoctorGroupsModule, DoctorItemsModule, AppointmentsModule],
+  imports: [AuthModule, DoctorGroupsModule, DoctorItemsModule, AppointmentsModule, RxDraftsModule],
   controllers: [SyncController],
 })
 export class SyncModule {}

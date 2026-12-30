@@ -254,7 +254,7 @@ Digital report attach → Observation on patient timeline → doctor sees before
    new version (signed) + previous marked superseded
 ```
 
-- Drafts sync when possible; never lose offline drafts.
+- Drafts are saved on the device first and sync to the doctor's other devices, including drafts written offline. If two devices change the same draft, both versions are kept. Drafts last 14 days and live in `rx_drafts`, apart from signed prescriptions.
 - Amendments do not silently rewrite history — version + audit.
 
 ---

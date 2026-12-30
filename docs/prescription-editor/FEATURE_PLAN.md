@@ -315,7 +315,7 @@ Chambers lose power and internet. Search must never wait on the network. On firs
 | `groups` | id | section, owner | Platform groups for the doctor's specialties + doctor groups |
 | `usage` | [entityType+entityId] | section, score | The doctor's usage and scores |
 | `defaults` | key | — | `DoctorMedicineDefault` |
-| `drafts` | prescriptionId | patientId, updatedAt | Autosaved drafts (every change, debounced to 500 ms) |
+| `drafts` | draft id | patientId, savedAt | Autosaved drafts (800 ms debounce), synced through the outbox |
 | `meta` | key | — | Catalogue versions, last sync, doctor and specialty the pack was built for |
 
 ### 8.3 Sync
@@ -484,7 +484,8 @@ type RxContentV2 = {
 | POST/PATCH/DELETE | `/doctors/me/terms`, `/doctors/me/groups` | DOCTOR | Doctor-owned items and groups |
 | PUT | `/doctors/me/medicine-defaults` | DOCTOR | Brand/generic defaults, usual brand |
 | GET/PUT | `/doctors/me/editor-prefs` | DOCTOR | Screen layout and editor prefs |
-| POST/PATCH | `/prescriptions` (v2 body) | DOCTOR | Save draft / save + print; writes content, legacy fields, lines, labs, appointment |
+| POST | `/prescriptions/sign` (v2 body) | DOCTOR | Save / save + print; writes content, legacy fields, lines, appointment |
+| GET/POST | `/doctors/me/drafts` | DOCTOR | Drafts across devices. Writes normally go through `/sync/push` (`rxDraft.put`, `rxDraft.delete`) |
 | GET/POST/PATCH | `/print-profiles?chamberId` | DOCTOR, ADMIN | Chamber print profiles |
 | GET/PATCH | `/appointments?chamberId&date` | DOCTOR, ASSISTANT | Follow-up appointments |
 | CRUD | `/admin/terms`, `/admin/groups`, `/admin/dose-rules` | ADMIN, SUPER_ADMIN | Presets by specialty, CSV import |

@@ -31,7 +31,7 @@ export const ActionBar = observer(function ActionBar({ chamberId }: { chamberId:
   else status = `${visit.draftKept ? "Draft" : "Not saved"}, ${n} ${n === 1 ? "item" : "items"}`;
 
   const nothing = doc.hasWriting ? undefined : "Write the prescription first";
-  const draft: Act = { label: "Save draft", run: () => void saveDraft(), disabled: !doc.hasWriting || savedNow, title: nothing ?? "Keep it on this computer and finish it later" };
+  const draft: Act = { label: "Save draft", run: () => void saveDraft(), disabled: !doc.hasWriting || savedNow, title: nothing ?? "Finish it later on any of your devices" };
   const template: Act = {
     label: "Save as template",
     run: () => visit.openBuilder({ section: "all", name: doc.content.dx[0]?.label, content: contentForGroup(doc.content, "all") }),

@@ -14,6 +14,7 @@ import { ReportsModule } from "./reports/reports.module";
 import { DoctorsModule } from "./doctors/doctors.module";
 import { DoctorGroupsModule } from "./doctor-groups/doctor-groups.module";
 import { DoctorItemsModule } from "./doctor-items/doctor-items.module";
+import { RxDraftsModule } from "./rx-drafts/rx-drafts.module";
 import { AnatomyModule } from "./anatomy/anatomy.module";
 import { AppointmentsModule } from "./appointments/appointments.module";
 import { HealthController } from "./health/health.controller";
@@ -49,6 +50,7 @@ import { VisitFeesModule } from "./visit-fees/visit-fees.module";
     DoctorsModule,
     DoctorGroupsModule,
     DoctorItemsModule,
+    RxDraftsModule,
     AppointmentsModule,
     AnatomyModule,
     PrintProfilesModule,

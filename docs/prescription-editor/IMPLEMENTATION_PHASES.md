@@ -111,7 +111,7 @@ Dependencies that block others: **F-02 (content types) and F-03 (migration) on d
   - Save & Print through `POST /prescriptions/sign`, which now also takes `content`. The `Prescription.content` and `schemaVersion` columns from F-03 are in.
   - Send SMS through `/share`.
   - Templates of the whole content, kept per doctor in localStorage.
-- **Still open:** Groups tab (E-04), term catalogue and search worker, drafts (C-05 PATCH), allergy checks, dictation in Advice.
+- **Still open:** Groups tab (E-04), term catalogue and search worker, drafts (C-05 PATCH; done 2026-12-30 as synced drafts), allergy checks, dictation in Advice.
 
 **Status 2026-12-16 (branch `feat/prescription-editor-c02`): presets and local catalogue.** This is a first pass of F-03 (terms and groups only), C-01, C-02, M-01, M-02 and O-01 to O-03:
 
@@ -157,12 +157,12 @@ Dependencies that block others: **F-02 (content types) and F-03 (migration) on d
 - **Safety checks.** The Rx panel shows the clinic's CDSS alerts (`lib/cdss.ts`): allergy, duplicate ingredient, interactions, pregnancy and lactation, kidney and liver.
   - A red alert blocks saving until the medicine is removed, or given with a reason. The reason is kept on the line (`allergyOverride`) in the saved prescription.
   - Amber alerts are asked about once at save. The bottom bar shows the number of red alerts.
-- **Drafts (O-05).** What is written is kept per patient in IndexedDB (store `drafts`, DB version 3), 800 ms after the last change.
+- **Drafts (O-05).** What is written is kept per patient in IndexedDB (store `drafts`, DB version 3), 800 ms after the last change. (First version; see the 2026-12-30 status below.)
   - Opening the patient again offers Restore or Discard.
   - Switching to another patient keeps the first one's draft.
   - Saving, or New prescription, removes the draft.
   - Drafts older than 14 days are dropped.
-  - Drafts stay on the computer: server drafts (C-05 PATCH) are not built.
+  - Drafts stayed on the computer at this point. Server drafts (C-05) were built on 2026-12-30.
 - **Dictation in Advice (E-09).** A mic in the Advice panel (Bangla by default; Shift+click switches language). What is heard lands in a box to correct, then each sentence becomes an advice line.
 - **Follow-up appointment (A-01).** `Appointment` (migration `20261217150000_appointments`), one per doctor, patient and visit day (Bangladesh time).
   - Signing with a follow-up date books it; signing the same visit again moves it, and without a date cancels it.
@@ -176,7 +176,7 @@ Dependencies that block others: **F-02 (content types) and F-03 (migration) on d
   - `apps/web-doctor`: `npm test`, 21 tests (apply/pick/replace, deltas, item ranking and merge).
   - Both use `node:test`, with no new dependency. They need Node 22 locally (CI checks build only).
   - Checked on a throwaway Postgres over HTTP: item ops (replay, stale edit, tombstone) and follow-up book, move, cancel, rebook and done, including through the offline op.
-- **Still open:** server drafts (C-05 PATCH), an appointments screen, and H-01/H-02. The new screens have not been tried in a browser yet.
+- **Still open:** server drafts (C-05 PATCH; done 2026-12-30), an appointments screen, and H-01/H-02. The new screens have not been tried in a browser yet.
 
 **Status 2026-12-21 (branch `feat/specialty-editors`): special editors for dental, ENT, orthopaedic and gynae doctors.** They follow DigitalRx (`new-print`) and are picked from the free-text `User.specialty` (`sections/specialties/doctorSpecialty.ts`). Other doctors see no change.
 
@@ -212,6 +212,16 @@ Dependencies that block others: **F-02 (content types) and F-03 (migration) on d
   - Pictures shrink (to 55% at most) when that keeps the prescription on one page (`print-profiles/fit.ts`). Otherwise they keep their size and it takes more pages.
   - A print profile prints the picture with its marks, note and list. Readers without pictures (patient page, classic pad) get the same in words. Like the other examination forms, pictures are not in groups or "Repeat last visit".
 - **Not done yet:** saved chemotherapy regimens, growth charts, the EPI vaccine schedule, trend graphs, the stage worked out from T, N and M, and the DMARD and vaccination charts. The option lists need a clinical review. The classic pad prints teeth as text and has no diagrams.
+
+**Status 2026-12-30: drafts across devices (C-05 drafts part, O-05). Done.**
+
+- Drafts are written to IndexedDB first and shared with all of the doctor's devices, web and desktop. They come back after browser data is cleared. The desktop app also keeps a copy in its SQLite store.
+- Instead of `PATCH /prescriptions`, drafts have their own table (`rx_drafts`), so unfinished writing never mixes with prescriptions. Writes travel through the sync outbox (`rxDraft.put`, `rxDraft.delete`), so drafts made offline sync on reconnect. Changes arrive with `GET /sync/pull?draftsSince=` and `GET /doctors/me/drafts`.
+- Autosaves upload 5 s after the doctor pauses (at most every 30 s), and at once on Save draft, leaving the patient, closing the page, or signing out.
+- If two devices change the same draft, both versions are kept. A patient can have more than one draft.
+- Writing while an earlier draft waits for Restore or Discard is kept separately. Save draft then asks whether to keep both or replace.
+- An edit made just before leaving or closing is saved. Drafts expire after 14 days everywhere.
+- Tests: `apps/api/src/rx-drafts/draft-rules.spec.ts`, `apps/web-doctor/src/doctorData/draftStore.test.ts`.
 
 ### Phase 4: Save, preview, print (Tier 1 part)
 

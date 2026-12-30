@@ -5,7 +5,7 @@
  *   groups  groups and templates (groups/store.ts), key: id
  *   items   terms, usual doses, medicine use, editor prefs (doctorData/items.ts), key: id = kind + key
  *   meta    pull revisions, key: name
- *   drafts  unsaved prescriptions (doctorData/drafts.ts), key: patient id
+ *   drafts  unfinished prescriptions (doctorData/drafts.ts), key: draft id
  */
 
 const VERSION = 3;

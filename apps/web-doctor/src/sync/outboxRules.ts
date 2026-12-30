@@ -58,3 +58,28 @@ export function pushBatch<T extends OutboxOp>(ops: T[], maxOps = 200, maxChars =
   }
   return batch;
 }
+
+export const isDraftOp = (op: { type: string }) => op.type === "rxDraft.put" || op.type === "rxDraft.delete";
+
+/**
+ * Adds draft ops. A waiting op for the same draft is replaced, so a long
+ * offline stretch sends each draft once. The new op goes last, behind
+ * anything queued before it, such as the prescription it changes.
+ */
+export function withDraftOps<T extends OutboxOp>(ops: T[], added: T[]): T[] {
+  const key = (op: T) => `${op.doctorId ?? ""}|${String(op.payload.id)}`;
+  const replaced = new Map(added.map((op) => [key(op), op]));
+  const merged = new Map(replaced);
+  const rest = ops.filter((op) => {
+    const next = isDraftOp(op) ? merged.get(key(op)) : undefined;
+    if (!next) return true;
+    // Keep what the replaced op built on, in case it reached the server after all.
+    const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+    const bases = [...new Set([...list(next.payload.bases), String(op.payload.version), ...list(op.payload.bases)])]
+      .filter((b) => b !== next.payload.version)
+      .slice(0, 40);
+    merged.set(key(op), { ...next, payload: { ...next.payload, bases } });
+    return false;
+  });
+  return [...rest, ...merged.values()];
+}
