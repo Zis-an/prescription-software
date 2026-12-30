@@ -34,6 +34,15 @@ export function patientWhereFor(user: User, at?: Date): Prisma.PatientWhereInput
 }
 
 /**
+ * Patients a search lists. For a doctor, the same as their Patients list:
+ * today's serials and open drafts have their own places to be opened from.
+ */
+export function patientSearchWhere(user: User): Prisma.PatientWhereInput {
+  if (user.role !== Role.DOCTOR) return patientWhereFor(user);
+  return { deletedAt: null, OR: ownPatients(user.id) };
+}
+
+/**
  * Patients a prescription written offline is accepted for. Wider than
  * patientAccess: the computer may still hold a chamber or clinic patient from
  * before, and a prescription already given to a patient must not be lost.

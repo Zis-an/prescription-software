@@ -29,7 +29,7 @@ import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { syncBookedSerials } from "../queue/booked-serial";
-import { CLINICAL_FIELDS, ownPatients, patientWhereFor } from "./patient-access";
+import { CLINICAL_FIELDS, ownPatients, patientSearchWhere, patientWhereFor } from "./patient-access";
 import { patientNoFrom } from "./patient-number";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -124,7 +124,7 @@ class PatientsController {
           ],
         }
       : {};
-    const visible = patientWhereFor(req.user);
+    const visible = patientSearchWhere(req.user);
     const where: Prisma.PatientWhereInput = Object.keys(visible).length ? { AND: [text, visible] } : text;
     const clinical = req.user.role !== Role.ASSISTANT;
     const takeN = Math.min(100, Math.max(1, Number(take) || 25));
