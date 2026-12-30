@@ -4,10 +4,12 @@ import type { DxItem } from "../../../content";
 import type { TermSection } from "../../../../catalog/search";
 import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
+import { noteTarget } from "../../shared/noteTarget";
 import { ItemRows } from "../../shared/ItemRows";
 import { fixedOptions, PickInput } from "../../shared/PickInput";
 import { TeethPicker } from "../../specialties/dentistry/TeethPicker";
 import { SIDE_WIDTH, SidePicker, showsSide } from "../../specialties/SidePicker";
+import type { Suggestion } from "../../shared/recentTerms";
 import type { SectionEditorProps } from "../../types";
 import { formatDiagnosis } from "../format";
 import { newDiagnosis } from "../model";
@@ -27,6 +29,12 @@ export const DiagnosisEditor = observer(function DiagnosisEditor(props: SectionE
   const { locale } = useLocale();
   const { index } = useCatalog();
   const side = showsSide(ui, doc.content.dx) || doc.content.dx.some((x) => index?.detailsFor("dx", x.label)?.sided);
+  const make = (s: Suggestion) => newDiagnosis(s.label, s.hint);
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("dx", make(s));
+    ui.open("dx", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <AddBox
@@ -40,7 +48,8 @@ export const DiagnosisEditor = observer(function DiagnosisEditor(props: SectionE
           sttMode: "chrome",
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
-        onAdd={(s) => ui.open("dx", "list", doc.addItem("dx", newDiagnosis(s.label, s.hint)))}
+        onAdd={add}
+        notes={noteTarget(doc, "dx", "dx", make, add)}
       />
       <ItemRows
         {...props}

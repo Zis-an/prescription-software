@@ -256,6 +256,8 @@ export function mapQueueRow(row: Record<string, unknown>): QueueRow {
     queuedAt: row.createdAt ? String(row.createdAt) : undefined,
     calledAt: row.calledAt ? String(row.calledAt) : null,
     callCount: Number(row.callCount) || 0,
+    booked: !!row.appointmentId,
+    bookedTime: (row.appointment as { time?: string | null } | null)?.time ?? null,
   };
 }
 

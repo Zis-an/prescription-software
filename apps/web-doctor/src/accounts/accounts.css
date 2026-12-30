@@ -399,3 +399,51 @@
   .accounts-choice-grid { grid-template-columns: 1fr; }
   .accounts-tabs { border-radius: 16px; }
 }
+
+/* Receipt printer of this device */
+.prn {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.prn summary {
+  cursor: pointer;
+}
+
+.prn-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.prn-body label {
+  display: grid;
+  gap: 4px;
+}
+
+.prn-body select {
+  min-height: var(--control-h);
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.prn-body .prn-slow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prn-body p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.prn-err {
+  color: var(--danger);
+}

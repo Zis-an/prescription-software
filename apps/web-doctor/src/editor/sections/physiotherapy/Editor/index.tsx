@@ -3,9 +3,11 @@ import type { TermSection } from "../../../../catalog/search";
 import type { PhysioItem } from "../../../content";
 import { AddBox } from "../../shared/AddBox";
 import { parseDur } from "../../shared/durations";
+import { noteTarget } from "../../shared/noteTarget";
 import { ItemRows } from "../../shared/ItemRows";
 import { DurationInput, fixedOptions, PickInput } from "../../shared/PickInput";
 import { SidePicker } from "../../specialties/SidePicker";
+import type { Suggestion } from "../../shared/recentTerms";
 import type { SectionEditorProps } from "../../types";
 import { formatPhysiotherapy } from "../format";
 import { newPhysioItem } from "../model";
@@ -20,6 +22,12 @@ const FREQUENCY = list(PHYSIO_FREQUENCY);
 /** Physiotherapy: a therapy or exercise, then where, how much, how often and for how long. */
 export const PhysiotherapyEditor = observer(function PhysiotherapyEditor(props: SectionEditorProps) {
   const { doc, ui } = props;
+  const make = (s: Suggestion) => newPhysioItem(s.label);
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("physio", make(s));
+    ui.open("physio", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <AddBox
@@ -29,7 +37,8 @@ export const PhysiotherapyEditor = observer(function PhysiotherapyEditor(props: 
         catalog={CATALOG}
         common={PHYSIO_COMMON}
         placeholder="Type a therapy or exercise, e.g. short wave diathermy, and press Enter"
-        onAdd={(s) => ui.open("physio", "list", doc.addItem("physio", newPhysioItem(s.label)))}
+        onAdd={add}
+        notes={noteTarget(doc, "physio", "plan.physio", make, add)}
       />
       <ItemRows
         {...props}

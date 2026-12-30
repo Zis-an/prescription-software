@@ -43,7 +43,7 @@ export function withDefaults(c: Partial<QueueSetup>): QueueSetup {
 }
 const fixSetup = <T extends { config: QueueSetup }>(r: T): T => ({ ...r, config: withDefaults(r.config) });
 
-/** Saves today's list order; "q:<id>" a waiting serial, "a:<id>" a booked appointment (it gets a serial). */
+/** Saves today's list order; "q:<id>" a waiting serial, "a:<id>" a booked appointment (it has no chamber and gets a serial now). */
 export const saveQueueOrder = (chamberId: string, items: string[]) => request<unknown>("/queue/order", post({ chamberId, items }));
 
 export const getSetup = async (chamberId: string) => fixSetup(await request<SetupResult>(`/queue/setup?${chamberQuery(chamberId)}`));

@@ -3,9 +3,11 @@ import { useCatalog } from "../../../../catalog/catalog";
 import type { TermSection } from "../../../../catalog/search";
 import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
+import { noteTarget } from "../../shared/noteTarget";
 import { ItemRows } from "../../shared/ItemRows";
 import { fixedOptions, PickInput } from "../../shared/PickInput";
 import { TeethPicker } from "../../specialties/dentistry/TeethPicker";
+import type { Suggestion } from "../../shared/recentTerms";
 import type { SectionEditorProps } from "../../types";
 import { formatOnExamination } from "../format";
 import { newFinding } from "../model";
@@ -24,6 +26,12 @@ export const OnExaminationEditor = observer(function OnExaminationEditor(props: 
   const { doc, ui } = props;
   const { locale } = useLocale();
   const { index } = useCatalog();
+  const make = (s: Suggestion) => newFinding(s.label);
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("oe", make(s));
+    ui.open("oe", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <VitalsGrid {...props} />
@@ -41,7 +49,8 @@ export const OnExaminationEditor = observer(function OnExaminationEditor(props: 
           sttMode: "chrome",
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
-        onAdd={(s) => ui.open("oe", "list", doc.addItem("oe", newFinding(s.label)))}
+        onAdd={add}
+        notes={noteTarget(doc, "oe", "oe", make, add)}
       />
       <ItemRows
         {...props}

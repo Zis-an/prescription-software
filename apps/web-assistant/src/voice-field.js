@@ -521,7 +521,10 @@ function wrapDeskFields(root = document) {
     .querySelectorAll(
       "#desk input:not([type=password]):not([type=hidden]):not([type=checkbox]), #desk textarea, #desk select"
     )
-    .forEach((el) => wrapControl(el));
+    .forEach((el) => {
+      // Nothing to dictate in the printer choices.
+      if (!el.closest("#pos-printer")) wrapControl(el);
+    });
   syncMicLabels(root);
 }
 

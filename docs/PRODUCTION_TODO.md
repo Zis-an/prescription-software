@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. Prescription drafts now sync across devices (new `rx_drafts` table).
+Last updated: 2026-12-30. Appointments get their queue serial when booked (new `queue_items.appointment_id`), and receipts print on POS printers.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -61,6 +61,14 @@ No migration, seed or setting is needed. Deploy the API with the doctor panel: i
 - [ ] Have a doctor check the 27 new pictures and their labels before clinics use them, above all the dermatomes, brain and pregnancy.
 - [ ] Print a prescription with 15 or more medicines on the clinic's own pad and on blank paper: 2 or more pages, each with header, patient, page number and footer in place, and no empty page at the end. On a pad, load enough pads.
 - [ ] Add a picture with two marks, print it on the clinic's own A5 or A4 pad, save, and reopen the prescription.
+
+### Booked serials, drag ordering and POS receipts — [PR #32](https://github.com/Zis-an/prescription-software/pull/32)
+
+- [ ] Run migration `20261230100000_booked_serials` (`npx prisma migrate deploy`) and deploy the API before the doctor and assistant panels.
+- [ ] Rebuild and publish the doctor and assistant panels and a new Windows desktop release. The Bluetooth printer chooser needs the new desktop build.
+- [ ] Serve the panels over HTTPS so Bluetooth printing works in Chrome and Edge. If a proxy adds `Permissions-Policy` or `Content-Security-Policy`, allow Bluetooth and `data:` images.
+- [ ] Book, move and cancel a test appointment and confirm its serial follows on the queue.
+- [ ] Print a receipt on the clinic's real POS printer, including a Bangla name, from the desktop app and from the browser.
 
 ### Prescription drafts across devices
 

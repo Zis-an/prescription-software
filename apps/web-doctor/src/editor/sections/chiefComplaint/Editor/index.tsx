@@ -2,11 +2,13 @@ import { observer } from "mobx-react-lite";
 import type { TermSection } from "../../../../catalog/search";
 import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
+import { noteTarget } from "../../shared/noteTarget";
 import { ItemRows } from "../../shared/ItemRows";
 import { DurationInput } from "../../shared/PickInput";
 import { parseDur } from "../../shared/durations";
 import { TeethPicker } from "../../specialties/dentistry/TeethPicker";
 import { SIDE_WIDTH, SidePicker } from "../../specialties/SidePicker";
+import type { Suggestion } from "../../shared/recentTerms";
 import type { SectionEditorProps } from "../../types";
 import { formatChiefComplaint } from "../format";
 import { newChiefComplaint } from "../model";
@@ -19,6 +21,12 @@ const CATALOG = { sections: ["cc"] as TermSection[] };
 export const ChiefComplaintEditor = observer(function ChiefComplaintEditor(props: SectionEditorProps) {
   const { doc, ui } = props;
   const { locale } = useLocale();
+  const make = (s: Suggestion) => newChiefComplaint(s.label);
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("cc", make(s));
+    ui.open("cc", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <AddBox
@@ -32,7 +40,8 @@ export const ChiefComplaintEditor = observer(function ChiefComplaintEditor(props
           sttMode: "chrome",
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
-        onAdd={(s) => ui.open("cc", "list", doc.addItem("cc", newChiefComplaint(s.label)))}
+        onAdd={add}
+        notes={noteTarget(doc, "cc", "cc", make, add)}
       />
       <ItemRows
         {...props}

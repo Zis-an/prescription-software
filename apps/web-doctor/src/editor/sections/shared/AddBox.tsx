@@ -1,3 +1,4 @@
+import { observer } from "mobx-react-lite";
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useCatalog } from "../../../catalog/catalog";
 import { termDetails } from "../../../catalog/clinicalRules";
@@ -6,6 +7,7 @@ import { DictationMic, type SttFieldMode } from "../../../components/DictationMi
 import type { DictationLang } from "../../../lib/dictationLang";
 import { useItemsVersion } from "../../../doctorData/items";
 import { FloatList } from "./FloatList";
+import { ItemNoteMenu, NoteButton, opensNotes, useNoteMenu, type NoteTarget } from "./NoteMenu";
 import { PickMark } from "./PickMark";
 import { rankTerms } from "./rankTerms";
 import { loadRecent, mergeSuggestions, type Suggestion } from "./recentTerms";
@@ -32,9 +34,10 @@ export function termSuggestion(t: CatalogTerm): Suggestion {
  * catalogue presets (own specialty first, then score) as chips. While typing
  * it searches the catalogue; the built-in `common` list is the fallback until
  * the catalogue has loaded. After a pick the list stays open and the text stays,
- * selected (searchBox.ts); leaving the box closes the list.
+ * selected (searchBox.ts); leaving the box closes the list. With `notes`,
+ * each suggestion has a note menu (NoteMenu.tsx): → opens it.
  */
-export function AddBox({
+export const AddBox = observer(function AddBox({
   recentKey,
   common,
   placeholder,
@@ -44,6 +47,7 @@ export function AddBox({
   catalog,
   dictate,
   added,
+  notes,
 }: {
   /** Section key of the doctor's own terms here (doctorData/learn.ts counts under the same keys). */
   recentKey: string;
@@ -58,6 +62,8 @@ export function AddBox({
   dictate?: { label: string; sttMode?: SttFieldMode; preferLang?: DictationLang };
   /** Labels already in the section: their suggestions show ticked. */
   added: string[];
+  /** Notes can be chosen on a suggestion; left out where items have none. */
+  notes?: NoteTarget;
 }) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -70,6 +76,9 @@ export function AddBox({
   const field = useRef<HTMLDivElement>(null);
   const selectOnClick = useSelectOnClick(input);
   const listId = useId();
+  const menu = useNoteMenu<Suggestion>({ input, inList: ".rxe-addbox-field, .rxe-suggest", onLeave: () => setOpen(false) });
+  const noteOf = (s: Suggestion) => notes?.read(s) || undefined;
+  const noteButton = (s: Suggestion, id: string, short?: boolean) => notes && <NoteButton menu={menu} of={s} id={id} name={s.label} text={noteOf(s)} short={short} />;
 
   const { index } = useCatalog();
   const sections = catalog?.sections.join(",") ?? "";
@@ -124,6 +133,9 @@ export function AddBox({
     } else if (e.key === "ArrowUp" && options.length) {
       e.preventDefault();
       setCursor((at - 1 + options.length) % options.length);
+    } else if (notes && open && options.length && opensNotes(e)) {
+      e.preventDefault();
+      document.getElementById(listId)?.querySelector<HTMLElement>(".is-on .rxe-notebtn")?.click();
     } else if (e.key === "Enter") {
       e.preventDefault();
       const pick = options[at];
@@ -162,7 +174,7 @@ export function AddBox({
           autoFocus={autoFocus}
           {...selectOnClick}
           onClick={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
+          onBlur={() => !menu.open && setOpen(false)}
           onChange={(e) => {
             setQuery(readTyped(e));
             setDone(false);
@@ -200,8 +212,8 @@ export function AddBox({
               key={`${o.typed ? "typed:" : ""}${o.label}`}
               role="option"
               aria-selected={i === at}
-              className={`${i === at ? "is-on" : ""}${!o.typed && isAdded(o) ? " is-added" : ""}`}
-              onMouseEnter={() => setCursor(i)}
+              className={`${i === at ? "is-on" : ""}${!o.typed && isAdded(o) ? " is-added" : ""}${notes ? " has-notebtn" : ""}`}
+              onMouseEnter={() => !menu.open && setCursor(i)}
               onClick={() => add(o)}
             >
               {o.typed ? (
@@ -218,8 +230,10 @@ export function AddBox({
                     </small>
                   )}
                   {o.hint && <small className="rxe-muted rxe-suggest-hint">{o.hint}</small>}
+                  {noteOf(o) && <small className="rxe-suggest-note">{noteOf(o)}</small>}
                 </>
               )}
+              {noteButton(o, `list:${o.label}`)}
             </li>
           ))}
         </FloatList>
@@ -232,14 +246,18 @@ export function AddBox({
           </span>
           <div className="rxe-chips">
             {quick.map((s) => (
-              <button key={s.label} type="button" className={`rxe-chip${isAdded(s) ? " is-added" : ""}`} title={s.labelBn} onClick={() => add(s)}>
-                <PickMark added={isAdded(s)} />
-                <span>{s.label}</span>
-              </button>
+              <span key={s.label} className={notes ? "rxe-chip-pair" : "rxe-chip-solo"}>
+                <button type="button" className={`rxe-chip${isAdded(s) ? " is-added" : ""}`} title={s.labelBn} onClick={() => add(s)}>
+                  <PickMark added={isAdded(s)} />
+                  <span>{s.label}</span>
+                </button>
+                {noteButton(s, `chip:${s.label}`, true)}
+              </span>
             ))}
           </div>
         </div>
       )}
+      {menu.open && notes && <ItemNoteMenu key={menu.open.key} menu={menu} target={notes} />}
     </div>
   );
-}
+});

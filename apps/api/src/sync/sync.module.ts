@@ -23,7 +23,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { allocateQueueSerial, isUniqueViolation, withSerialRetry } from "../common/queue-serial";
 import { assertChamberAccess } from "../common/clinic-scope";
 import { conflictScopeFor } from "../common/conflict-scope";
-import { clinicDay } from "../appointments/follow-up";
+import { asDate, clinicDay } from "../appointments/follow-up";
 import { todayVisitDateCandidates, visitDateFromClient } from "../common/visit-date";
 import { CLINICAL_FIELDS, patientAccess, patientFor, patientWhereFor } from "../patients/patient-access";
 import { callNextIfAutomatic, frontPosition, lockQueue, markLeftRoom, markRoomIn } from "../queue/queue-flow";
@@ -77,6 +77,28 @@ type ConflictRow = {
 
 /** A temporary lock: the client keeps the op and tries again, without using up its tries. */
 class HeldError extends Error {}
+
+const PULL_QUEUE_INCLUDE = {
+  patient: {
+    select: {
+      id: true,
+      patientNo: true,
+      name: true,
+      nameBn: true,
+      phone: true,
+      ageYears: true,
+      sex: true,
+      weightKg: true,
+      heightCm: true,
+      bloodGroup: true,
+      address: true,
+      chronicMeds: true,
+      allergies: true,
+      conditions: true,
+    },
+  },
+  appointment: { select: { time: true } },
+} satisfies Prisma.QueueItemInclude;
 
 /** Sends whoever is in the room back to the front of the queue. */
 async function clearRoom(tx: Prisma.TransactionClient, day: { chamberId: string; visitDate: Date }, except?: string) {
@@ -397,6 +419,11 @@ class SyncController {
     // Clinicians with zero chamber memberships must not pull the whole org queue.
     const noQueue = (isClinician || clinicAdmin) && chamberIds.length === 0;
     const none = { rows: [], tail: null };
+    const today = asDate(clinicDay(new Date()));
+    const queueScope: Prisma.QueueItemWhereInput = {
+      ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
+      patient: { deletedAt: null },
+    };
     const pages = await Promise.all([
       pullPage(limit, sinceDate, ({ take, at }) =>
         this.prisma.patient.findMany({
@@ -440,37 +467,30 @@ class SyncController {
         : pullPage(limit, sinceDate, ({ take, at }) =>
             this.prisma.queueItem.findMany({
               where: {
+                ...queueScope,
                 updatedAt: at ?? { gte: sinceDate },
-                ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
-                patient: { deletedAt: null },
+                // Serials booked for a later day are sent when it comes: the apps list what they get as today's.
+                visitDate: { lte: today },
               },
               orderBy,
               take,
-              include: {
-                patient: {
-                  select: {
-                    id: true,
-                    patientNo: true,
-                    name: true,
-                    nameBn: true,
-                    phone: true,
-                    ageYears: true,
-                    sex: true,
-                    weightKg: true,
-                    heightCm: true,
-                    bloodGroup: true,
-                    address: true,
-                    chronicMeds: true,
-                    allergies: true,
-                    conditions: true,
-                  },
-                },
-              },
+              include: PULL_QUEUE_INCLUDE,
             }),
           ),
     ] as const);
-    const [patients, deletedPatients, prescriptions, queue] = [pages[0].rows, pages[1].rows, pages[2].rows, pages[3].rows];
+    const [patients, deletedPatients, prescriptions] = [pages[0].rows, pages[1].rows, pages[2].rows];
     const { cursor, hasMore } = pullCursor(pages, sinceDate);
+    // Booked on an earlier day for today: older than the cursor, so sent beside the pages.
+    const bookedEarlier =
+      noQueue || hasMore
+        ? []
+        : await this.prisma.queueItem.findMany({
+            where: { ...queueScope, appointmentId: { not: null }, visitDate: today, updatedAt: { lt: sinceDate } },
+            orderBy,
+            take: 500,
+            include: PULL_QUEUE_INCLUDE,
+          });
+    const queue = [...bookedEarlier, ...pages[3].rows];
     // Drafts have their own revision, and only the doctor who wrote them gets them.
     const drafts = doctorId && draftsSince !== undefined ? await this.rxDrafts.changes(req.user, Number(draftsSince)) : undefined;
 
@@ -728,8 +748,22 @@ class SyncController {
                   visitDate,
                   status: { in: ["waiting", "current"] },
                 },
-                select: { id: true },
+                select: { id: true, status: true, appointmentId: true },
               });
+              if (already?.appointmentId && already.status === "waiting") {
+                // Booked, so the serial is there already: the desk's entry fills it in.
+                if (user.role === Role.ASSISTANT && status === "done") throw new Error("Only the patient in the room can be marked done");
+                if (status === "current") await clearRoom(tx, { chamberId, visitDate });
+                const paid = feeBdt !== undefined && (await tx.visitFeeReceipt.count({ where: { queueItemId: already.id, status: "ISSUED" } })) > 0;
+                await tx.queueItem.update({
+                  where: { id: already.id },
+                  data: { feeBdt: paid ? undefined : feeBdt, vitalsJson, ...(status === "waiting" ? {} : { status }), ...(status === "current" ? { calledAt: null } : {}) },
+                });
+                if (status === "current" && todayVisitDateCandidates().some((d) => d.getTime() === visitDate.getTime())) {
+                  await markRoomIn(tx, chamberId, patientId);
+                }
+                return;
+              }
               if (already) throw new Error("Patient is already in today's queue");
               if (status === "current") await clearRoom(tx, { chamberId, visitDate });
               const serial =

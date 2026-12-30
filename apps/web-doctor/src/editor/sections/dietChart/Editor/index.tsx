@@ -3,6 +3,8 @@ import { useState } from "react";
 import type { TermSection } from "../../../../catalog/search";
 import type { DietItem } from "../../../content";
 import { AddBox } from "../../shared/AddBox";
+import { noteTarget } from "../../shared/noteTarget";
+import type { Suggestion } from "../../shared/recentTerms";
 import { ItemRows } from "../../shared/ItemRows";
 import { fixedOptions, PickInput } from "../../shared/PickInput";
 import type { SectionEditorProps } from "../../types";
@@ -33,6 +35,15 @@ export const DietChartEditor = observer(function DietChartEditor(props: SectionE
     diet.forEach((d, i) => d.meal === meal && doc.updateItem("diet", i, { time: t }));
   };
 
+  const make = (s: Suggestion) => {
+    const known = foodNamed(s.label);
+    return newDietItem(meal, time, { label: s.label, labelBn: s.labelBn ?? known?.labelBn, amount: known?.amount, unit: known?.unit });
+  };
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("diet", make(s));
+    ui.open("diet", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <div className="rxe-chips" role="radiogroup" aria-label="Meal">
@@ -68,10 +79,8 @@ export const DietChartEditor = observer(function DietChartEditor(props: SectionE
         catalog={CATALOG}
         common={foodsFor(meal)}
         placeholder={`Type a food for ${mealOf(meal).label.toLowerCase()} and press Enter`}
-        onAdd={(s) => {
-          const known = foodNamed(s.label);
-          ui.open("diet", "list", doc.addItem("diet", newDietItem(meal, time, { label: s.label, labelBn: s.labelBn ?? known?.labelBn, amount: known?.amount, unit: known?.unit })));
-        }}
+        onAdd={add}
+        notes={noteTarget(doc, "diet", "diet", make, add)}
       />
       <ItemRows
         {...props}

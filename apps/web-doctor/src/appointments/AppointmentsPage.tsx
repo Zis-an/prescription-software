@@ -12,6 +12,7 @@ import { useQueue } from "../queue/store";
 import { typeLabel } from "../queue/useQueueActions";
 import { changeAppointment } from "./api";
 import { BookDialog } from "./BookDialog";
+import { ReceiptDialog } from "./ReceiptDialog";
 import { addDays, clinicToday, clock, dayText, monthOf, rangeOf } from "./days";
 import "../queue/queue.css";
 import "./appointments.css";
@@ -42,6 +43,7 @@ export function AppointmentsPage() {
   const [loaded, setLoaded] = useState<{ key: string; rows: Appointment[] } | null>(null);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<{ edit?: Appointment } | null>(null);
+  const [receiptOf, setReceiptOf] = useState<Appointment | null>(null);
   const [opening, setOpening] = useState("");
 
   const key = `${chamberId}:${from}:${to}`;
@@ -207,6 +209,9 @@ export function AppointmentsPage() {
                       const fee = a.feeBdt != null ? Math.max(0, a.feeBdt - a.discountBdt) : null;
                       return (
                         <li key={a.id} className={`q-row${off ? " is-off" : ""}`}>
+                          <span className="ap-serial" title={a.queue ? `Serial ${a.queue.serial}` : undefined}>
+                            {a.queue ? <>#{a.queue.serial}</> : "–"}
+                          </span>
                           <span className="ap-time">{a.time ? clock(a.time) : "Any time"}</span>
                           <span className="q-who">
                             <Link to={`/patients/${a.patient.id}`}>{a.patient.name}</Link>
@@ -217,6 +222,7 @@ export function AppointmentsPage() {
                           {fee != null && (
                             <span className="ap-fee-tag" title={a.discountBdt ? `${a.feeBdt} Tk less ${a.discountBdt} Tk discount` : undefined}>
                               {fee} Tk{a.discountBdt > 0 && <small> −{a.discountBdt}</small>}
+                              {a.receipt && <strong> Paid</strong>}
                             </span>
                           )}
                           <select className={`q-input ap-status is-${a.status}`} aria-label={`Status of ${a.patient.name}`} value={a.status} onChange={(e) => void setStatus(a, e.target.value as AppointmentStatus)}>
@@ -229,6 +235,11 @@ export function AppointmentsPage() {
                           {!off && (
                             <button type="button" className="btn btn-sm" disabled={opening === a.id} onClick={() => void writeRx(a)}>
                               {opening === a.id ? "Opening…" : "Write Rx"}
+                            </button>
+                          )}
+                          {(!off || a.receipt) && (
+                            <button type="button" className="btn btn-secondary btn-sm" aria-label={`Receipt for ${a.patient.name}`} onClick={() => setReceiptOf(a)}>
+                              Receipt
                             </button>
                           )}
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialog({ edit: a })}>
@@ -244,6 +255,8 @@ export function AppointmentsPage() {
           )}
         </>
       )}
+
+      {receiptOf && chamberId && <ReceiptDialog visit={receiptOf} chamberId={chamberId} onClose={() => setReceiptOf(null)} onPaid={() => void load()} />}
 
       {dialog && chamberId && (
         <BookDialog

@@ -6,12 +6,14 @@ import { useToast } from "../../../../lib/toast";
 import { invToHistory, defaultInvTicks } from "../../history/transfer";
 import { AddBox } from "../../shared/AddBox";
 import { TransferBar } from "../../shared/TransferBar";
+import { noteTarget } from "../../shared/noteTarget";
 import { ItemRows } from "../../shared/ItemRows";
 import { NoteInput } from "../../shared/NoteInput";
 import { DateCell, fixedOptions, PickInput } from "../../shared/PickInput";
 import { todayIso } from "../../shared/padFormat";
 import { TeethPicker } from "../../specialties/dentistry/TeethPicker";
 import { SidePicker, showsSide } from "../../specialties/SidePicker";
+import type { Suggestion } from "../../shared/recentTerms";
 import type { SectionEditorProps } from "../../types";
 import { formatInvestigation } from "../format";
 import { newInvestigation, reportPatch } from "../model";
@@ -53,6 +55,12 @@ export const InvestigationEditor = observer(function InvestigationEditor(props: 
     }
     toast(`Moved ${sorted.length} to History → Investigation`, "ok");
   };
+  const make = (s: Suggestion) => newInvestigation(s.label);
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("inv", make(s));
+    ui.open("inv", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <AddBox
@@ -61,7 +69,8 @@ export const InvestigationEditor = observer(function InvestigationEditor(props: 
         catalog={CATALOG}
         common={INV_COMMON}
         placeholder="Type a test, e.g. CBC, and press Enter"
-        onAdd={(s) => ui.open("inv", "list", doc.addItem("inv", newInvestigation(s.label)))}
+        onAdd={add}
+        notes={noteTarget(doc, "inv", "inv", make, add)}
       />
       <ItemRows
         {...props}

@@ -2,12 +2,14 @@ import { observer } from "mobx-react-lite";
 import type { TermSection } from "../../../../catalog/search";
 import type { PlanItem } from "../../../content";
 import { AddBox } from "../../shared/AddBox";
+import { noteTarget } from "../../shared/noteTarget";
 import { ItemRows, type ItemRow } from "../../shared/ItemRows";
 import { parseDur } from "../../shared/durations";
 import { NoteInput } from "../../shared/NoteInput";
 import { DateCell, DurationInput } from "../../shared/PickInput";
 import { TeethPicker } from "../../specialties/dentistry/TeethPicker";
 import type { EditorUi } from "../../../store/EditorUi";
+import type { Suggestion } from "../../shared/recentTerms";
 import type { SectionEditorProps } from "../../types";
 import { formatTreatmentPlan } from "../format";
 import { newPlanItem } from "../model";
@@ -26,6 +28,12 @@ const PLAN = { sections: ["plan"] as TermSection[] };
  */
 export const TreatmentPlanEditor = observer(function TreatmentPlanEditor(props: SectionEditorProps) {
   const { doc, ui } = props;
+  const make = (s: Suggestion) => newPlanItem(s.label);
+  const add = (s: Suggestion) => {
+    const i = doc.addItem("plan", make(s));
+    ui.open("plan", "list", i);
+    return i;
+  };
   return (
     <div className="rxe-panel-stack">
       <AddBox
@@ -34,7 +42,8 @@ export const TreatmentPlanEditor = observer(function TreatmentPlanEditor(props: 
         catalog={ui.isHidden("physio") ? ALL : PLAN}
         common={PLAN_COMMON}
         placeholder="Type a plan item, e.g. refer to surgeon, and press Enter"
-        onAdd={(s) => ui.open("plan", "list", doc.addItem("plan", newPlanItem(s.label)))}
+        onAdd={add}
+        notes={noteTarget(doc, "plan", "plan", make, add)}
       />
       <ItemRows {...props} format={formatTreatmentPlan} listKey="plan" row={(at) => planRow(ui, doc.content.plan[at], (patch) => doc.updateItem("plan", at, patch))} />
     </div>

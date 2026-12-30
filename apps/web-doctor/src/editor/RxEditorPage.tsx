@@ -175,7 +175,8 @@ function useEditorKeys() {
           return;
         }
       }
-      if (e.key === "Escape" && ui.active) {
+      // Esc while a row is being dragged only drops it back.
+      if (e.key === "Escape" && ui.active && !e.defaultPrevented) {
         ui.close();
       }
     };

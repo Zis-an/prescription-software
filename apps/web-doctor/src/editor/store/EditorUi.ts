@@ -8,6 +8,7 @@ import {
 } from "../sections";
 import { editorSpecialty, type EditorSpecialty } from "../sections/specialties/doctorSpecialty";
 import { FIRST_MARK, type MarkPart } from "../sections/shared/highlight";
+import { movedIndex } from "../sections/shared/reorder";
 import type { EditorPrefs, EditorTab } from "./editorPrefs";
 import { getOrgPublicCached } from "../../lib/orgControls";
 
@@ -85,6 +86,13 @@ export class EditorUi {
       if (a.itemIndex === index) this.active = { ...a, itemIndex: undefined };
       else if (a.itemIndex > index) this.active = { ...a, itemIndex: a.itemIndex - 1 };
     }
+  }
+
+  /** Keeps open editors on their item after one is moved (RxDocument.reorder). */
+  itemMoved(section: SectionKey, slots: number[], from: number, to: number) {
+    if (section === "rx" && this.rxLine != null) this.rxLine = movedIndex(slots, from, to, this.rxLine);
+    const a = this.active;
+    if (a?.section === section && a.itemIndex != null) this.active = { ...a, itemIndex: movedIndex(slots, from, to, a.itemIndex) };
   }
 
   /** A section was emptied: nothing in it is selected any more. */

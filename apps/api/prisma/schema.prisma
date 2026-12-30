@@ -665,11 +665,14 @@ model QueueItem {
   /// Last call into the room, and how many times (a higher count = announce again).
   calledAt    DateTime? @map("called_at")
   callCount   Int      @default(0) @map("call_count")
+  /// The booking this serial came with; null = given at the desk.
+  appointmentId String? @unique @map("appointment_id")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   chamber          Chamber            @relation(fields: [chamberId], references: [id])
   patient          Patient            @relation(fields: [patientId], references: [id])
+  appointment      Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   visitFeeReceipts VisitFeeReceipt[]
 
   @@unique([chamberId, visitDate, serial])
@@ -1105,6 +1108,8 @@ model Appointment {
   doctor  User     @relation("DoctorAppointments", fields: [doctorId], references: [id])
   patient Patient  @relation(fields: [patientId], references: [id])
   chamber Chamber? @relation(fields: [chamberId], references: [id])
+  /// The serial given with the booking
+  queueItem QueueItem?
 
   @@unique([doctorId, patientId, fromDay])
   @@index([chamberId, date, status])

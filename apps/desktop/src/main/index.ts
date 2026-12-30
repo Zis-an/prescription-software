@@ -1,4 +1,5 @@
 import { app, BrowserWindow, session, systemPreferences } from "electron";
+import { installBluetoothChooser } from "./bluetooth";
 import { registerIpcHandlers } from "./ipc";
 import { initLocalDb } from "./local-db";
 import { buildAppMenu } from "./menu";
@@ -38,7 +39,9 @@ function installMediaPermissions(): void {
     permission === "microphone" ||
     permission === "audioCapture" ||
     permission === "mediaKeySystem" ||
-    permission === "geolocation";
+    permission === "geolocation" ||
+    // Receipt printers
+    permission === "bluetooth";
 
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => allow(permission));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
@@ -114,6 +117,7 @@ async function boot(): Promise<void> {
 }
 
 app.on("web-contents-created", (_event, contents) => {
+  installBluetoothChooser(contents);
   contents.on("preload-error", (_e, preloadPath, error) => {
     console.error("[preload-error]", preloadPath, error);
   });

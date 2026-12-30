@@ -6,6 +6,7 @@ import { mountSectionTips } from "./section-tip.js";
 import { enableVoiceFields, teachNameFix } from "./voice-field.js";
 import { mountAssistantAccounts } from "./accounts-pos.js";
 import { createFilesDialog } from "./attachments.js";
+import { dragQueue } from "./queue-drag.js";
 import { connectRealtime, isLive } from "./realtime.js";
 import { createSession } from "../../shared/session.mjs";
 
@@ -312,22 +313,66 @@ function goLive() {
     : null;
 }
 
+/** Saves the calling order after a drop, then shows the queue as the server has it. */
+async function saveQueueOrder(ids) {
+  const chamberId = document.getElementById("chamber").value;
+  queueAsk++; // a list asked for before the drop would undo it on screen
+  try {
+    await api("/queue/order", { method: "POST", body: JSON.stringify({ chamberId, items: ids.map((id) => `q:${id}`) }) });
+  } catch (ex) {
+    alert(ex instanceof Error ? ex.message : "Could not save the order");
+  }
+  await refreshQueue().catch(() => {});
+}
+
+const queueDrag = dragQueue(document.getElementById("queue-body"), {
+  onOrder: (ids) => void saveQueueOrder(ids),
+  onEnd: () => void refreshQueue().catch(() => {}),
+});
+
 let queueAsk = 0;
+let queueRows = [];
+
+/** The waiting serial that came with this patient's booking, if there is one. */
+const bookedRow = (patientId) => queueRows.find((r) => r.patientId === patientId && r.appointmentId && r.status === "waiting");
+
+/** A booked patient shows the fee agreed at booking; others get the form's usual fee. A fee typed by hand stays. */
+function showBookedFee() {
+  const fee = document.querySelector('#add-form input[name="feeBdt"]');
+  if (!fee) return;
+  const row = bookedRow(document.getElementById("patient").value);
+  const usual = row ? String(row.feeBdt ?? "") : fee.defaultValue;
+  if (fee.value === (fee.dataset.usual ?? fee.defaultValue)) fee.value = usual;
+  fee.dataset.usual = usual;
+}
+
 async function refreshQueue() {
   const chamberId = document.getElementById("chamber").value;
   const ask = ++queueAsk;
   if (!chamberId) {
+    queueRows = [];
+    showBookedFee();
     document.getElementById("queue-body").innerHTML = "";
     return;
   }
   const rows = await api(`/queue?chamberId=${chamberId}`);
   if (ask !== queueAsk) return; // a newer load is on its way
+  queueRows = rows;
+  showBookedFee();
+  if (queueDrag.busy()) return; // redrawn after the drop
   const currentLabel = t(uiLocale, "btnCurrent");
   const doneLabel = t(uiLocale, "btnDone");
+  const gripLabel = t(uiLocale, "queueDrag");
+  // A redraw, also one from a live update, keeps the grip in focus: the arrow keys go on working.
+  const focused = document.activeElement?.dataset?.grip;
   document.getElementById("queue-body").innerHTML = rows
     .map(
-      (r) => `<tr>
-      <td>${esc(r.serial)}</td>
+      (r) => `<tr${r.status === "waiting" ? ` data-waiting="${esc(r.id)}"` : ""}>
+      <td class="q-serial">${
+        r.status === "waiting"
+          ? `<button type="button" class="q-grip" data-grip="${esc(r.id)}" title="${esc(gripLabel)}" aria-label="${esc(`${gripLabel}: ${r.patient.name}`)}">⠿</button>`
+          : ""
+      }${esc(r.serial)}${r.appointment?.time ? `<small>${esc(r.appointment.time)}</small>` : ""}</td>
       <td>${esc(r.patient.name)}</td>
       <td>${esc(r.patient.phone || "—")}</td>
       <td>${esc(r.feeBdt ?? "—")}</td>
@@ -342,6 +387,7 @@ async function refreshQueue() {
     </tr>`
     )
     .join("");
+  if (focused) document.querySelector(`#queue-body [data-grip="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 
   document.querySelectorAll("#queue-body button[data-files]").forEach((btn) => {
     btn.addEventListener("click", () => void files.open({ id: btn.dataset.files, name: btn.dataset.name }));
@@ -413,6 +459,7 @@ filesBtn?.addEventListener("click", () => {
 function refreshUiChrome() {
   if (filesBtn) filesBtn.textContent = files.label();
   applyUiLocale(uiLocale);
+  accountsPos.relabel?.();
   mountSectionTips(document, () => uiLocale);
 }
 
@@ -435,7 +482,10 @@ async function fillPatients(q, pick = "") {
     .map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.phone || "no phone")}</option>`)
     .join("");
   if (pick && patients.some((p) => p.id === pick)) sel.value = pick;
+  showBookedFee();
 }
+
+document.getElementById("patient").addEventListener("change", showBookedFee);
 
 function showCreated(created) {
   document.getElementById("pq").value = created.name;
@@ -532,6 +582,8 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
           feeBdt: (() => {
             const raw = String(fd.get("feeBdt") ?? "").trim();
             if (raw === "") return undefined;
+            // Left as it was: the booking keeps its fee.
+            if (bookedRow(patientId) && raw === form.elements.feeBdt.dataset.usual) return undefined;
             const n = Number(raw);
             return Number.isFinite(n) ? n : undefined;
           })(),
@@ -542,6 +594,8 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
         }),
       });
       form.reset();
+      delete form.elements.feeBdt.dataset.usual;
+      showBookedFee();
       await refreshQueue().catch(() => {});
       await accountsPos.refresh();
     } catch (ex) {

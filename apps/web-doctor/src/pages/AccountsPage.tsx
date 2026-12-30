@@ -15,7 +15,9 @@ import {
   type IncomeSnapshot,
   type VisitFeeReceipt,
 } from "../accounts/api";
+import { PrinterSetup } from "../accounts/PrinterSetup";
 import { printVisitFeeReceipt } from "../accounts/printReceipt";
+import { readyPrinter } from "../../../shared/pos-printer.mjs";
 import { useAuth } from "../lib/auth";
 import { useDialog } from "../lib/dialog";
 import { useToast } from "../lib/toast";
@@ -125,6 +127,9 @@ export function AccountsPage() {
     if (tab === "day") void loadCloses().catch((err) => toast(err instanceof Error ? err.message : "Day close list failed", "err"));
   }, [tab, loadIncome, loadInvoices, loadCloses, toast]);
 
+  const reprint = (receipt: VisitFeeReceipt) =>
+    void printVisitFeeReceipt(receipt).catch((err) => toast(err instanceof Error ? err.message : "Could not print", "err"));
+
   const collect = async () => {
     if (!desk || !picked || !chamberId) return;
     const feeBdt = Number(fee);
@@ -138,6 +143,7 @@ export function AccountsPage() {
       return;
     }
     setBusy("collect");
+    await readyPrinter();
     try {
       const receipt = await collectFee({ chamberId, queueItemId: picked.queueItemId, feeBdt, tenderedBdt });
       toast(`Invoice ${receipt.invoiceNo} · change ${money(receipt.changeBdt)}`, "ok");
@@ -236,7 +242,7 @@ export function AccountsPage() {
                   {picked.paid ? (
                     <button type="button" onClick={() => {
                       const rec = desk.receipts.find((r) => r.id === picked.receiptId);
-                      if (rec) void printVisitFeeReceipt(rec);
+                      if (rec) reprint(rec);
                     }}>Print invoice</button>
                   ) : (
                     <button type="button" disabled={!desk.canCollect || !!busy || picked.status === "skipped"} onClick={() => void collect()}>
@@ -247,6 +253,7 @@ export function AccountsPage() {
               ) : (
                 <p className="muted">Pick a patient from today’s queue.</p>
               )}
+              <PrinterSetup />
             </section>
           </div>
         </>
@@ -327,7 +334,7 @@ export function AccountsPage() {
                   <td>{money(row.changeBdt)}</td>
                   <td>{row.status}</td>
                   <td>
-                    <button type="button" onClick={() => void printVisitFeeReceipt(row)}>Print</button>{" "}
+                    <button type="button" onClick={() => reprint(row)}>Print</button>{" "}
                     {row.status === "ISSUED" ? (
                       <button type="button" onClick={() => void (async () => {
                         const reason = await dialog.prompt("Reason for voiding this invoice?", { title: "Void invoice" });

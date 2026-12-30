@@ -63,11 +63,10 @@ export function useQueueActions() {
         const r = await queue.add(patient.id, visitType);
         return `${patient.name} · serial ${r.serial}`;
       }),
-    saveOrder: (items: string[], onSaved: () => void) =>
+    saveOrder: (items: string[]) =>
       run(async () => {
         await queue.saveOrder(items);
-        onSaved();
-        return items.some((k) => k.startsWith("a:")) ? "Order saved · booked patients got serials" : "Order saved";
+        return "Order saved";
       }),
     pause: (p: { text: string; textBn?: string; minutes: number | null; speak: boolean }) =>
       run(async () => {
