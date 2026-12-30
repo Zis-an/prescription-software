@@ -1,8 +1,10 @@
 import { observer } from "mobx-react-lite";
 import { useState, type FormEvent } from "react";
+import { RowGrip, SortableList, SortableRow } from "../../components/Sortable";
 import { splitNote } from "../../print-profiles/render";
 import type { PrintProfileConfig } from "../../print-profiles/types";
 import { customItems } from "../sections/customSections";
+import { itemId } from "../sections/shared/itemId";
 import { useEditor } from "../store/context";
 import { ClearButton } from "./SectionCard";
 
@@ -20,7 +22,7 @@ export function profileLists({ body }: PrintProfileConfig): ProfileList[] {
 
 /**
  * One of the doctor's own list sections on the pad: items with an optional
- * note, typed as "Item, note" and added with Enter, like they print.
+ * note, typed as "Item, note" and added with Enter, like they print. Dragged by the dots.
  */
 export const ProfileListCard = observer(function ProfileListCard({ list }: { list: ProfileList }) {
   const { doc } = useEditor();
@@ -47,26 +49,29 @@ export const ProfileListCard = observer(function ProfileListCard({ list }: { lis
         {items.length > 0 && (
           <div className="rxe-section-body">
             <div className="rxe-group">
-              {items.map((it, i) => (
-                <div key={i} className="rxe-line-row">
-                  <span className="rxe-line">
-                    <span className="rxe-bullet" aria-hidden="true" />
-                    <span className="rxe-line-main">
-                      <span className="rxe-line-text">{it.label}</span>
-                      {it.note && <span className="rxe-line-sub is-note">{it.note}</span>}
+              <SortableList ids={items.map(itemId)} onMove={(from, to) => doc.reorderCustom(list.id, from, to)}>
+                {items.map((it, i) => (
+                  <SortableRow key={itemId(it)} id={itemId(it)} name={it.label} as="div" className="rxe-line-row">
+                    <RowGrip />
+                    <span className="rxe-line">
+                      <span className="rxe-bullet" aria-hidden="true" />
+                      <span className="rxe-line-main">
+                        <span className="rxe-line-text">{it.label}</span>
+                        {it.note && <span className="rxe-line-sub is-note">{it.note}</span>}
+                      </span>
                     </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="rxe-line-x"
-                    aria-label={`Remove ${it.label}`}
-                    title={`Remove ${it.label}`}
-                    onClick={() => doc.removeCustomItem(list.id, i)}
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))}
+                    <button
+                      type="button"
+                      className="rxe-line-x"
+                      aria-label={`Remove ${it.label}`}
+                      title={`Remove ${it.label}`}
+                      onClick={() => doc.removeCustomItem(list.id, i)}
+                    >
+                      ✕
+                    </button>
+                  </SortableRow>
+                ))}
+              </SortableList>
             </div>
           </div>
         )}
