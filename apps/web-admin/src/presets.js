@@ -60,13 +60,13 @@ export async function renderPresets(ctx) {
   try {
     summaryCache = await ctx.api("/admin/presets/summary");
   } catch (err) {
-    el.innerHTML = `${pageHead("Clinical presets", "", "")}<p class="error">${esc(err.message)}</p>`;
+    el.innerHTML = `${pageHead("Doctor word lists", "", "")}<p class="error">${esc(err.message)}</p>`;
     return;
   }
   const s = summaryCache;
   el.innerHTML = `
     ${pageHead(
-      "Clinical presets",
+      "Doctor word lists",
       "These are the lists doctors pick from in each prescription section.",
       `A higher score shows first (0–${MAX_SCORE}). Hide a term to keep it off the doctor list. Doctors pick up changes on the next sign-in or within 6 hours. Terms, Groups, Dose rules, Doctor pin, and Settings are tabs on this page.`
     )}

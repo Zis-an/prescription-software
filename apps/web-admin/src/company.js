@@ -54,6 +54,37 @@ const ROLE_VIEWS = {
 export const COMPANY_ROLES = ["SALES", "AGENT", "CALL_CENTER", "SUPPORT", "ANALYTICS", "BILLING"];
 
 const workUi = { q: "", status: "" };
+const callsUi = { q: "" };
+const ticketsUi = { q: "" };
+const staffUi = { q: "" };
+const billingUi = { q: "" };
+
+function matchesText(q, ...parts) {
+  if (!q) return true;
+  return parts.join(" ").toLowerCase().includes(q.toLowerCase());
+}
+
+function nextHtml(items) {
+  if (!items.length) {
+    return `<section class="dash-next"><h3>Do this next</h3><p class="dash-next-empty muted">Nothing urgent. Use the left menu for other work.</p></section>`;
+  }
+  return `<section class="dash-next">
+    <h3>Do this next</h3>
+    <div class="dash-next-list">
+      ${items
+        .map(
+          (item) => `<div class="dash-next-item">
+            <div>
+              <strong>${item.title}</strong>
+              <p class="muted small">${item.detail}</p>
+            </div>
+            <button type="button" class="dash-jump" data-jump="${item.view}">Open page</button>
+          </div>`
+        )
+        .join("")}
+    </div>
+  </section>`;
+}
 
 export function isCompanyRole(role) {
   return COMPANY_ROLES.includes(role);
@@ -133,16 +164,51 @@ export async function renderCompanyHome(ctx) {
       return;
     }
     const counts = summary.counts || {};
+    const views = ROLE_VIEWS[ctx.user.role] || [];
+    const next = [];
+    if (summary.dueCalls && views.includes("company-calls")) {
+      next.push({
+        view: "company-calls",
+        title: `${summary.dueCalls} call${summary.dueCalls === 1 ? "" : "s"} due today`,
+        detail: "Open Today's calls, speak to the doctor, then save what happened.",
+      });
+    }
+    if (summary.openTickets && views.includes("company-tickets")) {
+      next.push({
+        view: "company-tickets",
+        title: `${summary.openTickets} support ticket${summary.openTickets === 1 ? "" : "s"} still open`,
+        detail: "Open Support tickets and update the status after you help.",
+      });
+    }
+    if ((counts.LEAD || 0) && views.includes("company-work")) {
+      next.push({
+        view: "company-work",
+        title: `${counts.LEAD} new lead${counts.LEAD === 1 ? "" : "s"} waiting`,
+        detail: "Open Doctor journey, call the doctor, and book a demo.",
+      });
+    }
+    if (ctx.user.role === "BILLING") {
+      next.push({
+        view: "company-billing",
+        title: "Check clinics that have not paid yet",
+        detail: "Open Company billing and confirm a payment after the money is received.",
+      });
+    }
     el.innerHTML = `
-      ${head(ctx, "Today's desk", "Start with the step that needs a call or a follow-up.", "Each number is how many doctors are on that step. Open Doctor journey to work a record. Changing a step does not lock the clinic app.")}
+      ${head(ctx, "Today's desk", "Start with the people who need a call, a ticket, or a follow-up today.", "Each number is how many doctors are on that step. Open Doctor journey to work a record. Changing a step does not lock the clinic app.")}
+      ${nextHtml(next)}
       <div class="stats">
         ${JOURNEY.map((s) => `<div class="stat"><div class="k">${STATUS_LABEL[s]}</div><div class="v">${counts[s] || 0}</div></div>`).join("")}
       </div>
       <div class="card">
         <p>Open tickets: <strong>${summary.openTickets || 0}</strong>. Calls due: <strong>${summary.dueCalls || 0}</strong>.</p>
         ${summary.referralCode ? `<p>Your referral code: <strong>${ctx.escHtml(summary.referralCode)}</strong>. A clinic can type this when they register on the store.</p>` : ""}
-        <p class="muted small">Use the menu on the left. Doctor journey is the list. Today's calls is the work for today.</p>
       </div>`;
+    el.querySelectorAll(".dash-jump").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelector(`aside .nav[data-view="${btn.dataset.jump}"]`)?.click();
+      });
+    });
   } catch (err) {
     el.innerHTML = `${head(ctx, "Today's desk", "", "")}<p class="error">${ctx.escHtml(err.message)}</p>`;
   }
@@ -395,6 +461,7 @@ async function renderCalls(ctx) {
     el.innerHTML = `${head(ctx, "Today's calls", "", "")}<p class="error">${ctx.escHtml(err.message)}</p>`;
     return;
   }
+  const shown = rows.filter((r) => matchesText(callsUi.q, r.doctorName, r.clinicName, r.phone, callReason(r)));
   el.innerHTML = `
     ${head(
       ctx,
@@ -402,12 +469,18 @@ async function renderCalls(ctx) {
       "Open a row, call the doctor, then save what happened.",
       "This list shows new leads, trial days 2, 7, and 12, irregular clinics, churn follow-up, and any follow-up date that is due today."
     )}
+    <form id="company-calls-filter" class="list-toolbar">
+      <label class="grow"><span>Search</span>
+        <input name="q" type="search" value="${ctx.escHtml(callsUi.q)}" placeholder="Doctor, clinic, phone, or reason" />
+      </label>
+      <button type="submit">Search</button>
+    </form>
     <div class="card list-panel">
       <table>
         <thead><tr><th>Doctor</th><th>Phone</th><th>Why call</th><th>Follow-up</th><th></th></tr></thead>
         <tbody>
           ${
-            rows
+            shown
               .map(
                 (r) => `<tr>
                   <td>${ctx.escHtml(r.doctorName)}<div class="muted small">${ctx.escHtml(r.clinicName)} · ${statusLabel(r.status)}</div></td>
@@ -426,6 +499,11 @@ async function renderCalls(ctx) {
         </tbody>
       </table>
     </div>`;
+  el.querySelector("#company-calls-filter")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    callsUi.q = String(new FormData(e.target).get("q") || "").trim();
+    await renderCalls(ctx);
+  });
   el.querySelectorAll("[data-company-open]").forEach((btn) => {
     btn.addEventListener("click", () => openDoctor(ctx, btn.dataset.companyOpen, () => renderCalls(ctx)));
   });
@@ -442,6 +520,9 @@ async function renderTickets(ctx) {
     el.innerHTML = `${head(ctx, "Support tickets", "", "")}<p class="error">${ctx.escHtml(err.message)}</p>`;
     return;
   }
+  const shownTickets = rows.filter((t) =>
+    matchesText(ticketsUi.q, t.subject, t.detail, t.doctor?.doctorName, t.status)
+  );
   el.innerHTML = `
     ${head(
       ctx,
@@ -450,12 +531,18 @@ async function renderTickets(ctx) {
       "Use a ticket for login help, setup, or training. Link the doctor so Account can show the clinic owner and the last signed-in device."
     )}
     <div class="bar">
-      <p class="muted small">${rows.filter((t) => t.status !== "RESOLVED").length} still open</p>
+      <form id="company-tickets-filter" class="list-toolbar grow">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${ctx.escHtml(ticketsUi.q)}" placeholder="Subject, doctor, or note" />
+        </label>
+        <button type="submit">Search</button>
+      </form>
       <button type="button" id="company-ticket-open">New ticket</button>
     </div>
+    <p class="muted small">${rows.filter((t) => t.status !== "RESOLVED").length} still open</p>
     <div class="card list-panel">
       ${
-        rows
+        shownTickets
           .map(
             (t) => `<article class="card">
             <strong>${ctx.escHtml(t.subject)}</strong> ${statusPill(t.status)}
@@ -477,6 +564,11 @@ async function renderTickets(ctx) {
           .join("") || `<p class="company-empty">No tickets yet. Use New ticket when a clinic asks for help.</p>`
       }
     </div>`;
+  el.querySelector("#company-tickets-filter")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    ticketsUi.q = String(new FormData(e.target).get("q") || "").trim();
+    await renderTickets(ctx);
+  });
   el.querySelector("#company-ticket-open")?.addEventListener("click", () => {
     ctx.openModal({
       title: "New ticket",
@@ -539,6 +631,8 @@ async function renderBilling(ctx) {
     el.innerHTML = `${head(ctx, "Company billing", "", "")}<p class="error">${ctx.escHtml(err.message)}</p>`;
     return;
   }
+  const shownSubs = subs.filter((s) => matchesText(billingUi.q, s.clinic?.name, s.plan?.name, s.status));
+  const shownPays = payments.filter((p) => matchesText(billingUi.q, p.clinic?.name, p.tranId, p.status));
   el.innerHTML = `
     ${head(
       ctx,
@@ -546,13 +640,19 @@ async function renderBilling(ctx) {
       "Confirm a payment after the money is received. Plan prices stay on the Plans page.",
       "Waiting for payment and past due clinics can be confirmed here. Confirming starts or renews the clinic plan. This does not change the doctor journey step by itself."
     )}
+    <form id="company-billing-filter" class="list-toolbar">
+      <label class="grow"><span>Search</span>
+        <input name="q" type="search" value="${ctx.escHtml(billingUi.q)}" placeholder="Clinic, plan, or status" />
+      </label>
+      <button type="submit">Search</button>
+    </form>
     <div class="card list-panel">
       <h3>Subscriptions</h3>
       <table>
         <thead><tr><th>Clinic</th><th>Plan</th><th>Status</th><th>Paid until</th><th></th></tr></thead>
         <tbody>
           ${
-            subs
+            shownSubs
               .map(
                 (s) => `<tr>
                 <td>${ctx.escHtml(s.clinic?.name || "")}</td>
@@ -573,7 +673,7 @@ async function renderBilling(ctx) {
         <thead><tr><th>Clinic</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead>
         <tbody>
           ${
-            payments
+            shownPays
               .map(
                 (p) => `<tr>
                 <td>${ctx.escHtml(p.clinic?.name || "")}</td>
@@ -587,6 +687,11 @@ async function renderBilling(ctx) {
         </tbody>
       </table>
     </div>`;
+  el.querySelector("#company-billing-filter")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    billingUi.q = String(new FormData(e.target).get("q") || "").trim();
+    await renderBilling(ctx);
+  });
   el.querySelectorAll("[data-activate]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!window.confirm("Confirm this payment and turn the clinic plan on?")) return;
@@ -618,6 +723,9 @@ async function renderStaff(ctx) {
     el.innerHTML = `${head(ctx, "Company staff", "", "")}<p class="error">${ctx.escHtml(err.message)}</p>`;
     return;
   }
+  const shownStaff = rows.filter((u) =>
+    matchesText(staffUi.q, u.fullName, u.email, u.phone, ROLE_LABEL[u.role], u.referralCode)
+  );
   el.innerHTML = `
     ${head(
       ctx,
@@ -626,15 +734,21 @@ async function renderStaff(ctx) {
       "Choose the job first. Sales manager can see every lead. An agent gets a referral code. Leave the referral code empty and the system will make one."
     )}
     <div class="bar">
-      <p class="muted small">${rows.length} staff account${rows.length === 1 ? "" : "s"}</p>
+      <form id="company-staff-filter" class="list-toolbar grow">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${ctx.escHtml(staffUi.q)}" placeholder="Name, job, email, or code" />
+        </label>
+        <button type="submit">Search</button>
+      </form>
       <button type="button" id="company-staff-open">Add staff</button>
     </div>
+    <p class="muted small">${rows.length} staff account${rows.length === 1 ? "" : "s"}</p>
     <div class="card list-panel">
       <table>
         <thead><tr><th>Name</th><th>Job</th><th>Sign-in</th><th>Referral code</th></tr></thead>
         <tbody>
           ${
-            rows
+            shownStaff
               .map(
                 (u) => `<tr>
                 <td>${ctx.escHtml(u.fullName)}</td>
@@ -648,6 +762,11 @@ async function renderStaff(ctx) {
         </tbody>
       </table>
     </div>`;
+  el.querySelector("#company-staff-filter")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    staffUi.q = String(new FormData(e.target).get("q") || "").trim();
+    await renderStaff(ctx);
+  });
   el.querySelector("#company-staff-open")?.addEventListener("click", () => {
     ctx.openModal({
       title: "Add staff",

@@ -1,5 +1,11 @@
 import { startUpdates } from "../../shared/updates.mjs";
 import { controlsCopy, getAdminLang, setAdminLang } from "./controls-i18n.js";
+import {
+  applyAdminChrome,
+  installAdminLangHooks,
+  paintAdminLang,
+  plainAdminMessage,
+} from "./admin-i18n.js";
 import { infoTipHtml, pageHead } from "./help.js";
 
 startUpdates("admin");
@@ -141,23 +147,20 @@ document.querySelectorAll(".lang-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.lang = setAdminLang(btn.dataset.lang);
     syncLangSwitch();
-    const controlsView = document.getElementById("view-controls");
-    if (controlsView && !controlsView.hidden && state.user?.role === "SUPER_ADMIN") {
-      void renderControls();
+    applyAdminChrome();
+    if (!state.user) {
+      paintAdminLang(document.body);
+      return;
     }
-    const pharmaView = document.getElementById("view-pharma");
-    if (pharmaView && !pharmaView.hidden && state.user?.role === "SUPER_ADMIN") {
-      // Let a pending autosave reach the server before the page reloads its values.
-      const rerender = () => {
-        if (pharmaView.hidden) return;
-        if (pharmaView.dataset.bindSaving === "1") window.setTimeout(rerender, 200);
-        else void renderPharmaBind();
-      };
-      rerender();
-    }
+    const active = document.querySelector("aside .nav.active");
+    if (active && !active.hidden) active.click();
+    else paintAdminLang(document.body);
   });
 });
 syncLangSwitch();
+installAdminLangHooks();
+applyAdminChrome();
+paintAdminLang(document.body);
 
 async function refreshSyncBadge() {
   let el = document.getElementById("sync-badge");
@@ -190,6 +193,8 @@ function signedOut() {
   state.user = null;
   resetAdminViews();
   showApp(false);
+  applyAdminChrome();
+  paintAdminLang(document.body);
 }
 
 async function api(path, options = {}) {
@@ -209,7 +214,7 @@ async function api(path, options = {}) {
       (typeof err.message === "string" && err.message) ||
       (Array.isArray(err.message) && err.message.join(", ")) ||
       JSON.stringify(err);
-    throw new Error(msg);
+    throw new Error(plainAdminMessage(msg));
   }
   if (res.status === 204) return null;
   const text = await res.text();
@@ -217,7 +222,7 @@ async function api(path, options = {}) {
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`Invalid API response for ${path}: ${text.trim().slice(0, 80) || "(empty)"}`);
+    throw new Error("The server sent a reply this panel could not read. Try again.");
   }
 }
 
@@ -234,7 +239,7 @@ async function apiUpload(path, formData) {
       (typeof err.message === "string" && err.message) ||
       (Array.isArray(err.message) && err.message.join(", ")) ||
       JSON.stringify(err);
-    throw new Error(msg);
+    throw new Error(plainAdminMessage(msg));
   }
   return res.json();
 }
@@ -547,6 +552,11 @@ function applyAdminNav(user) {
       btn.hidden = user.role !== "SUPER_ADMIN" || btn.classList.contains("nav-deferred");
       return;
     }
+    const clinicAdmin = user.role === "ADMIN" && Boolean(user.clinicId);
+    if (clinicAdmin && ["library", "presets"].includes(view)) {
+      btn.hidden = true;
+      return;
+    }
     btn.hidden = false;
   });
   const items = [...document.querySelectorAll("aside nav > *")];
@@ -570,6 +580,7 @@ async function bootSession() {
     }
     document.getElementById("whoami").textContent = `${state.user.fullName} · ${roleLabel(state.user.role)}`;
     applyAdminNav(state.user);
+    applyAdminChrome();
     resetAdminViews();
     showApp(true);
     const wanted = String(location.hash || "").replace(/^#/, "");
@@ -1246,7 +1257,7 @@ async function renderSubscriptions() {
   el.innerHTML = `
     ${pageHead(
       "Subscriptions",
-      `One plan covers the whole clinic. Payment gateway: ${gateway?.sandbox ? "practice mode" : "live"}.`,
+      `One plan covers the whole clinic. Search the clinic, then confirm or extend the plan. Payment is in ${gateway?.sandbox ? "practice mode" : "live"} mode.`,
       "Search the clinic, open the row, then confirm or extend the plan. Waiting for payment means the clinic has not finished checkout. Past due means the paid period has ended."
     )}
     <div class="billing-kpis billing-kpis-compact">
@@ -1962,7 +1973,7 @@ const medicinesUi = { q: "", filter: "all", page: 1, take: 25 };
 const otpUi = { q: "", status: "active", page: 1, take: 25 };
 const libraryUi = { q: "", kind: "", published: "all" };
 const auditUi = { q: "", page: 1, take: 25 };
-const syncUi = { filter: "open", page: 1, take: 25 };
+const syncUi = { filter: "open", q: "", page: 1, take: 25 };
 
 function pagerHtml({ page, pageCount, total, take, idPrefix }) {
   const from = total === 0 ? 0 : (page - 1) * take + 1;
@@ -2613,7 +2624,7 @@ async function renderPharmaBind() {
   const el = document.getElementById("view-pharma");
   if (!el) return;
   if (state.user.role !== "SUPER_ADMIN") {
-    el.innerHTML = `${pageHead("Pharma bind", "", "")}
+    el.innerHTML = `${pageHead("Sponsor medicines", "", "")}
       <p class="error">Only a Super admin can pin a product for doctor search.</p>`;
     return;
   }
@@ -2623,7 +2634,7 @@ async function renderPharmaBind() {
     c = await api("/org/controls");
   } catch (err) {
     el.innerHTML = `<div class="bar"><h2>${escHtml(t.title)}</h2></div>
-      <p class="error">${escHtml(err.message || "Could not load Pharma bind")}</p>`;
+      <p class="error">${escHtml(err.message || "Could not load sponsor medicines")}</p>`;
     return;
   }
   const pickCopy = {
@@ -3372,13 +3383,13 @@ async function renderControls() {
   const el = document.getElementById("view-controls");
   if (!el) return;
   if (CLIENT_PACKAGE) {
-    el.innerHTML = `${pageHead("Super controls", "", "")}
-      <p class="muted">This page is not in the current client package. Use <strong>Pharma bind</strong> for partner placement.</p>`;
+    el.innerHTML = `${pageHead("Clinic locks and settings", "", "")}
+      <p class="muted">This page is not in the current client package. Use <strong>Sponsor medicines</strong> for partner placement.</p>`;
     return;
   }
   if (state.user.role !== "SUPER_ADMIN") {
-    el.innerHTML = `${pageHead("Super controls", "", "")}
-      <p class="error">Only a Super admin can change org-wide colors, feature locks, and search blocklists.</p>`;
+    el.innerHTML = `${pageHead("Clinic locks and settings", "", "")}
+      <p class="error">Only a Super admin can change clinic-wide colors, feature locks, and search blocklists.</p>`;
     return;
   }
   const t = controlsCopy(state.lang);
@@ -3952,6 +3963,31 @@ async function refreshDashboardPrescriptions(el) {
   }
 }
 
+function dashNextHtml(items) {
+  if (!items.length) {
+    return `<section class="dash-next">
+      <h3>Do this next</h3>
+      <p class="dash-next-empty muted">Nothing urgent. Use the left menu for other work.</p>
+    </section>`;
+  }
+  return `<section class="dash-next">
+    <h3>Do this next</h3>
+    <div class="dash-next-list">
+      ${items
+        .map(
+          (item) => `<div class="dash-next-item">
+            <div>
+              <strong>${escapeHtml(item.title)}</strong>
+              <p class="muted small">${escapeHtml(item.detail)}</p>
+            </div>
+            <button type="button" class="dash-jump" data-jump="${escapeAttr(item.view)}">Open page</button>
+          </div>`
+        )
+        .join("")}
+    </div>
+  </section>`;
+}
+
 function companyCtx() {
   return {
     api,
@@ -3972,24 +4008,73 @@ async function renderDashboard() {
   const el = document.getElementById("view-dashboard");
   const days = dashboardUi.rxDays;
   const canCompany = companyViewsFor(state.user).includes("company-work");
-  const [ops, medStats, prescriptions, companySummary] = await Promise.all([
+  const canBill = state.user.role === "SUPER_ADMIN";
+  const [ops, medStats, prescriptions, companySummary, subscriptions] = await Promise.all([
     api("/ops/summary").catch(() => null),
     api("/medicines/stats"),
     api(`/prescriptions?days=${days}&take=2000`).catch(() => []),
     canCompany ? api("/company/summary").catch(() => null) : Promise.resolve(null),
+    canBill ? api("/billing/subscriptions").catch(() => []) : Promise.resolve([]),
   ]);
   const systems = Array.isArray(medStats) ? medStats : [];
   const medTotal = systems.reduce((n, s) => n + (s._count?._all || 0), 0);
   const c = ops?.counts || {};
   const rxRows = Array.isArray(prescriptions) ? prescriptions : [];
   const showClinicStatus = !ops?.production;
+  const unpaid = (Array.isArray(subscriptions) ? subscriptions : []).filter((s) =>
+    ["PENDING", "PAST_DUE"].includes(String(s.status || "").toUpperCase())
+  ).length;
+  const next = [];
+  if (c.staffWithoutChamber) {
+    next.push({
+      view: "users",
+      title: `${c.staffWithoutChamber} doctor or assistant ${c.staffWithoutChamber === 1 ? "has" : "have"} no chamber`,
+      detail: "Open Users and assign at least one chamber so they can work.",
+    });
+  }
+  if (c.openConflicts) {
+    next.push({
+      view: "sync",
+      title: `${c.openConflicts} mismatched record${c.openConflicts === 1 ? "" : "s"} need a look`,
+      detail: "Two devices saved different copies. Open Fix mismatched records and mark each one seen or closed.",
+    });
+  }
+  if (ops?.failedMessages?.count) {
+    next.push({
+      view: "chambers",
+      title: `${ops.failedMessages.count} patient message${ops.failedMessages.count === 1 ? "" : "s"} did not send`,
+      detail: "Shared prescriptions failed after several tries. Open Chambers and check messaging status.",
+    });
+  }
+  if (companySummary?.dueCalls) {
+    next.push({
+      view: "company-calls",
+      title: `${companySummary.dueCalls} call${companySummary.dueCalls === 1 ? "" : "s"} due today`,
+      detail: "Open Today's calls, speak to the doctor, then save what happened.",
+    });
+  }
+  if (companySummary?.openTickets) {
+    next.push({
+      view: "company-tickets",
+      title: `${companySummary.openTickets} support ticket${companySummary.openTickets === 1 ? "" : "s"} still open`,
+      detail: "Open Support tickets and update the status after you help.",
+    });
+  }
+  if (unpaid) {
+    next.push({
+      view: "subscriptions",
+      title: `${unpaid} clinic${unpaid === 1 ? " has" : "s have"} not paid yet`,
+      detail: "This clinic has not paid yet. Open Subscriptions and mark it paid.",
+    });
+  }
   el.innerHTML = `
     <div class="dash-page">
       ${pageHead(
         "Dashboard",
-        "A quick look at people, chambers, medicines, and today's prescriptions.",
-        "The numbers at the top are clinic totals. Hover Medicines to see catalogue groups. Company work sits below when your job includes the doctor journey. Use the left menu to open a page."
+        "See what needs attention, then open the page that does that job.",
+        "The first list is work that is waiting. The numbers below are clinic totals. Use the left menu if you already know the page."
       )}
+      ${dashNextHtml(next)}
       <div class="dash-kpis">
         <article class="dash-kpi">
           <div class="k">Active users · সক্রিয় ইউজার</div>
@@ -4012,9 +4097,9 @@ async function renderDashboard() {
           <p class="hint">Prescriptions signed on this clinic day.</p>
         </article>
         <article class="dash-kpi">
-          <div class="k">Open conflicts · খোলা Conflict</div>
+          <div class="k">Mismatched records</div>
           <div class="v">${c.openConflicts ?? "—"}</div>
-          <p class="hint">Two devices saved different copies of the same record. Open Sync conflicts to mark it seen or closed.</p>
+          <p class="hint">Two devices saved different copies of the same record. Open Fix mismatched records to mark it seen or closed.</p>
         </article>
         ${ops?.failedMessages ? `<article class="dash-kpi">
           <div class="k">Unsent messages · না-পাঠানো মেসেজ</div>
@@ -4175,7 +4260,7 @@ async function renderUsers() {
           </select>
         </label>
         <div class="panel-actions toolbar-actions">
-          <button type="submit">Apply</button>
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="users-filter-reset">Reset</button>
         </div>
       </form>
@@ -4522,7 +4607,7 @@ async function renderChambers() {
           </select>
         </label>
         <div class="panel-actions toolbar-actions">
-          <button type="submit">Apply</button>
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="chambers-filter-reset">Reset</button>
         </div>
       </form>
@@ -4789,7 +4874,7 @@ async function renderMedicines(q, filter) {
           </select>
         </label>
         <div class="panel-actions toolbar-actions">
-          <button type="submit">Apply</button>
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="med-filter-reset">Reset</button>
         </div>
       </form>
@@ -4978,7 +5063,7 @@ async function renderOtpLogs(q) {
   const rows = page.items;
   el.innerHTML = `
     ${pageHead(
-      "Login code help",
+      "Help someone sign in",
       "Search the person, then read an Active code and tell them that number.",
       "Used or expired codes will not sign them in. Ask them to request a new code if none is Active. A clinic admin sees only the last two digits."
     )}
@@ -5006,7 +5091,7 @@ async function renderOtpLogs(q) {
           </select>
         </label>
         <div class="panel-actions toolbar-actions">
-          <button type="submit">Apply</button>
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="otp-filter-reset">Reset</button>
         </div>
       </form>
@@ -5283,7 +5368,7 @@ async function renderLibrary() {
           </select>
         </label>
         <div class="panel-actions toolbar-actions">
-          <button type="submit">Apply</button>
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="lib-filter-reset">Reset</button>
         </div>
       </form>
@@ -5425,27 +5510,38 @@ async function renderSyncConflicts(filter) {
       Math.max(1, Math.ceil((Number(data.total) || 0) / (Number(data.take) || syncUi.take))),
   };
   syncUi.page = page.page;
-  const rows = page.items;
+  const q = syncUi.q.toLowerCase();
+  const rows = (page.items || []).filter((r) => {
+    if (!q) return true;
+    return [r.entityType, r.entityId, r.reason, r.adminNote, r.resolution, r.status]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  });
   el.innerHTML = `
     ${pageHead(
-      "Sync conflicts",
+      "Fix mismatched records",
       "These are records that two devices changed differently.",
-      "Acknowledge means you have seen it. Close means it is settled. Neither button changes the patient record. A closed case can be reopened."
+      "Seen means you have looked at it. Close means it is settled. Neither button changes the patient record. A closed case can be reopened."
     )}
     <div class="card list-panel">
-      <div class="list-toolbar">
+      <form id="sync-conflict-search" class="list-toolbar">
+        <label class="grow"><span>Search</span>
+          <input name="q" type="search" value="${escHtml(syncUi.q)}" placeholder="Record, reason, or note" />
+        </label>
         <label><span>Status</span>
-          <select id="sync-conflict-filter">
+          <select id="sync-conflict-filter" name="status">
             <option value="open" ${syncUi.filter === "open" ? "selected" : ""}>Open</option>
-            <option value="acknowledged" ${syncUi.filter === "acknowledged" ? "selected" : ""}>Acknowledged</option>
+            <option value="acknowledged" ${syncUi.filter === "acknowledged" ? "selected" : ""}>Seen</option>
             <option value="closed" ${syncUi.filter === "closed" ? "selected" : ""}>Closed</option>
             <option value="all" ${syncUi.filter === "all" ? "selected" : ""}>All</option>
           </select>
         </label>
         <div class="panel-actions toolbar-actions">
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="sync-conflicts-refresh">Refresh</button>
         </div>
-      </div>
+      </form>
       ${pagerHtml({ ...page, idPrefix: "sync-top" })}
       <div class="table-wrap">
       <table class="data-table dense">
@@ -5475,7 +5571,7 @@ async function renderSyncConflicts(filter) {
                     r.resolvedBy?.fullName || ""
                   )}</div></td>
             <td class="row-actions dense-actions">
-              ${(r.status || "open") === "open" ? `<button type="button" class="secondary" data-resolve="acknowledged">Acknowledge</button>` : ""}
+              ${(r.status || "open") === "open" ? `<button type="button" class="secondary" data-resolve="acknowledged">Seen</button>` : ""}
               ${(r.status || "open") !== "closed" ? `<button type="button" data-resolve="closed">Close</button>` : ""}
               ${(r.status || "open") !== "open" ? `<button type="button" class="ghost" data-resolve="open">Reopen</button>` : ""}
             </td>
@@ -5483,7 +5579,7 @@ async function renderSyncConflicts(filter) {
                 )
                 .join("")
             : `<tr><td colspan="7" class="muted">${
-                syncUi.filter === "open" ? "No open sync issues." : "No cases for this filter."
+                syncUi.filter === "open" ? "No open mismatched records." : "No cases for this filter."
               }</td></tr>`
         }
       </tbody>
@@ -5491,6 +5587,14 @@ async function renderSyncConflicts(filter) {
       </div>
       ${pagerHtml({ ...page, idPrefix: "sync-bottom" })}
     </div>`;
+  document.getElementById("sync-conflict-search")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    syncUi.q = String(fd.get("q") || "").trim();
+    syncUi.filter = String(fd.get("status") || syncUi.filter);
+    syncUi.page = 1;
+    void renderSyncConflicts();
+  });
   document.getElementById("sync-conflicts-refresh")?.addEventListener("click", () => {
     void renderSyncConflicts();
   });
@@ -5513,7 +5617,7 @@ async function renderSyncConflicts(filter) {
       if (!id) return;
       const status = btn.dataset.resolve;
       const note = window.prompt(
-        status === "closed" ? "Close note (optional)" : "Acknowledge note (optional)",
+        status === "closed" ? "Close note (optional)" : "Seen note (optional)",
         ""
       );
       if (note === null) return;
@@ -5532,7 +5636,7 @@ async function renderSyncConflicts(filter) {
 
 function syncStatusLabel(status) {
   const key = String(status || "open").trim();
-  if (key === "acknowledged") return "Acknowledged";
+  if (key === "acknowledged") return "Seen";
   if (key === "closed") return "Closed";
   return "Open";
 }
@@ -5588,7 +5692,7 @@ async function renderAudit() {
           <input name="q" type="search" value="${escHtml(auditUi.q)}" placeholder="Person, action, or record…" />
         </label>
         <div class="panel-actions toolbar-actions">
-          <button type="submit">Apply</button>
+          <button type="submit">Search</button>
           <button type="button" class="secondary" id="audit-filter-reset">Reset</button>
         </div>
       </form>
