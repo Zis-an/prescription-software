@@ -29,7 +29,7 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
 };
 const STATUSES = Object.keys(STATUS_LABEL) as AppointmentStatus[];
 
-/** Appointments over a range of days (today to start), by status. The range is kept in the address. */
+/** Appointments over a range of days (today to start), by status. The range and status are kept in the address. */
 export function AppointmentsPage() {
   const tr = useT();
   const { chamberId } = useQueue();
@@ -152,7 +152,7 @@ export function AppointmentsPage() {
         </p>
       ) : (
         <>
-          <section className="q-card ap-range" aria-label="Dates">
+          <section className="q-card ap-range" aria-label="Filter by date and status">
             <div className="ap-quick">
               {presets.map(([text, f, t]) => (
                 <button key={text} type="button" className={`ap-chip${from === f && to === t ? " is-on" : ""}`} aria-pressed={from === f && to === t} onClick={() => go({ from: f, to: t })}>
@@ -170,16 +170,18 @@ export function AppointmentsPage() {
                 <input className="q-input ap-date" type="date" value={to} min={from} onChange={(e) => e.target.value && go({ to: e.target.value })} />
               </label>
             </div>
-            <div className="ap-quick" role="group" aria-label="Status">
-              <button type="button" className={`ap-chip${!status ? " is-on" : ""}`} aria-pressed={!status} onClick={() => go({ status: null })}>
-                All
-              </button>
-              {STATUSES.map((s) => (
-                <button key={s} type="button" className={`ap-chip${status === s ? " is-on" : ""}`} aria-pressed={status === s} onClick={() => go({ status: status === s ? null : s })}>
-                  {STATUS_LABEL[s]} <span className="ap-count">{count(s)}</span>
-                </button>
-              ))}
-            </div>
+            <label className="ap-pick">
+              Status
+              <select className={`q-input${status ? " is-set" : ""}`} value={status ?? ""} onChange={(e) => go({ status: (e.target.value || null) as AppointmentStatus | null })}>
+                <option value="">All{rows ? ` (${rows.length})` : ""}</option>
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {STATUS_LABEL[s]}
+                    {rows ? ` (${count(s)})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
           </section>
 
           {error && (
