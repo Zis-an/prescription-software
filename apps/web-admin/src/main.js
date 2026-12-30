@@ -945,7 +945,7 @@ function openAdminModal({ title, subtitle = "", bodyHtml, wide = false }) {
           <h3 id="admin-modal-title">${escapeHtml(title)}</h3>
           ${subtitle ? `<p class="muted small">${escapeHtml(subtitle)}</p>` : ""}
         </div>
-        <button type="button" class="ghost" data-admin-modal-close>Close</button>
+        <button type="button" class="secondary" data-admin-modal-close>Close</button>
       </header>
       <div class="admin-modal-body">${bodyHtml}</div>
     </div>`;
@@ -4689,8 +4689,8 @@ async function renderChambers() {
             </select>
           </label>
           <label><span>Logo link (optional)</span><input name="logoUrl" placeholder="Paste a web link to the logo" /></label>
-          <label><span>Map location · north/south</span><input name="latitude" type="number" step="any" placeholder="e.g. 23.7461" /></label>
-          <label><span>Map location · east/west</span><input name="longitude" type="number" step="any" placeholder="e.g. 90.3742" /></label>
+          <label><span>Map · north/south</span><input name="latitude" type="number" step="any" placeholder="e.g. 23.7461" /></label>
+          <label><span>Map · east/west</span><input name="longitude" type="number" step="any" placeholder="e.g. 90.3742" /></label>
           <label><span>Nearby distance (meters)</span><input name="geoRadiusM" type="number" min="100" max="50000" placeholder="2000" title="How far from the pin still counts as this chamber" /></label>
         </div>
         <div class="panel-actions">
@@ -4785,8 +4785,8 @@ async function renderChambers() {
           <label class="span-2"><span>Logo link (optional)</span><input name="logoUrl" value="${escHtml(c.logoUrl || "")}" /></label>
           <label><span>Phone</span><input name="phone" value="${escHtml(c.phone || "")}" /></label>
           <label><span>Opening hours</span><input name="hours" value="${escHtml(c.hours || "")}" /></label>
-          <label><span>Map location · north/south</span><input name="latitude" type="number" step="any" value="${c.latitude ?? ""}" /></label>
-          <label><span>Map location · east/west</span><input name="longitude" type="number" step="any" value="${c.longitude ?? ""}" /></label>
+          <label><span>Map · north/south</span><input name="latitude" type="number" step="any" value="${c.latitude ?? ""}" /></label>
+          <label><span>Map · east/west</span><input name="longitude" type="number" step="any" value="${c.longitude ?? ""}" /></label>
           <label><span>Nearby distance (meters)</span><input name="geoRadiusM" type="number" min="100" max="50000" value="${
             c.geoRadiusM ?? 2000
           }" /></label>
@@ -5702,8 +5702,8 @@ async function renderAudit() {
   el.innerHTML = `
     ${pageHead(
       "Activity log",
-      "Who changed what, newest first.",
-      "Search by person, action, or record. This list is a history. It does not undo a change."
+      "Who changed what, newest first. Older rows are cleared automatically so this list stays small.",
+      "Search by person, action, or record. This list is a history. It does not undo a change. Sync activity is kept for 30 days. Other activity is kept for 1 year. Account-creation records stay, because the clinic uses them to know who added an assistant."
     )}
     <div class="card list-panel">
       <form id="audit-filter" class="list-toolbar">

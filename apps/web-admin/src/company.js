@@ -195,14 +195,22 @@ export async function renderCompanyHome(ctx) {
       });
     }
     el.innerHTML = `
+      <div class="company-summary-page">
       ${head(ctx, "Today's desk", "Start with the people who need a call, a ticket, or a follow-up today.", "Each number is how many doctors are on that step. Open Doctor journey to work a record. Changing a step does not lock the clinic app.")}
       ${nextHtml(next)}
-      <div class="stats">
-        ${JOURNEY.map((s) => `<div class="stat"><div class="k">${STATUS_LABEL[s]}</div><div class="v">${counts[s] || 0}</div></div>`).join("")}
+      <div class="company-kpis">
+        <article class="dash-kpi"><div class="k">Calls due</div><div class="v">${summary.dueCalls || 0}</div><p class="hint">Doctors who need a call today.</p></article>
+        <article class="dash-kpi"><div class="k">Open tickets</div><div class="v">${summary.openTickets || 0}</div><p class="hint">Support requests still waiting.</p></article>
+        <article class="dash-kpi"><div class="k">New leads</div><div class="v">${counts.LEAD || 0}</div><p class="hint">Names that still need a first call.</p></article>
+        <article class="dash-kpi"><div class="k">On trial</div><div class="v">${counts.TRIAL || 0}</div><p class="hint">Clinics using the product before paying.</p></article>
       </div>
-      <div class="card">
-        <p>Open tickets: <strong>${summary.openTickets || 0}</strong>. Calls due: <strong>${summary.dueCalls || 0}</strong>.</p>
-        ${summary.referralCode ? `<p>Your referral code: <strong>${ctx.escHtml(summary.referralCode)}</strong>. A clinic can type this when they register on the store.</p>` : ""}
+      <section class="company-panel">
+        <h3>Doctor journey</h3>
+        <div class="journey-grid">
+          ${JOURNEY.map((s) => `<article class="journey-card"><div class="k">${STATUS_LABEL[s]}</div><div class="v">${counts[s] || 0}</div><p class="hint">${STATUS_HELP[s]}</p></article>`).join("")}
+        </div>
+      </section>
+      ${summary.referralCode ? `<section class="company-panel"><h3>Your referral code</h3><p><strong>${ctx.escHtml(summary.referralCode)}</strong></p><p class="muted small">A clinic can type this when they register on the store.</p></section>` : ""}
       </div>`;
     el.querySelectorAll(".dash-jump").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -214,25 +222,56 @@ export async function renderCompanyHome(ctx) {
   }
 }
 
+function usageShare(part, total) {
+  if (!total) return 0;
+  return Math.max(0, Math.min(100, Math.round((part / total) * 100)));
+}
+
 function analyticsHtml(data, ctx) {
   const journey = data.journey || {};
   const usage = data.usage14 || {};
-  const escHtml = ctx.escHtml;
+  const tickets = data.tickets || {};
+  const usageTotal = (usage.regular || 0) + (usage.irregular || 0) + (usage.idle || 0);
   return `
+    <div class="analytics-page">
     ${head(ctx, "Analytics", "Totals only. This page does not show patient names or clinic phone numbers.", "Use these totals to see growth, trial movement, and churn. Open a clinic record from another desk if you need a name.")}
-    <div class="stats">
-      <div class="stat"><div class="k">Clinics</div><div class="v">${data.clinics || 0}</div></div>
-      <div class="stat"><div class="k">Doctors on the journey</div><div class="v">${data.companyDoctors || 0}</div></div>
-      <div class="stat"><div class="k">Signed prescriptions, 14 days</div><div class="v">${data.signedPrescriptions14 || 0}</div></div>
-      <div class="stat"><div class="k">Paid payments</div><div class="v">${data.paidPayments || 0}</div></div>
+    <div class="analytics-kpis">
+      <article class="dash-kpi"><div class="k">Clinics</div><div class="v">${data.clinics || 0}</div><p class="hint">Registered clinics on the platform.</p></article>
+      <article class="dash-kpi"><div class="k">Journey doctors</div><div class="v">${data.companyDoctors || 0}</div><p class="hint">Leads and clinics the company is following.</p></article>
+      <article class="dash-kpi"><div class="k">Signed prescriptions</div><div class="v">${data.signedPrescriptions14 || 0}</div><p class="hint">Prescriptions signed in the last two weeks.</p></article>
+      <article class="dash-kpi"><div class="k">Paid payments</div><div class="v">${data.paidPayments || 0}</div><p class="hint">Payments marked paid.</p></article>
     </div>
-    <div class="card">
-      <h3>Doctor journey ${help(ctx, "Journey totals", "Lead is a new name. Confirmed means the first payment arrived. Regular means 8 or more prescription days in the last 14.")}</h3>
-      <p>${JOURNEY.map((s) => `${escHtml(STATUS_LABEL[s])}: ${journey[s] || 0}`).join(" · ")}</p>
+    <div class="analytics-split">
+      <section class="analytics-panel">
+        <div class="rel-title"><h3>Doctor journey</h3>${help(ctx, "Journey totals", "Lead is a new name. Confirmed means the first payment arrived. Regular means 8 or more prescription days in the last 14.")}</div>
+        <div class="journey-grid">
+          ${JOURNEY.map((s) => `<article class="journey-card"><div class="k">${STATUS_LABEL[s]}</div><div class="v">${journey[s] || 0}</div><p class="hint">${STATUS_HELP[s]}</p></article>`).join("")}
+        </div>
+      </section>
+      <section class="analytics-panel">
+        <h3>Use in the last 14 days</h3>
+        <div class="usage-list">
+          ${[
+            ["Regular, 8 or more days", usage.regular || 0],
+            ["Irregular, 1 to 7 days", usage.irregular || 0],
+            ["No prescription days", usage.idle || 0],
+          ]
+            .map(
+              ([label, value]) => `<div class="usage-row">
+                <div class="usage-row-head"><span>${label}</span><strong>${value}</strong></div>
+                <div class="usage-bar" aria-hidden="true"><span style="width:${usageShare(value, usageTotal)}%"></span></div>
+              </div>`
+            )
+            .join("")}
+        </div>
+        <h3>Support tickets</h3>
+        <div class="journey-grid journey-grid-3">
+          <article class="journey-card"><div class="k">Open</div><div class="v">${tickets.OPEN || 0}</div></article>
+          <article class="journey-card"><div class="k">In progress</div><div class="v">${tickets.IN_PROGRESS || 0}</div></article>
+          <article class="journey-card"><div class="k">Done</div><div class="v">${tickets.RESOLVED || 0}</div></article>
+        </div>
+      </section>
     </div>
-    <div class="card">
-      <h3>Use in the last 14 days</h3>
-      <p>Regular, 8 or more days: ${usage.regular || 0}. Irregular, 1 to 7 days: ${usage.irregular || 0}. No prescription days: ${usage.idle || 0}.</p>
     </div>`;
 }
 
@@ -328,12 +367,15 @@ function openLeadForm(ctx) {
     title: "Add a lead",
     subtitle: "A lead is a doctor who is not on a trial yet.",
     bodyHtml: `
-      <form id="company-lead-form" class="card">
+      <form id="company-lead-form" class="form-stack">
         <label><span>Doctor name</span><input name="doctorName" required /></label>
         <label><span>Clinic name</span><input name="clinicName" required /></label>
         <label><span>Phone</span><input name="phone" placeholder="01XXXXXXXXX" /></label>
         <label><span>Email</span><input name="email" type="email" /></label>
-        <button type="submit">Save lead</button>
+        <div class="modal-actions">
+          <button type="submit">Save lead</button>
+          <button type="button" class="secondary" data-admin-modal-close>Cancel</button>
+        </div>
         <p id="company-lead-msg" class="muted small"></p>
       </form>`,
   });
@@ -368,12 +410,15 @@ async function openDoctor(ctx, id, refresh) {
     subtitle: `${row.clinicName} · ${statusLabel(row.status)}`,
     wide: true,
     bodyHtml: `
-      <p>${ctx.escHtml(row.phone || "No phone")} · ${ctx.escHtml(row.email || "No email")}</p>
-      <p><strong>Next action:</strong> ${ctx.escHtml(row.nextAction || STATUS_HELP[row.status] || "")}</p>
-      <p class="muted small">Prescription days in the last 14: ${row.activeDays14 || 0}. ${
-        row.suggestedStatus ? `Suggested step: ${statusLabel(row.suggestedStatus)}.` : "No suggested step yet."
-      } ${help(ctx, "Suggested step", "The suggestion uses prescription days and payment dates. You choose the step. Saving a step does not lock the clinic app.")}</p>
-      ${row.commissionBdt != null ? `<p>Commission: ৳${row.commissionBdt} ${row.commissionPaid ? "(paid)" : "(not paid yet)"}</p>` : ""}
+      <div class="admin-detail-grid">
+        <div><span class="field-label">Phone</span><p>${ctx.escHtml(row.phone || "No phone")}</p></div>
+        <div><span class="field-label">Email</span><p>${ctx.escHtml(row.email || "No email")}</p></div>
+        <div><span class="field-label">Next action</span><p>${ctx.escHtml(row.nextAction || STATUS_HELP[row.status] || "")}</p></div>
+        <div><span class="field-label">Prescription days, 14 days</span><p>${row.activeDays14 || 0}${
+          row.suggestedStatus ? ` · Suggested: ${statusLabel(row.suggestedStatus)}` : ""
+        } ${help(ctx, "Suggested step", "The suggestion uses prescription days and payment dates. You choose the step. Saving a step does not lock the clinic app.")}</p></div>
+        ${row.commissionBdt != null ? `<div><span class="field-label">Commission</span><p>৳${row.commissionBdt} ${row.commissionPaid ? "(paid)" : "(not paid yet)"}</p></div>` : ""}
+      </div>
       ${
         row.account
           ? `<div class="card"><h3>Account and devices</h3>
@@ -385,26 +430,26 @@ async function openDoctor(ctx, id, refresh) {
       }
       ${
         canEdit
-          ? `<form id="company-doctor-form" class="card">
+          ? `<form id="company-doctor-form" class="card form-stack">
               <h3>Update this doctor ${help(ctx, "Update the step", "Choose the current step. If the clinic stopped, write the churn reason. Follow-up is the next date someone should call.")}</h3>
               <label><span>Step</span><select name="status">${statusOptions(row.status)}</select></label>
               <label><span>Next action</span><input name="nextAction" value="${ctx.escHtml(row.nextAction || STATUS_HELP[row.status] || "")}" /></label>
               <label><span>Follow-up</span><input name="followUpAt" type="datetime-local" value="${dayValue(row.followUpAt)}" /></label>
               <label><span>Churn reason</span><input name="churnReason" value="${ctx.escHtml(row.churnReason || "")}" placeholder="Needed when the step is Churned" /></label>
               <label><span>Notes</span><textarea name="notes">${ctx.escHtml(row.notes || "")}</textarea></label>
-              <button type="submit">Save</button>
+              <div class="modal-actions"><button type="submit">Save</button></div>
               <p id="company-doctor-msg" class="muted small"></p>
             </form>`
           : ""
       }
       ${
         canCall
-          ? `<form id="company-call-form" class="card">
+          ? `<form id="company-call-form" class="card form-stack">
               <h3>Log a call</h3>
               <label><span>What happened</span><input name="result" required placeholder="Reached, no answer, or demo booked" /></label>
               <label><span>Note</span><input name="note" /></label>
               <label><span>Call again on</span><input name="followUpAt" type="datetime-local" /></label>
-              <button type="submit">Save call</button>
+              <div class="modal-actions"><button type="submit">Save call</button></div>
             </form>`
           : ""
       }
@@ -469,12 +514,14 @@ async function renderCalls(ctx) {
       "Open a row, call the doctor, then save what happened.",
       "This list shows new leads, trial days 2, 7, and 12, irregular clinics, churn follow-up, and any follow-up date that is due today."
     )}
+    <div class="bar company-work-bar">
     <form id="company-calls-filter" class="list-toolbar">
       <label class="grow"><span>Search</span>
         <input name="q" type="search" value="${ctx.escHtml(callsUi.q)}" placeholder="Doctor, clinic, phone, or reason" />
       </label>
       <button type="submit">Search</button>
     </form>
+    </div>
     <div class="card list-panel">
       <table>
         <thead><tr><th>Doctor</th><th>Phone</th><th>Why call</th><th>Follow-up</th><th></th></tr></thead>
@@ -530,8 +577,8 @@ async function renderTickets(ctx) {
       "Open tickets are shown first. Update the status after you help.",
       "Use a ticket for login help, setup, or training. Link the doctor so Account can show the clinic owner and the last signed-in device."
     )}
-    <div class="bar">
-      <form id="company-tickets-filter" class="list-toolbar grow">
+    <div class="bar company-work-bar">
+      <form id="company-tickets-filter" class="list-toolbar">
         <label class="grow"><span>Search</span>
           <input name="q" type="search" value="${ctx.escHtml(ticketsUi.q)}" placeholder="Subject, doctor, or note" />
         </label>
@@ -539,13 +586,18 @@ async function renderTickets(ctx) {
       </form>
       <button type="button" id="company-ticket-open">New ticket</button>
     </div>
-    <p class="muted small">${rows.filter((t) => t.status !== "RESOLVED").length} still open</p>
+    <div class="company-kpis">
+      <article class="dash-kpi"><div class="k">Open</div><div class="v">${rows.filter((t) => t.status === "OPEN").length}</div><p class="hint">Waiting for the first reply.</p></article>
+      <article class="dash-kpi"><div class="k">In progress</div><div class="v">${rows.filter((t) => t.status === "IN_PROGRESS").length}</div><p class="hint">Someone is already helping.</p></article>
+      <article class="dash-kpi"><div class="k">Done</div><div class="v">${rows.filter((t) => t.status === "RESOLVED").length}</div><p class="hint">Closed after the clinic was helped.</p></article>
+      <article class="dash-kpi"><div class="k">Still open</div><div class="v">${rows.filter((t) => t.status !== "RESOLVED").length}</div><p class="hint">Open and in progress together.</p></article>
+    </div>
     <div class="card list-panel">
       ${
         shownTickets
           .map(
             (t) => `<article class="card">
-            <strong>${ctx.escHtml(t.subject)}</strong> ${statusPill(t.status)}
+            <div class="ticket-card-head"><strong>${ctx.escHtml(t.subject)}</strong> ${statusPill(t.status)}</div>
             <p class="muted small">${ctx.escHtml(t.doctor?.doctorName || "No doctor linked")} · ${ctx.escHtml(t.detail || "No detail")}</p>
             <form data-ticket="${t.id}" class="list-toolbar">
               <label><span>Status</span>
@@ -574,7 +626,7 @@ async function renderTickets(ctx) {
       title: "New ticket",
       subtitle: "Link the doctor if you know which clinic asked for help.",
       bodyHtml: `
-        <form id="company-ticket-form">
+        <form id="company-ticket-form" class="form-stack">
           <label><span>Subject</span><input name="subject" required placeholder="Cannot sign in" /></label>
           <label><span>Detail</span><textarea name="detail"></textarea></label>
           <label><span>Doctor</span>
@@ -583,7 +635,10 @@ async function renderTickets(ctx) {
               ${doctors.map((d) => `<option value="${d.id}">${ctx.escHtml(d.doctorName)} · ${ctx.escHtml(d.clinicName)}</option>`).join("")}
             </select>
           </label>
-          <button type="submit">Open ticket</button>
+          <div class="modal-actions">
+            <button type="submit">Open ticket</button>
+            <button type="button" class="secondary" data-admin-modal-close>Cancel</button>
+          </div>
         </form>`,
     });
     document.getElementById("company-ticket-form")?.addEventListener("submit", async (e) => {
@@ -640,6 +695,12 @@ async function renderBilling(ctx) {
       "Confirm a payment after the money is received. Plan prices stay on the Plans page.",
       "Waiting for payment and past due clinics can be confirmed here. Confirming starts or renews the clinic plan. This does not change the doctor journey step by itself."
     )}
+    <div class="company-kpis">
+      <article class="dash-kpi"><div class="k">Subscriptions</div><div class="v">${subs.length}</div><p class="hint">Clinic plans on file.</p></article>
+      <article class="dash-kpi"><div class="k">Active</div><div class="v">${subs.filter((s) => s.status === "ACTIVE").length}</div><p class="hint">Clinics whose plan is on.</p></article>
+      <article class="dash-kpi"><div class="k">Need payment</div><div class="v">${subs.filter((s) => s.status !== "ACTIVE").length}</div><p class="hint">Waiting, past due, or not started.</p></article>
+      <article class="dash-kpi"><div class="k">Payments</div><div class="v">${payments.length}</div><p class="hint">Gateway payments recorded.</p></article>
+    </div>
     <form id="company-billing-filter" class="list-toolbar">
       <label class="grow"><span>Search</span>
         <input name="q" type="search" value="${ctx.escHtml(billingUi.q)}" placeholder="Clinic, plan, or status" />
@@ -733,8 +794,8 @@ async function renderStaff(ctx) {
       "These people work for the company. They are not clinic doctors or assistants.",
       "Choose the job first. Sales manager can see every lead. An agent gets a referral code. Leave the referral code empty and the system will make one."
     )}
-    <div class="bar">
-      <form id="company-staff-filter" class="list-toolbar grow">
+    <div class="bar company-work-bar">
+      <form id="company-staff-filter" class="list-toolbar">
         <label class="grow"><span>Search</span>
           <input name="q" type="search" value="${ctx.escHtml(staffUi.q)}" placeholder="Name, job, email, or code" />
         </label>
@@ -772,7 +833,7 @@ async function renderStaff(ctx) {
       title: "Add staff",
       subtitle: "They will sign in to this admin panel with the email and password you set.",
       bodyHtml: `
-        <form id="company-staff-form">
+        <form id="company-staff-form" class="form-stack">
           <label><span>Full name</span><input name="fullName" required /></label>
           <label><span>Email</span><input name="email" type="email" required /></label>
           <label><span>Phone</span><input name="phone" /></label>
@@ -783,9 +844,18 @@ async function renderStaff(ctx) {
             </select>
           </label>
           <p id="company-staff-role-help" class="muted small">${ROLE_HELP.SALES}</p>
-          <label><span>Sales manager</span><input name="companyManager" type="checkbox" /></label>
+          <label class="field-check">
+            <span>Sales manager</span>
+            <span class="field-check-control">
+              <input name="companyManager" type="checkbox" />
+              <span class="field-check-caption">Can see every lead</span>
+            </span>
+          </label>
           <label><span>Referral code</span><input name="referralCode" placeholder="Agents only. Leave empty to create one." /></label>
-          <button type="submit">Create staff</button>
+          <div class="modal-actions">
+            <button type="submit">Create staff</button>
+            <button type="button" class="secondary" data-admin-modal-close>Cancel</button>
+          </div>
           <p id="company-staff-msg" class="muted small"></p>
         </form>`,
     });
