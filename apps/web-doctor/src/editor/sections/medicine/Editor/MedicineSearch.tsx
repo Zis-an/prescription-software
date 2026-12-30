@@ -13,10 +13,12 @@ import { useToast } from "../../../../lib/toast";
 import type { RxLine } from "../../../content";
 import type { SectionEditorProps } from "../../types";
 import { FloatList } from "../../shared/FloatList";
+import { NoteButton, opensNotes, useNoteMenu } from "../../shared/NoteMenu";
 import { PickMark } from "../../shared/PickMark";
 import { capitalFirst, focusSelected, readTyped, useSelectOnClick } from "../../shared/searchBox";
 import { formLabel, rxSigBn } from "../format";
 import { normalizeForm, rxLineFromPick } from "../model";
+import { RemarkMenu, remarkText } from "./RemarkMenu";
 
 type RecentMed = { id?: string; brand: string; generic: string; strength: string; form: string };
 type Hit = RecentMed & { company?: string; priceBdt?: number | null; sponsored?: boolean };
@@ -81,6 +83,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
   const asking = useRef(false);
   const { toast } = useToast();
   const listId = useId();
+  const menu = useNoteMenu<RecentMed>({ input, inList: ".rxe-addbox-field, .rxe-suggest", onLeave: () => setOpen(false) });
   const q = query.trim();
   const genericMode = genericModeState && local;
   const brandSearch = !genericMode && q.length >= 1;
@@ -217,10 +220,15 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
   const loadMore = () => setLimit((n) => n + (genericMode && !picked ? GENERIC_PAGE : MATCH_PAGE));
 
   /** In Rx already: same brand and strength, as RxDocument.addItem compares them. */
-  const isAdded = (m: { brand: string; strength: string }) => {
+  const placeOf = (m: { brand: string; strength: string }) => {
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-    return doc.content.rx.some((l) => same(l.brand, m.brand) && same(l.strength, m.strength));
+    return doc.content.rx.findIndex((l) => same(l.brand, m.brand) && same(l.strength, m.strength));
   };
+  const isAdded = (m: { brand: string; strength: string }) => placeOf(m) >= 0;
+  const noteOf = (m: { brand: string; strength: string }) => remarkText(doc.content.rx[placeOf(m)]);
+  const noteButton = (m: RecentMed, id: string, short?: boolean) => (
+    <NoteButton menu={menu} of={m} id={`${id}:${m.brand}|${m.form}|${m.strength}`} name={medName(m)} text={noteOf(m)} short={short} />
+  );
   const optionAdded = (o: Option) => {
     const m = o.hit ?? o.recent;
     return !!m && isAdded(m);
@@ -242,6 +250,21 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
       `${names} is already added:\n${before.join("\n")}\n\nYou are adding:\n${describe(line)}\n\nDo you want to add it anyway?`,
       { title: `Same generic: ${names}`, confirmText: "Add anyway", cancelText: "Don't add", focusCancel: true },
     );
+  };
+
+  /** For the note menu, which keeps the focus and the list: the medicine's place in Rx, added when needed, or -1. */
+  const addForNote = async (m: RecentMed): Promise<number> => {
+    if (isAdded(m) || asking.current) return placeOf(m);
+    const line = rxLineFromPick({ id: m.id, brand: m.brand, generic: m.generic, form: m.form, strength: m.strength });
+    if (isBlocked(m)) {
+      toast(BLOCKED_TEXT, "err");
+      return -1;
+    }
+    asking.current = true;
+    if (!(await confirmGeneric(line).finally(() => (asking.current = false)))) return -1;
+    const at = doc.addItem("rx", line);
+    ui.open("rx", "list", at);
+    return at;
   };
 
   const add = async (o: Option | { hit: RecentMed }) => {
@@ -291,6 +314,9 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
     } else if (e.key === "ArrowUp" && options.length) {
       e.preventDefault();
       setCursor((at - 1 + options.length) % options.length);
+    } else if (open && options.length && opensNotes(e)) {
+      e.preventDefault();
+      document.getElementById(listId)?.querySelector<HTMLElement>(".is-on .rxe-notebtn")?.click();
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (!open) setOpen(!!q);
@@ -354,7 +380,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
           placeholder={placeholder}
           {...selectOnClick}
           onClick={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
+          onBlur={() => !menu.open && setOpen(false)}
           onChange={(e) => {
             setQuery(readTyped(e));
             setDone(false);
@@ -403,8 +429,8 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
                 key={o.hit ? o.hit.id || `own:${o.hit.brand}|${o.hit.form}|${o.hit.strength}` : o.recent ? `r:${o.recent.brand}|${o.recent.form}|${o.recent.strength}` : o.generic ? `g:${o.generic.generic}` : `typed:${o.typed}`}
                 role="option"
                 aria-selected={i === at}
-                className={`${i === at ? "is-on" : ""}${optionAdded(o) ? " is-added" : ""}`}
-                onMouseEnter={() => setCursor(i)}
+                className={`${i === at ? "is-on" : ""}${optionAdded(o) ? " is-added" : ""}${o.generic ? "" : " has-notebtn"}`}
+                onMouseEnter={() => !menu.open && setCursor(i)}
                 onClick={() => choose(o)}
               >
                 {o.hit ? (
@@ -423,6 +449,12 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
                     Add “<strong>{o.typed}</strong>” as typed
                   </span>
                 )}
+                {(o.hit ?? o.recent) && noteOf((o.hit ?? o.recent)!) && (
+                  <small className="rxe-suggest-note" lang="bn">
+                    {noteOf((o.hit ?? o.recent)!)}
+                  </small>
+                )}
+                {!o.generic && noteButton(o.hit ?? o.recent ?? { brand: o.typed!, generic: "", form: "", strength: "" }, "list")}
               </li>
             ))}
             {more && (
@@ -446,19 +478,21 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
           <span className="rxe-quick-label">{quickAll.some((m) => m.used) ? "Your most used, then suggested" : "Suggested"}</span>
           <div className="rxe-chips">
             {quickAll.slice(0, quickShown).map((m) => (
-              <button
-                key={`${m.brand}|${m.form}|${m.strength}`.toLowerCase()}
-                type="button"
-                className={`rxe-chip${isAdded(m) ? " is-added" : ""}`}
-                title={[m.generic, m.used ? `prescribed ${m.used}×` : ""].filter(Boolean).join(" · ")}
-                onClick={() => void add({ hit: m })}
-              >
-                <PickMark added={isAdded(m)} />
-                <span>
-                  {medName(m)} {m.strength}
-                  {m.sponsored && <small className="rxe-sponsored">Sponsored</small>}
-                </span>
-              </button>
+              <span key={`${m.brand}|${m.form}|${m.strength}`.toLowerCase()} className="rxe-chip-pair">
+                <button
+                  type="button"
+                  className={`rxe-chip${isAdded(m) ? " is-added" : ""}`}
+                  title={[m.generic, m.used ? `prescribed ${m.used}×` : ""].filter(Boolean).join(" · ")}
+                  onClick={() => void add({ hit: m })}
+                >
+                  <PickMark added={isAdded(m)} />
+                  <span>
+                    {medName(m)} {m.strength}
+                    {m.sponsored && <small className="rxe-sponsored">Sponsored</small>}
+                  </span>
+                </button>
+                {noteButton(m, "chip", true)}
+              </span>
             ))}
           </div>
           {quickShown < quickAll.length && (
@@ -480,6 +514,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
           {generics.length > limit && <LoadMore onClick={loadMore}>Load more generics</LoadMore>}
         </div>
       )}
+      {menu.open && <RemarkMenu key={menu.open.key} menu={menu} doc={doc} name={(m) => [medName(m), m.strength].filter(Boolean).join(" ")} find={placeOf} add={addForNote} />}
     </div>
   );
 });
