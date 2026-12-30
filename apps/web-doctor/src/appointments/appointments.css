@@ -120,3 +120,43 @@
 .ap-status.is-followup { color: var(--ink-2); }
 .ap-status.is-no_show { color: var(--warn); }
 .ap-status.is-cancelled { color: var(--danger); }
+
+.ap-serial {
+  flex: none;
+  min-width: 34px;
+  margin-left: 8px;
+  color: var(--brand);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-serial + .ap-time {
+  margin-left: 0;
+}
+
+.ap-fee-tag strong {
+  color: var(--brand);
+}
+
+/* Receipt: the slip as it will print, on a grey desk */
+.rc-paper {
+  display: grid;
+  justify-items: center;
+  max-height: 380px;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #e4e9e6;
+}
+
+.rc-paper img {
+  width: 270px;
+  max-width: 100%;
+  padding: 8px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+
+.rc-paper img.is-58 {
+  width: 200px;
+}

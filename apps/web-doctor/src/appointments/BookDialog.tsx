@@ -106,7 +106,7 @@ export function BookDialog({
       // Booking a cancelled or missed visit again confirms it.
       const again = edit && (edit.status === "cancelled" || edit.status === "no_show") ? { status: "confirmed" as const } : {};
       const a = edit ? await changeAppointment(edit.id, { ...b, ...again }) : await bookAppointment(chamberId, patient.id, b);
-      toast(`${patient.name} · ${dayText(a.date, { day: "numeric", month: "short" })}${a.time ? `, ${clock(a.time)}` : ""}`, "ok");
+      toast(`${patient.name} · ${dayText(a.date, { day: "numeric", month: "short" })}${a.time ? `, ${clock(a.time)}` : ""}${a.queue ? ` · serial ${a.queue.serial}` : ""}`, "ok");
       onSaved(a);
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Could not save the appointment");
