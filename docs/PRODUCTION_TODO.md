@@ -121,7 +121,7 @@ These changes add no database migration.
 
 ### Deferred acceptance
 
-- [ ] A non-tech reviewer runs and ticks `docs/DEMO_CLINIC_DAY.md`. Kawsar will schedule this; do not block other engineering work on it.
+- [ ] A non-tech reviewer runs and ticks `docs/DEMO_CLINIC_DAY.md`. Zisan will schedule this; do not block other engineering work on it.
 - [ ] Configure live SMS/WhatsApp credit and `AUTH_OTP_MODE=live` together with the clinic-day acceptance.
 
 ## Every production deployment
@@ -129,8 +129,8 @@ These changes add no database migration.
 ### Before
 
 1. Read this list and review changes since the last production deployment, including merged PRs. Add any missing tasks.
-2. Tell Kawsar the pending tasks.
-3. Deploy from the latest `main`, unless Kawsar specifies another release.
+2. Tell Zisan the pending tasks.
+3. Deploy from the latest `main`, unless Zisan specifies another release.
 4. Run the relevant tests and builds.
 5. Back up the production PostgreSQL database and the current Nginx configuration. Record the currently deployed commit and keep the previous API and web builds for rollback.
 
@@ -149,7 +149,7 @@ These changes add no database migration.
 4. Check login, patient and prescription access, and live updates.
 5. Change a non-sensitive shared setting or plan and confirm the affected panels show the new value. Restore the original value if it was only a test.
 6. Confirm an already open web panel shows the reload notice after a new web deployment.
-7. Move verified tasks to **Completed**, add the deployment to the history, and tell Kawsar what remains.
+7. Move verified tasks to **Completed**, add the deployment to the history, and tell Zisan what remains.
 
 ## If Redis caching causes a problem
 

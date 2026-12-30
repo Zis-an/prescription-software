@@ -1,10 +1,10 @@
 # Client delivery plan — Dec 2026
 
-**Audience:** Kawsar + engineers · **Source of truth for client visits this month**  
+**Audience:** Zisan + engineers · **Source of truth for client visits this month**  
 **Branch:** `client-demo`  
 **Related:** [`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md), [`DEMO_PHARMA_BIND.md`](./DEMO_PHARMA_BIND.md), [`client-progress/`](./client-progress/)
 
-> **Plan reset (14 Dec):** Doctor panel (web + desktop) is revealed **day by day through 20 Dec**. Other panels (admin, etc.) — Kawsar decides later. Assistant remains **complete** and always showable.  
+> **Plan reset (14 Dec):** Doctor panel (web + desktop) is revealed **day by day through 20 Dec**. Other panels (admin, etc.) — Zisan decides later. Assistant remains **complete** and always showable.  
 > Clinic-day UI acceptance ([`DEMO_CLINIC_DAY.md`](./DEMO_CLINIC_DAY.md)) is still outstanding (non-tech reviewer); do not block engineering on that tick alone.
 
 ---
@@ -69,7 +69,7 @@ On **20 Dec**, client may see the doctor panel (web + desktop) **except** the ex
 | **Sat 19** | Manual chamber switch + light CDSS polish; dry-run the visit loop. | **~90%** |
 | **Sun 20** | Library **guidelines + anatomy studio** only; freeze **allowed** doctor package for client. | **~100%** (of allowed) |
 
-After 20 Dec: hold doctor at this allowed surface unless Kawsar unlocks something else. Admin / other panels = later decision. End-of-month packaging / live SMS ops stay separate (not doctor-panel %).
+After 20 Dec: hold doctor at this allowed surface unless Zisan unlocks something else. Admin / other panels = later decision. End-of-month packaging / live SMS ops stay separate (not doctor-panel %).
 
 ---
 
@@ -123,6 +123,6 @@ Bound doctor: company matches float to the top. Unbound: normal order.
 | **D** | Assistant FULL — default every visit |
 | **Doc-20%** (today) | Doctor starter Rx draft |
 | **Doc-35% → 100%** | Follow 15–20 Dec rows above |
-| Admin / F / store / etc. | **Deferred** — Kawsar decides later |
+| Admin / F / store / etc. | **Deferred** — Zisan decides later |
 
 Progressive script (when used): `powershell -File scripts/client-demo-unlock.ps1 -Parts …` — still prefer `client-demo-live.ps1` for the default visit (Assistant full + doctor starter).

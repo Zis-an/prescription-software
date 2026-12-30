@@ -67,7 +67,7 @@ Ordered for closing remaining DoctorKoi maturity edges. **Impact** = how often a
 | 6 | Calculator history / favorites per doctor | Low | S | Local prefs |
 | 7 | Server-backed personal templates (not PC-only) | Med | M | Sync templates across devices |
 | 8 | Live SMS/WhatsApp OTP credit | Ops | Ops | Deferred with clinic-day |
-| 9 | Clinic-day non-tech acceptance | High (trust) | Ops | `DEMO_CLINIC_DAY.md` — owner: Kawsar schedules |
+| 9 | Clinic-day non-tech acceptance | High (trust) | Ops | `DEMO_CLINIC_DAY.md` — owner: Zisan schedules |
 | 10 | Client-demo progressive reveal vs full `main` | Sales | Docs | Keep presentation thin; capability lives on `main` |
 
 ---
