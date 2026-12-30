@@ -1,5 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { RowGrip } from "../../../../components/Sortable";
 import { useCatalog } from "../../../../catalog/catalog";
 import { termDetails } from "../../../../catalog/clinicalRules";
 import type { RxLine, RxStep } from "../../../content";
@@ -51,13 +52,14 @@ export const MedicineCard = observer(function MedicineCard({
   doc,
   index,
   active,
-  movable,
+  onMove,
   onRemoved,
 }: {
   doc: RxDocument;
   index: number;
   active?: boolean;
-  movable?: boolean;
+  /** In a list the card can move up (-1) or down (+1) in. */
+  onMove?: (dir: -1 | 1) => void;
   onRemoved?: () => void;
 }) {
   const line = doc.content.rx[index];
@@ -75,6 +77,7 @@ export const MedicineCard = observer(function MedicineCard({
   return (
     <div className={`rxe-mcard${active ? " is-active" : ""}`} data-rx-index={index}>
       <div className="rxe-mcard-head">
+        <RowGrip />
         <span className="rxe-mcard-num">{index + 1}</span>
         <span className="rxe-mcard-name">
           <span className={line.hl?.name ? "rxe-hl" : undefined} style={{ background: line.hl?.name }}>
@@ -125,12 +128,12 @@ export const MedicineCard = observer(function MedicineCard({
           )}
         </span>
         <span className="rxe-mcard-tools">
-          {movable && total > 1 && (
+          {onMove && total > 1 && (
             <span className="rxe-mcard-move">
-              <button type="button" aria-label={`Move ${line.brand} up`} disabled={index === 0} onClick={() => doc.moveItem("rx", index, -1)}>
+              <button type="button" aria-label={`Move ${line.brand} up`} disabled={index === 0} onClick={() => onMove(-1)}>
                 ↑
               </button>
-              <button type="button" aria-label={`Move ${line.brand} down`} disabled={index === total - 1} onClick={() => doc.moveItem("rx", index, 1)}>
+              <button type="button" aria-label={`Move ${line.brand} down`} disabled={index === total - 1} onClick={() => onMove(1)}>
                 ↓
               </button>
             </span>

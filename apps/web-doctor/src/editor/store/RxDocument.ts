@@ -1,9 +1,10 @@
 import { makeAutoObservable, toJS } from "mobx";
 import { applyGroup, removeGroup, type GroupContent, type GroupSection } from "../../groups/apply";
 import { formatSection } from "../format";
-import { emptyContent, upgradeContent, type FuContent, type OeFinding, type RxContentV2 } from "../content";
+import { emptyContent, upgradeContent, type CustomItem, type FuContent, type OeFinding, type RxContentV2 } from "../content";
 import { CORE_SECTIONS, getModule, getSection, type SectionKey, type VitalKey } from "../sections";
 import { VITALS_LINE_INDEX } from "../sections/onExamination/model";
+import { moved } from "../sections/shared/reorder";
 import { blockAt, figures, formAtLine } from "../sections/specialties/forms";
 
 /** Sections whose items are a plain list in content (O/E edits its findings). */
@@ -44,25 +45,32 @@ export class RxDocument {
     return key === "oe" ? this.content.oe.findings : this.content[key];
   }
 
+  /** The index of the same item in a section list (by label; brand and strength in Rx), or -1. */
+  indexOf<K extends ListKey>(key: K, item: ItemOf<K>): number {
+    const l = this.list(key) as Array<{ label?: string; brand?: string; strength?: string }>;
+    const it = item as { label?: string; brand?: string; strength?: string };
+    const same = (a: string | undefined, b: string | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+    return key === "rx"
+      ? l.findIndex((x) => same(x.brand, it.brand) && same(x.strength, it.strength))
+      : key === "hx"
+        ? l.findIndex((x) => same(x.label, it.label) && (x as { subType?: string }).subType === (item as { subType?: string }).subType)
+        : key === "diet"
+          ? l.findIndex((x) => same(x.label, it.label) && (x as { meal?: string }).meal === (item as { meal?: string }).meal)
+          : l.findIndex((x) => same(x.label, it.label));
+  }
+
+  findItem<K extends ListKey>(key: K, item: ItemOf<K>): ItemOf<K> | undefined {
+    return this.list(key)[this.indexOf(key, item)] as ItemOf<K> | undefined;
+  }
+
   /**
    * Adds an item to a section list and returns its index. A label already in
    * the list is not added twice; its index is returned instead.
    */
   addItem<K extends ListKey>(key: K, item: ItemOf<K>): number {
-    const l = this.list(key) as Array<{ label?: string; brand?: string; strength?: string }>;
-    const it = item as { label?: string; brand?: string; strength?: string };
-    const same = (a: string | undefined, b: string | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
-    const dup =
-      key === "rx"
-        ? l.findIndex((x) => same(x.brand, it.brand) && same(x.strength, it.strength))
-        : key === "hx"
-          ? l.findIndex((x) => same(x.label, it.label) && (x as { subType?: string }).subType === (item as { subType?: string }).subType)
-          : key === "diet"
-            ? l.findIndex((x) => same(x.label, it.label) && (x as { meal?: string }).meal === (item as { meal?: string }).meal)
-            : l.findIndex((x) => same(x.label, it.label));
+    const dup = this.indexOf(key, item);
     if (dup >= 0) return dup;
-    l.push(it);
-    return l.length - 1;
+    return this.list(key).push(item) - 1;
   }
 
   removeItem(key: ListKey, index: number) {
@@ -108,19 +116,16 @@ export class RxDocument {
     if (count) this.lastApply = { name, added: -count, before: structuredClone(before), after: JSON.stringify(this.content) };
   }
 
-  /** Moves an item up (-1) or down (+1) in its section. */
-  moveItem(key: ListKey, index: number, dir: -1 | 1) {
+  /**
+   * Moves an item from one place to another in the list on screen. `slots` are
+   * that list's indexes in the section: neighbours in a sub-list (History →
+   * Family) may be apart there, and what is between them stays.
+   */
+  reorder(key: ListKey, slots: number[], from: number, to: number) {
     const l = this.list(key);
-    const j = index + dir;
-    if (index < 0 || j < 0 || index >= l.length || j >= l.length) return;
-    [l[index], l[j]] = [l[j], l[index]];
-  }
-
-  /** Swaps two items: neighbours in a sub-list (History → Family) may be apart in the section's list. */
-  swapItems(key: ListKey, i: number, j: number) {
-    const l = this.list(key);
-    if (i < 0 || j < 0 || i >= l.length || j >= l.length) return;
-    [l[i], l[j]] = [l[j], l[i]];
+    if (slots.some((i) => i < 0 || i >= l.length)) return;
+    const items = moved(slots.map((i) => l[i]), from, to);
+    slots.forEach((slot, n) => (l[slot] = items[n]));
   }
 
   updateItem<K extends ListKey>(key: K, index: number, patch: Partial<ItemOf<K>>) {
@@ -150,6 +155,16 @@ export class RxDocument {
     if (!this.content.custom[sectionId]) this.content.custom[sectionId] = [];
     const n = note?.trim();
     this.content.custom[sectionId].push(n ? { label: text, note: n } : { label: text });
+  }
+
+  updateCustomItem(sectionId: string, index: number, patch: Partial<CustomItem>) {
+    const item = this.content.custom?.[sectionId]?.[index];
+    if (item) Object.assign(item, patch);
+  }
+
+  reorderCustom(sectionId: string, from: number, to: number) {
+    const l = this.content.custom?.[sectionId];
+    if (l) l.splice(0, l.length, ...moved(l, from, to));
   }
 
   removeCustomItem(sectionId: string, index: number) {
