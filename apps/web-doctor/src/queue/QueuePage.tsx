@@ -8,6 +8,7 @@ import { patientFacts } from "../editor/visit/pastVisit";
 import { doctorDoesOwnIntake, refreshChamberDeskStatus, subscribeChamberDesk } from "../lib/chamberAssistantPref";
 import { useT } from "../lib/i18n";
 import { getOrgPublicCached } from "../lib/orgControls";
+import { clock } from "../appointments/days";
 import { AddPatientDialog } from "./AddPatientDialog";
 import { useToast } from "../lib/toast";
 import { AnnounceDialog, pauseText } from "./AnnounceDialog";
@@ -69,7 +70,7 @@ export function QueuePage() {
           <h1>{tr("navQueue")}</h1>
           <p className="q-muted">
             {new Date(now).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
-            {board && ` · ${booked.length} booked · ${waiting.length} waiting · ${done.length} done`}
+            {board && ` · ${waiting.length} waiting · ${done.length} done`}
           </p>
         </div>
         <div className="q-tools">
@@ -167,7 +168,7 @@ export function QueuePage() {
             now={now}
             act={act}
             paused={!!pause}
-            empty={solo ? "Nobody is booked or waiting today. Use “Add patient” to give a serial." : "Nobody is booked or waiting today. Patients appear here when booked or given a serial."}
+            empty={solo ? "Nobody is booked or waiting today. Use “Add patient” to give a serial." : "Nobody is booked or waiting today. Patients appear here with their serial when they are booked."}
           />
 
           {done.length + skipped.length > 0 && (
@@ -204,57 +205,51 @@ export function QueuePage() {
 type Item = { key: string; row: QueueRow; booked?: undefined } | { key: string; booked: BookedPatient; row?: undefined };
 
 /**
- * Today's list: waiting serials in calling order, then today's confirmed appointments by time.
- * Dragging changes the order on screen only; Save order stores it, and booked patients get serials in that order.
+ * Today's list in calling order: serials given at the desk and those that came with a booking.
+ * Dropping a row saves the new order at once; a patient keeps the serial number they were told.
+ * Bookings without a chamber come last until they are given a serial or dragged into place.
  */
 function TodayList({ waiting, booked, now, act, paused, empty }: { waiting: QueueRow[]; booked: BookedPatient[]; now: number; act: QueueActions; paused: boolean; empty: string }) {
+  /** The new order while it is being saved. */
   const [draft, setDraft] = useState<string[] | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const items: Item[] = [...waiting.map((row) => ({ key: `q:${row.id}`, row })), ...booked.map((b) => ({ key: `a:${b.id}`, booked: b }))];
   const byKey = new Map(items.map((i) => [i.key, i]));
   const served = items.map((i) => i.key);
-  // Rows that arrive while arranging join at the end of the draft.
+  // Rows that arrive meanwhile join at the end.
   const keys = draft ? [...draft.filter((k) => byKey.has(k)), ...served.filter((k) => !draft.includes(k))] : served;
-  const dirty = !!draft && keys.join() !== served.join();
 
+  /** Shows the new order at once and saves it; when that fails the list goes back. */
+  const arrange = (next: string[]) => {
+    setDraft(next);
+    void act.saveOrder(next).then(() => setDraft(null));
+  };
   const end = ({ active, over }: DragEndEvent) => {
     setDragging(null);
     if (!over || active.id === over.id) return;
-    setDraft(arrayMove(keys, keys.indexOf(String(active.id)), keys.indexOf(String(over.id))));
+    arrange(arrayMove(keys, keys.indexOf(String(active.id)), keys.indexOf(String(over.id))));
   };
-  const toFront = (key: string) => setDraft([key, ...keys.filter((k) => k !== key)]);
+  const toFront = (key: string) => arrange([key, ...keys.filter((k) => k !== key)]);
 
   if (!items.length) return <p className="q-card q-empty">{empty}</p>;
 
   const lifted = dragging ? byKey.get(dragging) : undefined;
   return (
-    <section className={`q-card${dirty ? " is-dirty" : ""}`}>
+    <section className="q-card">
       <header className="q-card-head">
         <h2>
           Today's list{" "}
           <span>
-            {waiting.length} waiting{booked.length > 0 && ` · ${booked.length} booked`}
+            {waiting.length} waiting{booked.length > 0 && ` · ${booked.length} without a serial`}
           </span>
         </h2>
         <div className="q-order">
-          {dirty ? (
-            <>
-              <small>Order not saved</small>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={act.busy} onClick={() => setDraft(null)}>
-                Undo
-              </button>
-            </>
-          ) : (
-            <small>Drag ⠿ to arrange</small>
-          )}
-          <button type="button" className="btn btn-sm" disabled={act.busy || !dirty} onClick={() => void act.saveOrder(keys, () => setDraft(null))}>
-            Save order
-          </button>
+          <small>{draft ? "Saving order…" : "Drag ⠿ to change the order"}</small>
         </div>
       </header>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={({ active }) => setDragging(String(active.id))} onDragEnd={end} onDragCancel={() => setDragging(null)}>
-        <SortableContext items={keys} strategy={verticalListSortingStrategy}>
+        <SortableContext items={keys} strategy={verticalListSortingStrategy} disabled={act.busy}>
           <ul className="q-rows">
             {keys.map((key, i) => (
               <SortableRow key={key} item={byKey.get(key)!} now={now} act={act} paused={paused} isFirst={i === 0} toFront={() => toFront(key)} />
@@ -293,9 +288,15 @@ function RowBody({ row, now, grip }: { row: QueueRow; now: number; grip?: ReactN
         <small>{[facts(row), row.patient?.phone].filter(Boolean).join(" · ")}</small>
       </span>
       <span className={`q-type is-${row.visitType}`}>{typeLabel(row.visitType)}</span>
-      <span className="q-wait" title="Waiting time">
-        {waitedText(row.queuedAt, now)}
-      </span>
+      {row.booked ? (
+        <span className="q-booked" title="Booked appointment">
+          {row.bookedTime ? clock(row.bookedTime) : "Booked"}
+        </span>
+      ) : (
+        <span className="q-wait" title="Waiting time">
+          {waitedText(row.queuedAt, now)}
+        </span>
+      )}
     </>
   );
 }
@@ -338,7 +339,7 @@ function SortableRow({ item, now, act, paused, isFirst, toFront }: { item: Item;
     return (
       <li ref={s.setNodeRef} className={`${cls} is-booked`} style={style}>
         <BookedBody b={b} grip={grip} />
-        <button type="button" className="btn btn-secondary btn-sm" disabled={act.busy} title="Patient has arrived: add to the waiting list" onClick={() => void act.add(b.patient, b.visitType)}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={act.busy} title="Booked without a chamber: give a serial here" onClick={() => void act.add(b.patient, b.visitType)}>
           Give serial
         </button>
         <RowMenu label={`More for ${name}`}>

@@ -323,11 +323,6 @@ h2.q-card-head {
   font-size: 0.8rem;
 }
 
-.q-card.is-dirty .q-order small {
-  color: var(--warn, #b45309);
-  font-weight: 600;
-}
-
 .q-row.is-booked .q-who strong {
   font-weight: 600;
 }

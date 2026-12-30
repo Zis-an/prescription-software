@@ -84,6 +84,9 @@ export interface QueueRow {
   /** ISO time of the last call into the room. */
   calledAt?: string | null;
   callCount?: number;
+  /** The serial came with an appointment; `bookedTime` is its "HH:MM", when it has one. */
+  booked?: boolean;
+  bookedTime?: string | null;
 }
 
 export interface MedicineHit {
@@ -219,8 +222,12 @@ export type Appointment = {
   /** Taka off the fee; 0 = none. */
   discountBdt: number;
   note: string;
-  /** Already has a serial on that day. */
+  /** Has a serial on that day. */
   arrived: boolean;
+  /** Its serial, given with the booking; null when cancelled, or booked without a chamber. */
+  queue: { id: string; chamberId: string; serial: number; status: string } | null;
+  /** The visit fee receipt, once paid. */
+  receipt: { id: string; invoiceNo: string } | null;
   chamberId?: string | null;
   prescriptionId: string | null;
   patient: { id: string; name: string; nameBn?: string | null; phone?: string | null; ageYears?: number | null; sex?: string | null };
