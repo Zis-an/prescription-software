@@ -13,6 +13,10 @@ Kawsar's standing order: keep [`docs/PRODUCTION_TODO.md`](docs/PRODUCTION_TODO.m
 - Add any new production task to `docs/PRODUCTION_TODO.md` in the same commit, update its "Last updated" line, and commit and push it with the change.
 - Review the list regularly, especially when reviewing or merging PRs and when planning a release.
 
+## Do not mention this in chat yet
+
+There is no live server yet. Until Kawsar starts a production deployment, do **not** mention pending production tasks, migrations, attachment folders, or "not deployed" status in chat. That reminder creates confusion. Keep the to-do list updated in the background. Talk about those tasks only after Kawsar starts a production deployment.
+
 ## When Kawsar starts a production deployment
 
 - Read `docs/PRODUCTION_TODO.md` first, check for newer changes that need production actions, and remind Kawsar of all pending to-dos before deploying.
