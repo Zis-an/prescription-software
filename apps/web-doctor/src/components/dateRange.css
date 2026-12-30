@@ -1,0 +1,189 @@
+/* Date or range: a button and its calendar */
+.dr {
+  position: relative;
+}
+
+.dr-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dr-button.is-set {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.dr-label,
+.dr-hint {
+  color: var(--muted);
+}
+
+.dr-hint {
+  flex: 1;
+  font-size: 0.8rem;
+}
+
+.dr-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dr-chip {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.dr-chip.is-on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.dr-nav {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.dr-nav:hover {
+  background: var(--surface-2);
+}
+
+.dr-button:focus-visible,
+.dr-chip:focus-visible,
+.dr-nav:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.dr-button svg {
+  color: var(--brand);
+}
+
+.dr-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 10px;
+  width: 368px;
+  max-width: calc(100vw - 64px);
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(15, 28, 24, 0.18);
+}
+
+.dr-month,
+.dr-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dr-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+}
+
+.dr-weekday {
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.dr-day {
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dr-day span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  max-width: 100%;
+  height: 36px;
+  margin: 0 auto;
+  border-radius: 50%;
+}
+
+.dr-day.is-out {
+  color: var(--muted);
+}
+
+.dr-day.is-today span {
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.dr-day.is-in {
+  background: var(--brand-soft);
+}
+
+.dr-day.is-first {
+  border-radius: 18px 0 0 18px;
+}
+
+.dr-day.is-last {
+  border-radius: 0 18px 18px 0;
+}
+
+.dr-day.is-first.is-last {
+  background: none;
+}
+
+.dr-day:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dr-day:hover:not(:disabled) span {
+  background: var(--surface-2);
+}
+
+.dr-day.is-edge span,
+.dr-day.is-edge:hover:not(:disabled) span {
+  background: var(--brand);
+  color: #fff;
+}
+
+.dr-day:focus-visible {
+  outline: none;
+}
+
+.dr-day:focus-visible span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}

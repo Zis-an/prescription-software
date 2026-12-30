@@ -13,8 +13,8 @@ import { typeLabel } from "../queue/useQueueActions";
 import { changeAppointment } from "./api";
 import { BookDialog } from "./BookDialog";
 import { ReceiptDialog } from "./ReceiptDialog";
-import { DateRangePicker } from "./DateRangePicker";
-import { clinicToday, clock, dayText, rangeOf } from "./days";
+import { DateRangePicker } from "../components/DateRangePicker";
+import { MAX_SPAN, addDays, clinicToday, clock, dayText, monthOf, rangeOf } from "./days";
 import "../queue/queue.css";
 import "./appointments.css";
 
@@ -147,7 +147,18 @@ export function AppointmentsPage() {
       ) : (
         <>
           <section className="q-card ap-range" aria-label="Filter by date and status">
-            <DateRangePicker from={from} to={to} today={today} onChange={(f, t) => go({ from: f, to: t })} />
+            <DateRangePicker
+              value={{ from, to }}
+              today={today}
+              presets={[
+                ["Today", today, today],
+                ["Tomorrow", addDays(today, 1), addDays(today, 1)],
+                ["Next 7 days", today, addDays(today, 6)],
+                ["This month", ...monthOf(today)],
+              ]}
+              maxSpan={MAX_SPAN}
+              onChange={(f, t) => go({ from: f, to: t })}
+            />
             <label className="ap-pick">
               Status
               <select className={`q-input${status ? " is-set" : ""}`} value={status ?? ""} onChange={(e) => go({ status: (e.target.value || null) as AppointmentStatus | null })}>

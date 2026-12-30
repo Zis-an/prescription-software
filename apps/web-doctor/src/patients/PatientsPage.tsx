@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { deletePatient, getPatientByCode, listMyPatients, type MyPatient } from "../api/client";
-import { patientFacts, shortDate } from "../editor/visit/pastVisit";
+import { addDays, clinicToday, dayText, isDay, monthOf } from "../appointments/days";
+import { DateRangePicker } from "../components/DateRangePicker";
 import { useAuth } from "../lib/auth";
 import { useDialog } from "../lib/dialog";
 import { useT } from "../lib/i18n";
@@ -13,12 +14,31 @@ import "./patients.css";
 
 const TAKE = 25;
 
-/** The doctor's own patients, last seen first. The search is kept in the address, so Back returns to it. */
+/** "9 y · F · 18 kg", beside the name. */
+const facts = (p: MyPatient) => [p.ageYears != null && `${p.ageYears} y`, p.sex && p.sex[0].toUpperCase(), p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(" · ");
+
+/** A Bangladesh mobile without its country code, as it is dialled. */
+const localPhone = (phone: string) => phone.replace(/^\+?88(?=01\d{9}$)/, "");
+
+/** The created days in the address, if they are real ones. */
+function createdOf(params: URLSearchParams): { from: string; to: string } | null {
+  const from = params.get("from");
+  const to = params.get("to");
+  return isDay(from) && isDay(to) && from <= to ? { from, to } : null;
+}
+
+/** The doctor's own patients, last seen first. The search and the created days are kept in the address, so Back returns to them. */
 export function PatientsPage() {
   const tr = useT();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get("q") ?? "");
+  const [created, setCreated] = useState(() => createdOf(params));
+  const today = clinicToday();
+  const filter = (next: typeof created) => {
+    setCreated(next);
+    setPage(1);
+  };
   const [rows, setRows] = useState<MyPatient[]>([]);
   const [page, setPage] = useState(1);
   const [more, setMore] = useState(false);
@@ -38,8 +58,8 @@ export function PatientsPage() {
     setLoading(true);
     if (page === 1) setChanged(false);
     const t = window.setTimeout(() => {
-      if (page === 1) setParams(query ? { q: query } : {}, { replace: true });
-      listMyPatients(query, { page, take: TAKE })
+      if (page === 1) setParams({ ...(query ? { q: query } : {}), ...created }, { replace: true });
+      listMyPatients(query, { page, take: TAKE, created })
         .then((res) => {
           if (!live) return;
           setRows((old) => (page === 1 ? res.items : [...old, ...res.items.filter((p) => !old.some((o) => o.id === p.id))]));
@@ -58,7 +78,7 @@ export function PatientsPage() {
       live = false;
       window.clearTimeout(t);
     };
-  }, [query, page, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, created?.from, created?.to, page, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { session } = useAuth();
   const chamberName = (id: string) => session?.chambers.find((c) => c.id === id)?.name ?? "Another chamber";
@@ -104,6 +124,20 @@ export function PatientsPage() {
           {tr("navPatients")} {total > 0 && <span className="pt-muted">{total}</span>}
         </h1>
         <form className="pt-find" role="search" onSubmit={submit}>
+          <DateRangePicker
+            label="Created"
+            value={created}
+            today={today}
+            max={today}
+            presets={[
+              ["Today", today, today],
+              ["Yesterday", addDays(today, -1), addDays(today, -1)],
+              ["Last 7 days", addDays(today, -6), today],
+              ["This month", monthOf(today)[0], today],
+            ]}
+            onChange={(from, to) => filter({ from, to })}
+            onClear={() => filter(null)}
+          />
           <input
             className="pt-search"
             type="search"
@@ -144,11 +178,11 @@ export function PatientsPage() {
             <thead>
               <tr>
                 <th>Patient</th>
-                <th>ID</th>
-                <th>Mobile</th>
-                <th>Chamber</th>
+                <th>Contact</th>
                 <th>Last visit</th>
                 <th>Follow-up</th>
+                <th>Chamber</th>
+                <th>Created</th>
                 <th aria-label="Delete" />
               </tr>
             </thead>
@@ -162,24 +196,33 @@ export function PatientsPage() {
                       <Link to={`/patients/${p.id}`} state={{ fromList: true }} className="pt-name">
                         {p.name}
                       </Link>
-                      <small>{patientFacts(p)}</small>
+                      <span className="pt-facts">{facts(p)}</span>
                       {p.address && (
                         <small className="pt-address" title={p.address}>
                           {p.address}
                         </small>
                       )}
                     </td>
-                    <td className="pt-id">{patientCode(p.patientNo) || "—"}</td>
-                    <td className="pt-phone">{p.phone || <span className="pt-muted">No mobile</span>}</td>
-                    <td className="pt-place">
-                      {p.chamberId ? chamberName(p.chamberId) : <span className="pt-muted">No chamber</span>}
-                      <small title={refs}>Ref: {refs || "—"}</small>
+                    <td className="pt-contact">
+                      {p.phone ? localPhone(p.phone) : <span className="pt-muted">No mobile</span>}
+                      <small>{patientCode(p.patientNo)}</small>
                     </td>
                     <td className="pt-last">
-                      {p.lastSeenAt ? shortDate(p.lastSeenAt) : <span className="pt-muted">Not seen yet</span>}
+                      {p.lastSeenAt ? <Day day={clinicToday(Date.parse(p.lastSeenAt))} today={today} /> : <span className="pt-muted">Not seen yet</span>}
                       {dx && <small title={dx}>{dx}</small>}
                     </td>
-                    <td className={`pt-next${p.nextFollowUp ? "" : " is-none"}`}>{p.nextFollowUp ? shortDate(`${p.nextFollowUp}T00:00:00`) : "—"}</td>
+                    <td className="pt-next">
+                      {p.nextFollowUp && (
+                        <span className={`pt-due${p.nextFollowUp === today ? " is-today" : ""}`}>
+                          <Day day={p.nextFollowUp} today={today} />
+                        </span>
+                      )}
+                    </td>
+                    <td className="pt-place">
+                      {p.chamberId && chamberName(p.chamberId)}
+                      {refs && <small title={refs}>Ref: {refs}</small>}
+                    </td>
+                    <td className="pt-created">{p.createdAt && <Day day={clinicToday(Date.parse(p.createdAt))} today={today} />}</td>
                     <td className="pt-del">
                       <button type="button" disabled={deleting === p.id} aria-label={`Delete ${p.name}`} title="Delete patient" onClick={() => void remove(p)}>
                         <TrashIcon />
@@ -194,7 +237,7 @@ export function PatientsPage() {
       )}
 
       {!loading && !error && rows.length === 0 && (
-        <p className="pt-card pt-empty">{query ? `No patient found for “${query}”.` : "No patients yet. Patients you register or prescribe for appear here."}</p>
+        <p className="pt-card pt-empty">{query ? `No patient found for “${query}”${created ? " created on these dates" : ""}.` : created ? "No patient was created on these dates." : "No patients yet. Patients you register or prescribe for appear here."}</p>
       )}
       {loading && rows.length === 0 && <p className="pt-muted">Loading…</p>}
       {more && (
@@ -204,6 +247,13 @@ export function PatientsPage() {
       )}
     </div>
   );
+}
+
+/** A day in the list: near ones by name, with the date on hover. */
+function Day({ day, today }: { day: string; today: string }) {
+  const date = dayText(day, { day: "numeric", month: "short", year: "numeric" });
+  const near = day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : day === addDays(today, -1) ? "Yesterday" : "";
+  return near ? <span title={date}>{near}</span> : <>{date}</>;
 }
 
 const TrashIcon = () => (

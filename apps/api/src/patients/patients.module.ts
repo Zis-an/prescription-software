@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -17,7 +18,7 @@ import {
 } from "@nestjs/common";
 import { ArrayMaxSize, IsArray, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from "class-validator";
 import { Prisma, Role, User } from "@prisma/client";
-import { asDate, clinicDay } from "../appointments/follow-up";
+import { asDate, clinicDay, isoDay } from "../appointments/follow-up";
 import { OPEN_STATUSES, shownStatus } from "../appointments/status";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
@@ -50,6 +51,9 @@ const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
     WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
   )
 )`;
+
+/** The moment a clinic (Bangladesh) day starts, for the UTC timestamps in the database. */
+const dayStart = (day: string, plusDays = 0) => Prisma.sql`(${asDate(day)}::date + ${plusDays}::int - interval '6 hours')`;
 
 class CreatePatientDto {
   @IsString() name!: string;
@@ -212,7 +216,8 @@ class PatientsController {
 
   /**
    * The doctor's own patients, last seen first, each with their last
-   * prescription, how many they have, and the next booked follow-up.
+   * prescription, how many they have, and the next booked follow-up. With
+   * `from` and `to`, only those created on these clinic days, newest first.
    */
   @Get("mine")
   @Roles(Role.DOCTOR)
@@ -220,18 +225,25 @@ class PatientsController {
     @Req() req: { user: User },
     @Query("q") q?: string,
     @Query("take") take?: string,
-    @Query("page") page?: string
+    @Query("page") page?: string,
+    @Query("from") fromRaw?: string,
+    @Query("to") toRaw?: string
   ) {
     const doctorId = req.user.id;
+    const from = isoDay(fromRaw || toRaw);
+    const to = isoDay(toRaw || fromRaw);
+    if ((fromRaw || toRaw) && (!from || !to || to < from)) throw new BadRequestException("Dates must be YYYY-MM-DD, the first one first");
     const takeN = Math.min(100, Math.max(1, Math.trunc(Number(take)) || 25));
     const pageN = Math.max(1, Math.trunc(Number(page)) || 1);
     const term = (q || "").trim();
     // % and _ are typed as themselves, not as wildcards.
     const no = patientNoFrom(term);
     const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
-    const where = term
+    const found = term
       ? Prisma.sql`${minePatient(doctorId)} AND (p.name ILIKE ${like} OR p.name_bn ILIKE ${like} OR p.phone ILIKE ${like} OR p.patient_no = ${no}::int)`
       : minePatient(doctorId);
+    const where = from && to ? Prisma.sql`${found} AND p.created_at >= ${dayStart(from)} AND p.created_at < ${dayStart(to, 1)}` : found;
+    const newest = from ? Prisma.sql`p.created_at DESC,` : Prisma.empty;
 
     const [counted, seen] = await this.prisma.$transaction([
       this.prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM patients p WHERE ${where}`,
@@ -248,7 +260,7 @@ class PatientsController {
           ) AS last_seen
         ) s
         WHERE ${where}
-        ORDER BY (p.patient_no = ${no}::int) IS TRUE DESC, COALESCE(s.last_seen, p.created_at) DESC, p.id
+        ORDER BY (p.patient_no = ${no}::int) IS TRUE DESC, ${newest} COALESCE(s.last_seen, p.created_at) DESC, p.id
         LIMIT ${takeN} OFFSET ${(pageN - 1) * takeN}`,
     ]);
 

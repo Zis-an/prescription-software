@@ -556,16 +556,21 @@ export type MyPatient = Patient & {
   lastSeenAt: string | null;
   lastDiagnosis: string;
   prescriptionCount: number;
+  createdAt: string | null;
   /** yyyy-mm-dd */
   nextFollowUp: string | null;
 };
 
 export async function listMyPatients(
   q: string,
-  opts: { page?: number; take?: number } = {}
+  opts: { page?: number; take?: number; /** Only patients created on these days. */ created?: { from: string; to: string } | null } = {}
 ): Promise<{ items: MyPatient[]; total: number; page: number; pageCount: number }> {
   const params = new URLSearchParams({ page: String(opts.page || 1), take: String(opts.take || 25) });
   if (q.trim()) params.set("q", q.trim());
+  if (opts.created) {
+    params.set("from", opts.created.from);
+    params.set("to", opts.created.to);
+  }
   const res = await request<{ items: Array<Record<string, unknown>>; total: number; page: number; pageCount: number }>(
     `/patients/mine?${params}`
   );
@@ -576,6 +581,7 @@ export async function listMyPatients(
       lastSeenAt: row.lastSeenAt ? String(row.lastSeenAt) : null,
       lastDiagnosis: String(row.lastDiagnosis || ""),
       prescriptionCount: Number(row.prescriptionCount) || 0,
+      createdAt: row.createdAt ? String(row.createdAt) : null,
       nextFollowUp: row.nextFollowUp ? String(row.nextFollowUp) : null,
     })),
   };
