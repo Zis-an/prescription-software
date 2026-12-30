@@ -5562,3 +5562,205 @@ body:has(.rxe-dial-list) .helper-fab {
     transition: none;
   }
 }
+/* --- Dragging rows, and notes on a suggestion ------------------------------ */
+
+.drag-grip {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--line-strong);
+  cursor: grab;
+  /* Lets a finger drag the row instead of scrolling the panel. */
+  touch-action: none;
+}
+
+.drag-grip:hover {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.drag-grip:focus-visible,
+.rxe-notebtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.drag-grip:active {
+  cursor: grabbing;
+}
+
+.is-dragging {
+  position: relative;
+  z-index: 2;
+}
+
+.rxe-row.is-dragging,
+.is-dragging > .rxe-mcard {
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 28, 24, 0.16);
+}
+
+.rxe-row.is-item {
+  padding-left: 0;
+}
+
+.rxe-row-heads {
+  padding-left: 24px;
+}
+
+/* On the pad: left of the bullet, so the words keep their place. */
+.rxe-pad .rxe-line-row > .drag-grip {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 14px;
+  height: 26px;
+  margin-top: -13px;
+}
+
+.rxe-mcard-head > .drag-grip {
+  margin: 0 -6px 0 -8px;
+}
+
+.rxe-chip-pair,
+.rxe-chip-solo {
+  display: inline-flex;
+  max-width: 100%;
+}
+
+/* A chip and its note button read as one. */
+.rxe-chip-pair > .rxe-chip:not(:last-child) {
+  border-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.rxe-notebtn {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.rxe-notebtn.is-short {
+  padding: 0 7px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 0 999px 999px 0;
+}
+
+.rxe-notebtn:hover,
+.rxe-notebtn[aria-expanded="true"] {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.rxe-notebtn.is-set {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.rxe-suggest li.has-notebtn {
+  position: relative;
+  padding-right: 84px;
+}
+
+.rxe-suggest li.has-notebtn > .rxe-notebtn {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+}
+
+.rxe-suggest-note {
+  flex-basis: 100%;
+  color: var(--brand);
+}
+
+.rxe-notemenu {
+  position: fixed;
+  inset: auto;
+  z-index: 70;
+  width: min(300px, calc(100vw - 8px));
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(15, 28, 24, 0.18);
+  color: var(--ink);
+  font-size: var(--fs-ui);
+}
+
+.rxe-notemenu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.rxe-notemenu-head strong {
+  overflow-wrap: anywhere;
+}
+
+.rxe-notemenu .rxe-input {
+  width: 100%;
+}
+
+.rxe-notemenu-list {
+  max-height: 240px;
+  margin-top: 6px;
+  overflow: auto;
+}
+
+.rxe-notemenu-list > p {
+  margin: 6px 2px;
+}
+
+.rxe-notemenu-group {
+  display: block;
+  padding: 6px 6px 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.rxe-notemenu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rxe-notemenu-item:hover {
+  background: var(--surface-2);
+}
+
+.rxe-notemenu-item.is-on {
+  background: var(--brand-soft);
+}
+
+.rxe-notemenu .rxe-tick.is-ticked {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
