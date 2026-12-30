@@ -17,6 +17,7 @@ import { assertFeature } from "../org/feature-locks";
 import { loadEffectiveOrgControls, loadOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
+import { giveMissingSerials } from "./booked-serial";
 import { called, callNextIfAutomatic, frontPosition, lockQueue, markLeftRoom, markRoomIn } from "./queue-flow";
 import {
   DEFAULT_SETUP,
@@ -61,7 +62,8 @@ const PATIENT_QUEUE_SELECT = {
   conditions: true,
 } as const;
 
-const WITH_PATIENT = { patient: { select: PATIENT_QUEUE_SELECT } } as const;
+/** `appointment` is set when the serial came with a booking. */
+const WITH_PATIENT = { patient: { select: PATIENT_QUEUE_SELECT }, appointment: { select: { time: true } } } as const;
 type Row = Prisma.QueueItemGetPayload<{ include: typeof WITH_PATIENT }>;
 
 const newKey = () => randomBytes(18).toString("base64url");
@@ -145,6 +147,9 @@ export class QueueService {
   /** Today's queue in calling order. */
   async list(user: User, chamberId: string) {
     await this.assertChamberAccess(user, chamberId);
+    // The list still shows when this fails; the next load tries again.
+    const gave = await giveMissingSerials(this.prisma, chamberId).catch((e) => console.error("booked serials failed", chamberId, e));
+    if (gave) this.realtime.queueChanged(chamberId, "appointments");
     const rows = await this.prisma.queueItem.findMany({
       where: { chamberId, visitDate: { in: todayVisitDateCandidates() }, patient: { deletedAt: null } },
       orderBy: QUEUE_ORDER,
@@ -185,10 +190,11 @@ export class QueueService {
     return null;
   }
 
-  /** Everything the queue page shows: the queue, and today's booked patients who have no serial yet. */
+  /** Everything the queue page shows: the queue, and today's booked patients without a serial (the doctor has several chambers and the booking names none). */
   async board(user: User, chamberId: string) {
-    const [rows, setup, booked, pause] = await Promise.all([
-      this.list(user, chamberId),
+    // First: it gives today's bookings their serials.
+    const rows = await this.list(user, chamberId);
+    const [setup, booked, pause] = await Promise.all([
       this.prisma.queueSetup.findUnique({ where: { chamberId }, select: { updatedAt: true } }),
       this.prisma.appointment.findMany({
         where: this.bookedToday(user, chamberId),
@@ -334,8 +340,15 @@ export class QueueService {
             visitDate: { in: todayVisitDateCandidates() },
             status: { in: ["waiting", "current"] },
           },
-          select: { serial: true },
+          select: { id: true, serial: true, status: true, appointmentId: true },
         });
+        if (already?.appointmentId && already.status === "waiting" && (dto.feeBdt !== undefined || dto.vitalsJson || dto.visitType)) {
+          // Booked, so the serial is there: the desk adds the vitals and fee on arrival.
+          return tx.queueItem.update({
+            where: { id: already.id },
+            data: { feeBdt: dto.feeBdt, vitalsJson: dto.vitalsJson, visitType: dto.visitType },
+          });
+        }
         if (already) {
           throw new ConflictException(`This patient is already on today's queue · serial #${already.serial}`);
         }
