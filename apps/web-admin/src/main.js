@@ -162,24 +162,38 @@ installAdminLangHooks();
 applyAdminChrome();
 paintAdminLang(document.body);
 
+function placeSyncBadge(el) {
+  const signedIn = !document.getElementById("app-view")?.hidden;
+  const aside = document.querySelector("#app-view aside");
+  if (signedIn && aside) {
+    const lang = aside.querySelector(".lang-switch");
+    if (el.parentElement !== aside) aside.insertBefore(el, lang);
+    el.className = "sync-badge in-aside";
+    el.hidden = false;
+    return;
+  }
+  if (el.parentElement !== document.body) document.body.appendChild(el);
+  el.className = "sync-badge on-login";
+  el.hidden = false;
+}
+
 async function refreshSyncBadge() {
   let el = document.getElementById("sync-badge");
   if (!el) {
     el = document.createElement("div");
     el.id = "sync-badge";
-    el.style.cssText =
-      "position:fixed;bottom:12px;left:12px;background:#fff;border:1px solid #d7e2dd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;z-index:50;box-shadow:0 4px 14px rgba(0,0,0,.08);pointer-events:none";
     document.body.appendChild(el);
   }
+  placeSyncBadge(el);
   try {
     const h = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(2000) });
     if (!h.ok) throw new Error("down");
     const s = await fetch(`${apiBase()}/sync/status`).then((r) => r.json());
     el.textContent = s.ready ? "Online · sync ready" : "Online · sync degraded";
-    el.style.color = "#027a48";
+    el.dataset.state = "ok";
   } catch {
     el.textContent = "Offline · API unreachable (sync paused)";
-    el.style.color = "#b42318";
+    el.dataset.state = "bad";
   }
 }
 refreshSyncBadge();
@@ -195,6 +209,7 @@ function signedOut() {
   showApp(false);
   applyAdminChrome();
   paintAdminLang(document.body);
+  void refreshSyncBadge();
 }
 
 async function api(path, options = {}) {
@@ -583,6 +598,7 @@ async function bootSession() {
     applyAdminChrome();
     resetAdminViews();
     showApp(true);
+    void refreshSyncBadge();
     const wanted = String(location.hash || "").replace(/^#/, "");
     const wantedNav =
       wanted && wanted !== "dashboard"

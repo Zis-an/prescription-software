@@ -118,8 +118,9 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  margin-top: auto;
+  margin-top: 8px;
   margin-bottom: 8px;
+  flex: 0 0 auto;
 }
 .login-lang {
   margin: 0 0 4px;
@@ -206,17 +207,50 @@ button.secondary {
 aside {
   background: var(--aside);
   color: #dff7ee;
-  padding: 20px 16px;
+  padding: 20px 16px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   position: sticky;
   top: 0;
   height: 100vh;
-  overflow-y: auto;
+  overflow: hidden;
 }
 .brand { font-weight: 700; font-size: 1.05rem; }
-aside nav { display: grid; gap: 4px; margin-top: 12px; }
+aside nav {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+aside #logout { flex: 0 0 auto; }
+.sync-badge.in-aside {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #b7e8d6;
+}
+.sync-badge.in-aside[data-state="bad"] { color: #ffb4ab; }
+.sync-badge.on-login {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  background: #fff;
+  border: 1px solid #d7e2dd;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  z-index: 50;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  color: #027a48;
+}
+.sync-badge.on-login[data-state="bad"] { color: #b42318; }
 .nav-group {
   margin: 12px 0 2px;
   padding: 0 12px;
