@@ -22,7 +22,7 @@ import { surgeryExam } from "../surgery/forms.ts";
 import { vascularExam } from "../vascular/forms.ts";
 import { blockAt, formLines, formSheet, hasSheet, type FormLine } from "./lines.ts";
 import type { FormPatient, FormSection, SpecialtyForm } from "./types.ts";
-import { getOrgPublicCached } from "../../../../lib/orgControls";
+import { getOrgPublicCached } from "../../../../lib/orgControls.ts";
 
 export * from "./lines.ts";
 export type * from "./types.ts";

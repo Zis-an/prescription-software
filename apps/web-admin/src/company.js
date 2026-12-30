@@ -470,7 +470,7 @@ async function openDoctor(ctx, id, refresh) {
         body: JSON.stringify({
           status: String(fd.get("status") || row.status),
           nextAction: String(fd.get("nextAction") || "").trim(),
-          followUpAt: String(fd.get("followUpAt") || "") || undefined,
+          followUpAt: String(fd.get("followUpAt") || ""),
           churnReason: String(fd.get("churnReason") || ""),
           notes: String(fd.get("notes") || ""),
         }),
@@ -489,7 +489,7 @@ async function openDoctor(ctx, id, refresh) {
       body: JSON.stringify({
         result: String(fd.get("result") || "").trim(),
         note: String(fd.get("note") || "").trim() || undefined,
-        followUpAt: String(fd.get("followUpAt") || "") || undefined,
+        followUpAt: String(fd.get("followUpAt") || ""),
       }),
     });
     ctx.closeModal();
@@ -731,7 +731,7 @@ async function renderBilling(ctx) {
     <div class="card list-panel">
       <h3>Payments</h3>
       <table>
-        <thead><tr><th>Clinic</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead>
+        <thead><tr><th>Clinic</th><th>Amount</th><th>Status</th><th>Reference</th><th></th></tr></thead>
         <tbody>
           ${
             shownPays
@@ -741,9 +741,10 @@ async function renderBilling(ctx) {
                 <td>৳${p.amountBdt}</td>
                 <td>${statusPill(p.status)}</td>
                 <td>${ctx.escHtml(p.tranId || "")}</td>
+                <td>${p.status === "REVIEW" ? `<button type="button" data-approve="${p.id}">Approve held payment</button>` : ""}</td>
               </tr>`
               )
-              .join("") || `<tr><td colspan="4" class="company-empty">No payments yet.</td></tr>`
+              .join("") || `<tr><td colspan="5" class="company-empty">No payments yet.</td></tr>`
           }
         </tbody>
       </table>
@@ -759,6 +760,16 @@ async function renderBilling(ctx) {
       await ctx.api(`/billing/subscriptions/${btn.dataset.activate}/activate`, {
         method: "POST",
         body: JSON.stringify({ paymentNote: "Confirmed by billing" }),
+      });
+      await renderBilling(ctx);
+    });
+  });
+  el.querySelectorAll("[data-approve]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Approve this held payment?")) return;
+      await ctx.api(`/billing/payments/${btn.dataset.approve}/approve-review`, {
+        method: "POST",
+        body: "{}",
       });
       await renderBilling(ctx);
     });

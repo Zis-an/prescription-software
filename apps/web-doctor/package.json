@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5177",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5177",
-    "test": "node --test 'src/**/*.test.ts'"
+    "test": "node --test **/*.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

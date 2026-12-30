@@ -71,10 +71,10 @@ export default function App() {
                 <Route path="/page-setting" element={<Navigate to="/print-profiles" replace />} />
                 <Route path="/patients" element={<PatientsPage />} />
                 <Route path="/patients/:id" element={<PatientPage />} />
-                <Route path="/queue" element={<QueuePage />} />
+                <Route path="/queue" element={<FeatureGate feature="queue"><QueuePage /></FeatureGate>} />
                 <Route path="/appointments" element={<FeatureGate feature="appointments"><AppointmentsPage /></FeatureGate>} />
                 <Route path="/queue/setup" element={<FeatureGate feature="queueScreen"><QueueSetupPage /></FeatureGate>} />
-                <Route path="/library" element={<LibraryPage />} />
+                <Route path="/library" element={<FeatureGate feature="library"><LibraryPage /></FeatureGate>} />
                 <Route path="/assistants" element={<FeatureGate feature="assistants"><AssistantsPage /></FeatureGate>} />
                 <Route path="/chambers" element={<FeatureGate feature="chambers"><ChambersPage /></FeatureGate>} />
                 <Route path="/profile" element={<ProfilePage />} />

@@ -102,7 +102,7 @@ class UpdateChamberDto {
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsString() hours?: string;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) feeBdt?: number;
+  @IsOptional() @Transform(emptyToNull) @ValidateIf((_, v) => v != null) @Type(() => Number) @IsInt() @Min(0) feeBdt?: number | null;
   /** Follow-up and report fees; null = same as feeBdt. */
   @IsOptional() @Transform(emptyToNull) @ValidateIf((_, v) => v != null) @Type(() => Number) @IsInt() @Min(0) feeFollowupBdt?: number | null;
   @IsOptional() @Transform(emptyToNull) @ValidateIf((_, v) => v != null) @Type(() => Number) @IsInt() @Min(0) feeReportBdt?: number | null;

@@ -4222,7 +4222,7 @@ async function renderUsers() {
   const users = page.items;
   const roleOpts = [
     canSuper ? ["SUPER_ADMIN", "Super admin"] : null,
-    clinicAdmin ? null : ["ADMIN", "Admin"],
+    canSuper ? ["ADMIN", "Admin"] : null,
     ["DOCTOR", "Doctor"],
     ["ASSISTANT", "Assistant"],
     clinicAdmin ? null : ["PATIENT", "Patient"],
@@ -4815,12 +4815,12 @@ async function renderChambers() {
             body: JSON.stringify({
               name: String(fd.get("name") || "").trim() || c.name,
               address: String(fd.get("address") || ""),
-              feeBdt: String(fd.get("feeBdt") || "").trim() ? Number(fd.get("feeBdt")) : undefined,
+              feeBdt: String(fd.get("feeBdt") || "").trim() ? Number(fd.get("feeBdt")) : null,
               padAccent: fd.get("padAccent") || undefined,
               paperDefault: fd.get("paperDefault") || "a5",
               logoUrl: String(fd.get("logoUrl") || ""),
-              phone: fd.get("phone") || undefined,
-              hours: fd.get("hours") || undefined,
+              phone: String(fd.get("phone") || ""),
+              hours: String(fd.get("hours") || ""),
               latitude: latRaw ? Number(latRaw) : null,
               longitude: lonRaw ? Number(lonRaw) : null,
               geoRadiusM: radRaw ? Number(radRaw) : null,
@@ -5307,8 +5307,8 @@ async function saveLibraryForm(form) {
     body: fd.get("body"),
     tags,
     coverAccent: fd.get("coverAccent") || "#0b5f4b",
-    sourceUrl: sourceUrl || undefined,
-    meta: Object.keys(meta).length ? meta : undefined,
+    sourceUrl: sourceUrl,
+    meta,
     sortOrder: Number(fd.get("sortOrder") || 100),
     published: fd.get("published") === "on",
   };

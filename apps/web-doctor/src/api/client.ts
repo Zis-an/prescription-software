@@ -14,7 +14,7 @@ import type {
   QueueRow,
 } from "./types";
 import { createSession } from "../../../shared/session.mjs";
-import { recordError } from "../lib/errorJournal";
+import { recordError } from "../lib/errorJournal.ts";
 
 const SESSION_KEY = "cos.doctor.session";
 

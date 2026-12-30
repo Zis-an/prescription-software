@@ -1,6 +1,6 @@
-import { apiBase, authFetch, getSession } from "../api/client";
-import { asBlockRules, type BlockRule } from "../catalog/blockRules";
-import type { Bind } from "../catalog/medicineOrder";
+import { apiBase, authFetch, getSession } from "../api/client.ts";
+import { asBlockRules, type BlockRule } from "../catalog/blockRules.ts";
+import type { Bind } from "../catalog/medicineOrder.ts";
 
 export type OrgSponsor = {
   enabled: boolean;

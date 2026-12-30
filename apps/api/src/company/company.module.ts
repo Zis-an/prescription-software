@@ -580,6 +580,16 @@ export class CompanyController {
     if (req.user.role === Role.CALL_CENTER) {
       const allowed = dto.followUpAt !== undefined || dto.status !== undefined || dto.nextAction !== undefined;
       if (!allowed) throw new ForbiddenException("Call center can update follow-up and status");
+      dto.doctorName = undefined;
+      dto.clinicName = undefined;
+      dto.phone = undefined;
+      dto.email = undefined;
+      dto.clinicId = undefined;
+      dto.notes = undefined;
+      dto.ownerId = undefined;
+      dto.commissionBdt = undefined;
+      dto.commissionPaid = undefined;
+      if (dto.status !== "CHURNED") dto.churnReason = undefined;
     }
     if (req.user.role === Role.AGENT && (dto.ownerId || dto.commissionPaid !== undefined)) {
       throw new ForbiddenException("Agent cannot reassign or mark commission paid");

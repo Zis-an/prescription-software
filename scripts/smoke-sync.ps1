@@ -32,6 +32,7 @@ if (-not $st.features -contains "auth_required") {
 }
 
 Write-Host "== login =="
+$null = Invoke-Json POST "$ApiBase/auth/otp/request" -Body @{ phone = $Phone }
 $login = Invoke-Json POST "$ApiBase/auth/login" -Body @{ phone = $Phone; otp = $Otp; bmdc = $Bmdc }
 $token = $login.accessToken
 if (-not $token) { throw "No accessToken from login" }
@@ -45,8 +46,8 @@ if (-not $chamberId) { $chamberId = $me.chambers[0].chamberId }
 Write-Host "doctor=$doctorId chamber=$chamberId"
 
 Write-Host "== find patient =="
-$patients = Invoke-Json GET "$ApiBase/patients?q=Karim" -Headers $auth
-$patient = $patients[0]
+$patientPage = Invoke-Json GET "$ApiBase/patients?q=Karim" -Headers $auth
+$patient = @($patientPage.items)[0]
 if (-not $patient) { throw "No patient found (seed Karim?)" }
 Write-Host "patient=$($patient.id) $($patient.name)"
 

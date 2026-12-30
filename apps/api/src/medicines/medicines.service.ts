@@ -474,6 +474,8 @@ export class MedicinesService {
   async bulkRanking(actor: User, dto: BulkRankingDto) {
     const results = [];
     for (const item of dto.items) {
+      const existing = await this.prisma.medicine.findUnique({ where: { id: item.id } });
+      if (!existing) throw new NotFoundException("Medicine not found");
       const updated = await this.prisma.medicine.update({
         where: { id: item.id },
         data: {

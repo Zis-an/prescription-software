@@ -113,7 +113,7 @@ export function useVisitActions() {
       doc.replace(content);
       visit.setSaved(d.saved ?? null);
       visit.offerDraft(null);
-      visit.keepDraft(true);
+      visit.keepDraft(!!d.kept);
       said("Draft opened", dropped);
     };
 
@@ -186,7 +186,7 @@ export function useVisitActions() {
     /** For the next patient. A draft the doctor saved stays in the list; anything else unsaved goes. */
     const newPrescription = () => {
       if (visit.patient) {
-        if (visit.draftKept && doc.hasWriting && !isSavedNow()) void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved);
+        if (visit.draftKept && doc.hasWriting && !isSavedNow()) void putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, true);
         else if (!visit.draftOffer) void deleteDraft(doctorId, visit.patient.id);
       }
       doc.clear();
@@ -202,7 +202,6 @@ export function useVisitActions() {
       const p = visit.patient;
       doc.clear();
       visit.setSaved(null);
-      visit.keepDraft(false);
       ui.close();
       if (!p) return;
       for (const [k, v] of Object.entries(startingVitals(p, visit.queueRow))) doc.setVital(k as never, v);
@@ -223,13 +222,13 @@ export function useVisitActions() {
         return;
       }
       visit.offerDraft(null);
-      if (await putDraft(doctorId, visit.patient, doc.toContent(), visit.saved)) {
+      if (await putDraft(doctorId, visit.patient, doc.toContent(), visit.saved, true)) {
         visit.keepDraft(true);
         toast("Draft saved on this computer. Find it under More, Drafts.", "ok");
       } else toast("This computer could not keep the draft. Save the prescription instead.", "err");
     };
 
-    /** Opens a draft from the list, by the same rules as opening its patient from the chart. */
+    /** Opens a draft from the list. A finished serial or a day with no serial still opens, because drafts last 14 days. */
     const openDraft = async (d: Draft) => {
       visit.close();
       if (visit.patient?.id === d.id) {
@@ -238,7 +237,20 @@ export function useVisitActions() {
       }
       visit.resumeDraft(d.id);
       const fresh = await api.getPatient(d.id).catch(() => null);
-      await startFromChart({ patient: fresh ?? d.patient, repeat: null });
+      const patient = fresh ?? d.patient;
+      let row: QueueRow | null = null;
+      if (chamberId) {
+        try {
+          const queue = await api.listQueue(chamberId);
+          row =
+            queue.find((r) => r.patientId === patient.id && r.status !== "done" && r.status !== "skipped") ??
+            queue.find((r) => r.patientId === patient.id) ??
+            null;
+        } catch {
+          row = null;
+        }
+      }
+      selectPatient(row?.patient ?? patient, row);
     };
 
     const repeatLast = () => {
@@ -577,6 +589,7 @@ export function useVisitActions() {
       doc.replace(content);
       if (d.saved) visit.setSaved(d.saved);
       visit.offerDraft(null);
+      visit.keepDraft(!!d.kept);
       said("Unsaved prescription restored", dropped);
     };
 

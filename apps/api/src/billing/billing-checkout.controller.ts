@@ -1,5 +1,6 @@
 import {
   All,
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -16,6 +17,7 @@ import type { Response } from "express";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { isPlatformOperator } from "../common/clinic-scope";
 import { PrismaService } from "../prisma/prisma.service";
 import { BillingCheckoutService } from "./billing-checkout.service";
 
@@ -75,8 +77,11 @@ export class BillingCheckoutController {
 
   @Get("payments")
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.SUPER_ADMIN, Role.BILLING)
-  async listPayments(@Query("status") status?: string) {
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.BILLING)
+  async listPayments(@Req() req: { user: User }, @Query("status") status?: string) {
+    if (req.user.role === Role.ADMIN && !isPlatformOperator(req.user)) {
+      throw new BadRequestException("Clinic admin cannot open company billing");
+    }
     const st = status?.toUpperCase();
     const allowed = ["INITIATED", "PENDING", "PAID", "FAILED", "CANCELLED", "EXPIRED", "REVIEW"];
     return this.prisma.billingPayment.findMany({
@@ -93,8 +98,11 @@ export class BillingCheckoutController {
 
   @Post("payments/:id/approve-review")
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.SUPER_ADMIN, Role.BILLING)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.BILLING)
   async approveReview(@Req() req: { user: User }, @Param("id") id: string, @Body() _dto: ReviewDto) {
+    if (req.user.role === Role.ADMIN && !isPlatformOperator(req.user)) {
+      throw new BadRequestException("Clinic admin cannot approve a held payment");
+    }
     return this.checkout.approveReviewedPayment(id, req.user.id);
   }
 

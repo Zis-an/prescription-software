@@ -78,8 +78,9 @@ export class EditorRoot {
       }),
       ({ patient, offer, json, writing, saved }) => {
         if (!patient || offer) return;
-        if (!writing || saved?.snapshot === json) void deleteDraft(this.doctorId, patient.id);
-        else void putDraft(this.doctorId, patient, JSON.parse(json) as RxContentV2, saved);
+        if (!writing || saved?.snapshot === json) {
+          if (!this.visit.draftKept) void deleteDraft(this.doctorId, patient.id);
+        } else void putDraft(this.doctorId, patient, JSON.parse(json) as RxContentV2, saved, this.visit.draftKept);
       },
       { delay: 800 },
     );

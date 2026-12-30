@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { SIGNATURE_EVENT } from "../../lib/doctorSignature";
+import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
 import { getProfile, setDefaultProfile, updateProfile } from "../api";
 import { BandTab, PageTab, PatientTab } from "../components/tabs";
@@ -168,7 +169,17 @@ export function PrintProfileEditorPage() {
               Make default
             </button>
           )}
-          <button type="button" className="pp-btn" onClick={() => void printWithProfile(cfg, sample)}>
+          <button
+            type="button"
+            className="pp-btn"
+            onClick={() => {
+              if (!adminHost() && getOrgPublicCached().features.print === false) {
+                toast("Printing is locked by the administrator", "err");
+                return;
+              }
+              void printWithProfile(cfg, sample);
+            }}
+          >
             Print test page
           </button>
           <button type="button" className="pp-btn is-primary" disabled={!dirty || saving} onClick={() => void save()}>

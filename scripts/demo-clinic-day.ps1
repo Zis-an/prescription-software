@@ -26,7 +26,8 @@ $chambers = Invoke-RestMethod -Uri "$base/chambers" -Headers @{ Authorization = 
 $chamberId = ($chambers | Where-Object { $_.name -like "*Green Life*" } | Select-Object -First 1).id
 if (-not $chamberId) { $chamberId = $chambers[0].id }
 
-$patients = Invoke-RestMethod -Uri "$base/patients?q=Karim" -Headers @{ Authorization = $asstH.Authorization }
+$patientPage = Invoke-RestMethod -Uri "$base/patients?q=Karim" -Headers @{ Authorization = $asstH.Authorization }
+$patients = @($patientPage.items)
 if (-not $patients -or $patients.Count -lt 1) { throw "Seed patient Karim not found — run prisma db seed" }
 $patientId = $patients[0].id
 
@@ -38,7 +39,8 @@ $q = Invoke-RestMethod -Uri "$base/queue" -Method POST -Headers $asstH -Body (@{
 } | ConvertTo-Json)
 Write-Host "[OK] Assistant queued serial #$($q.serial) for $($patients[0].name)"
 
-$doc = Login @{ phone = "+8801711000000"; otp = "123456" }
+$null = Invoke-RestMethod -Uri "$base/auth/otp/request" -Method POST -ContentType "application/json" -Body (@{ phone = "+8801711000000" } | ConvertTo-Json)
+$doc = Login @{ phone = "+8801711000000"; otp = "123456"; bmdc = "A-54321" }
 $docH = @{ Authorization = "Bearer $($doc.accessToken)"; "Content-Type" = "application/json" }
 $queue = Invoke-RestMethod -Uri "$base/queue?chamberId=$chamberId" -Headers @{ Authorization = $docH.Authorization }
 $seen = $queue | Where-Object { $_.patientId -eq $patientId -or $_.patient.id -eq $patientId }

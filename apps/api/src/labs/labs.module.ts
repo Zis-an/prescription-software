@@ -11,21 +11,12 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { IsDateString, IsOptional, IsString } from "class-validator";
-import { Prisma, Role, User } from "@prisma/client";
+import { Role, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { patientWhereFor } from "../patients/patient-access";
 import { PrismaService } from "../prisma/prisma.service";
-
-const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
-  p.owner_doctor_id = ${doctorId}
-  OR EXISTS (SELECT 1 FROM prescriptions r WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId})
-  OR EXISTS (
-    SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
-    WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
-  )
-)`;
 
 class CreateLabDto {
   @IsString() name!: string;
@@ -117,12 +108,6 @@ class LabsController {
   }
 
   private async assertPatient(user: User, patientId: string) {
-    if (user.role === Role.DOCTOR) {
-      const own = await this.prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT p.id FROM patients p WHERE p.id = ${patientId} AND ${minePatient(user.id)}`;
-      if (!own.length) throw new NotFoundException("Patient not found");
-      return;
-    }
     const patient = await this.prisma.patient.findFirst({
       where: { AND: [{ id: patientId }, patientWhereFor(user)] },
       select: { id: true },

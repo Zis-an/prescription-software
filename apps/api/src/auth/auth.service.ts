@@ -13,6 +13,7 @@ import {
 import { ensurePlanCatalog } from "../billing/plan-catalog";
 import { DEFAULT_CHAMBER_NAME, FREE_PLAN_ID, inviteCode } from "../billing/plan-features";
 import { hashCheckoutToken, newCheckoutToken } from "../billing/sslcommerz";
+import { attachMissingClinic } from "../common/clinic-scope";
 import { RateLimiter } from "../common/rate-limit";
 import { PrismaService } from "../prisma/prisma.service";
 import { BmdcService } from "./bmdc.service";
@@ -70,7 +71,7 @@ export class AuthService {
 
     // OTP is bound to the account phone. Looking up by email OR phone let a
     // caller pair a victim email with an attacker phone + OTP.
-    const user = dto.otp
+    let user = dto.otp
       ? dto.phone
         ? await this.prisma.user.findFirst({
             where: {
@@ -147,6 +148,7 @@ export class AuthService {
 
     try {
       // Store signup creates the doctor immediately (PENDING plan) — allow login so they can open Profile.
+      user = await attachMissingClinic(this.prisma, user);
       await assertClinicSubscriptionAllowsLogin(this.prisma, user);
     } catch (err) {
       const msg = err instanceof BadRequestException ? err.message : "Subscription inactive";

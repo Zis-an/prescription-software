@@ -190,7 +190,7 @@ class QueueScreenController {
   /** No login, like the screen itself, so it only ever says "the queue changed". */
   @Get(":key/events")
   async events(@Param("key") key: string, @Res() res: Response) {
-    this.realtime.stream(res, [topic.chamber(await this.queue.screenChamber(key))], { only: ["queue"] });
+    this.realtime.stream(res, [topic.chamber(await this.queue.openScreenChamber(key))], { only: ["queue"] });
   }
 
   @Get(":key")
@@ -207,7 +207,7 @@ class QueueScreenController {
   @Get(":key/video/:file")
   async video(@Param("key") key: string, @Param("file") file: string, @Res() res: Response) {
     if (!VIDEO_FILE.test(file)) throw new NotFoundException("Video not found");
-    const root = videoDir(await this.queue.screenChamber(key));
+    const root = videoDir(await this.queue.openScreenChamber(key));
     res.setHeader("Cache-Control", "private, max-age=604800, immutable");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.sendFile(file, { root }, (e) => {

@@ -188,9 +188,11 @@ export function AppShell() {
           <NavLink to="/rx-editor" className={({ isActive }) => (isActive ? "active" : "")}>
             {tr("navRxEditor")}
           </NavLink>
-          <NavLink to="/queue" className={({ isActive }) => (isActive ? "active" : "")}>
-            {tr("navQueue")}
-          </NavLink>
+          {org.tourMode || org.features.queue !== false ? (
+            <NavLink to="/queue" className={({ isActive }) => (isActive ? "active" : "")}>
+              {tr("navQueue")}
+            </NavLink>
+          ) : null}
           {org.tourMode || org.features.appointments !== false ? (
             <NavLink to="/appointments" className={({ isActive }) => (isActive ? "active" : "")}>
               {tr("navAppointments")}

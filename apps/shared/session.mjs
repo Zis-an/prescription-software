@@ -12,7 +12,12 @@ const REST_MS = 5_000;
 export function createSession({ app, tokenKey, apiBase, onSignedOut }) {
   const untilKey = `${tokenKey}.until`;
   const endedKey = `${tokenKey}.ended`;
-  const store = globalThis.localStorage;
+  const memory = new Map();
+  const store = globalThis.localStorage ?? {
+    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => memory.set(key, String(value)),
+    removeItem: (key) => memory.delete(key),
+  };
   const desktop = () => (globalThis.window?.clinicalOSDesktop?.sessionTokenGet ? globalThis.window.clinicalOSDesktop : null);
   let asking = null;
   let failedAt = 0;

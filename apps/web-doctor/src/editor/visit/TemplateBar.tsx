@@ -156,6 +156,7 @@ export const TemplateBar = observer(function TemplateBar() {
                     >
                       Replace
                     </button>
+                    {itemsOpen ? (
                     <button
                       type="button"
                       className="rxe-link"
@@ -168,6 +169,7 @@ export const TemplateBar = observer(function TemplateBar() {
                     >
                       {r.t.owner === "mine" ? "Edit" : "Edit a copy"}
                     </button>
+                    ) : null}
                   </span>
                 </li>
               );

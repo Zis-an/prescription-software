@@ -9,6 +9,7 @@ import { FormTab } from "../sections/specialties/forms/FormTab";
 import { useEditor } from "../store/context";
 import type { RxDocument } from "../store/RxDocument";
 import { allowedContent, leftOutText } from "../../catalog/blocklist";
+import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
 import { contentFromPast } from "../visit/pastVisit";
 import { useDoctorGroups } from "../../groups/store";
@@ -140,7 +141,7 @@ export const SectionPanel = observer(function SectionPanel() {
         <span className="rxe-muted">
           {count} {count === 1 ? "item" : "items"}
         </span>
-        {tab !== "groups" && !open.form && !mod.def.noGroups && count > 0 && (
+        {tab !== "groups" && !open.form && !mod.def.noGroups && count > 0 && getOrgPublicCached().features.doctorItems !== false && (
           <button
             type="button"
             className="rxe-link"

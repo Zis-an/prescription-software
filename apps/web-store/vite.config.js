@@ -17,5 +17,16 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    host: "127.0.0.1",
+    port: 5180,
+    proxy: {
+      "/api": {
+        target: devApi,
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api/, ""),
+      },
+    },
+  },
   build: { outDir: "dist", emptyOutDir: true },
 });

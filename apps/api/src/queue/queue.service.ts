@@ -533,6 +533,7 @@ export class QueueService {
 
   /** Keeps an uploaded video for the chamber's screen. It shows once the setup that lists it is saved. */
   async addVideo(user: User, chamberId: string, path: string) {
+    assertFeature(await loadEffectiveOrgControls(this.prisma, user), "queueScreen", "The queue display is locked by Super Admin or your clinic plan");
     await this.assertChamberAccess(user, chamberId);
     return { src: await keepVideo(chamberId, path) };
   }
@@ -577,6 +578,13 @@ export class QueueService {
   /** The chamber a screen link belongs to. */
   async screenChamber(key: string) {
     return (await this.byKey(key)).chamberId;
+  }
+
+  /** The chamber for a public screen request, after the display lock is checked. */
+  async openScreenChamber(key: string) {
+    const chamberId = await this.screenChamber(key);
+    await this.assertScreenOpen(chamberId);
+    return chamberId;
   }
 
   async screenSetup(key: string) {

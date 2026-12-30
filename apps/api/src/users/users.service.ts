@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { Prisma, Role, User } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
-import { clinicChamberWhere, isPlatformOperator } from "../common/clinic-scope";
+import { assertChambersShareOneClinic, clinicChamberWhere, clinicIdForUserChambers, isPlatformOperator, openClinicForStaff } from "../common/clinic-scope";
 import { COMPANY_ROLES, newReferralCode } from "../company/company.module";
 import { SessionsService } from "../auth/sessions.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -327,6 +327,9 @@ export class UsersService {
     if (companyRole) clinicId = undefined;
     this.assertStaffChamberRequired(dto.role, chamberIds);
     await this.assertChambersAllowed(actor, chamberIds);
+    if (this.staffNeedsChamber(dto.role) && !clinicId) {
+      clinicId = await assertChambersShareOneClinic(this.prisma, chamberIds);
+    }
     await this.assertContactAvailable({ email: dto.email, phone: dto.phone });
 
     let user;
@@ -367,6 +370,10 @@ export class UsersService {
       });
     } catch (err) {
       this.mapUniqueConflict(err);
+    }
+    if (user && this.staffNeedsChamber(user.role) && !user.clinicId) {
+      const clinicIdOpened = await openClinicForStaff(this.prisma, user);
+      user = { ...user, clinicId: clinicIdOpened };
     }
 
     const { passwordHash: _, ...safe } = user;
@@ -425,6 +432,12 @@ export class UsersService {
     if (chamberIds !== undefined) {
       await this.assertChambersAllowed(actor, chamberIds);
     }
+    let clinicId = existing.clinicId;
+    if (this.staffNeedsChamber(nextRole) && !clinicId) {
+      clinicId = chamberIds?.length
+        ? await assertChambersShareOneClinic(this.prisma, chamberIds)
+        : await clinicIdForUserChambers(this.prisma, id);
+    }
     if (this.staffNeedsChamber(nextRole)) {
       if (chamberIds !== undefined) {
         if (actor.role === Role.DOCTOR) {
@@ -467,6 +480,7 @@ export class UsersService {
             bmdcNumber: dto.bmdcNumber,
             specialty: dto.specialty?.trim() || undefined,
             isActive: dto.isActive,
+            ...(clinicId && clinicId !== existing.clinicId ? { clinicId } : {}),
             ...(passwordHash ? { passwordHash } : {}),
             ...(isPlatformOperator(actor) && dto.companyManager !== undefined
               ? { companyManager: nextRole === Role.SALES ? dto.companyManager : false }
@@ -528,6 +542,10 @@ export class UsersService {
       });
     } catch (err) {
       this.mapUniqueConflict(err);
+    }
+    if (user && this.staffNeedsChamber(user.role) && !user.clinicId) {
+      const clinicIdOpened = await openClinicForStaff(this.prisma, user);
+      user = { ...user, clinicId: clinicIdOpened };
     }
     // A new password or a lock signs the person out on every device.
     if (passwordHash || dto.isActive === false) await this.sessions.closeAll(id);

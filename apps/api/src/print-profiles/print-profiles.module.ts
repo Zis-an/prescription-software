@@ -372,7 +372,15 @@ export class PrintProfilesController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN, Role.SUPER_ADMIN)
 export class AdminPrintProfilesController {
-  constructor(private readonly profiles: PrintProfilesService) {}
+  constructor(
+    private readonly profiles: PrintProfilesService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  private async assertOpen(user: User) {
+    if (user.role === Role.SUPER_ADMIN) return;
+    assertFeature(await loadEffectiveOrgControls(this.prisma, user), "printProfiles", "Print profiles are locked by Super Admin or the clinic plan");
+  }
 
   @Get()
   chamber(@Req() req: { user: User }, @Query("chamberId") chamberId?: string) {
@@ -380,12 +388,14 @@ export class AdminPrintProfilesController {
   }
 
   @Put("default")
-  set(@Req() req: { user: User }, @Body() dto: SetChamberDefaultDto) {
+  async set(@Req() req: { user: User }, @Body() dto: SetChamberDefaultDto) {
+    await this.assertOpen(req.user);
     return this.profiles.setChamberDefault(req.user, dto);
   }
 
   @Delete("default")
-  clear(@Req() req: { user: User }, @Query("chamberId") chamberId?: string) {
+  async clear(@Req() req: { user: User }, @Query("chamberId") chamberId?: string) {
+    await this.assertOpen(req.user);
     return this.profiles.clearChamberDefault(req.user, chamberId ?? "");
   }
 }
@@ -395,7 +405,18 @@ export class AdminPrintProfilesController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN, Role.SUPER_ADMIN)
 export class AdminDoctorPrintProfilesController {
-  constructor(private readonly profiles: PrintProfilesService) {}
+  constructor(
+    private readonly profiles: PrintProfilesService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  private async assertOpen(user: User, doctorId: string) {
+    if (user.role === Role.SUPER_ADMIN) return;
+    await this.profiles.actingFor(user, doctorId);
+    const doctor = await this.prisma.user.findUnique({ where: { id: doctorId } });
+    if (!doctor) return;
+    assertFeature(await loadEffectiveOrgControls(this.prisma, doctor), "printProfiles", "Print profiles are locked by Super Admin or the clinic plan");
+  }
 
   @Get("context")
   async context(@Req() req: { user: User }, @Param("doctorId") doctorId: string) {
@@ -412,6 +433,7 @@ export class AdminDoctorPrintProfilesController {
 
   @Post()
   async create(@Req() req: { user: User }, @Param("doctorId") doctorId: string, @Body() dto: CreatePrintProfileDto) {
+    await this.assertOpen(req.user, doctorId);
     const actor = await this.profiles.actingFor(req.user, doctorId);
     await this.profiles.assertAdminChamber(req.user, dto.chamberId);
     const p = await this.profiles.create(actor, dto);
@@ -431,6 +453,7 @@ export class AdminDoctorPrintProfilesController {
     @Param("id") id: string,
     @Body() dto: UpdatePrintProfileDto,
   ) {
+    await this.assertOpen(req.user, doctorId);
     const { actor } = await this.profiles.adminProfile(req.user, doctorId, id);
     const p = await this.profiles.update(actor, id, dto);
     await this.profiles.record(req.user, "update", p);
@@ -439,6 +462,7 @@ export class AdminDoctorPrintProfilesController {
 
   @Post(":id/default")
   async setDefault(@Req() req: { user: User }, @Param("doctorId") doctorId: string, @Param("id") id: string) {
+    await this.assertOpen(req.user, doctorId);
     const { actor } = await this.profiles.adminProfile(req.user, doctorId, id);
     const p = await this.profiles.setDefault(actor, id);
     await this.profiles.record(req.user, "default", p);
@@ -447,6 +471,7 @@ export class AdminDoctorPrintProfilesController {
 
   @Delete(":id")
   async remove(@Req() req: { user: User }, @Param("doctorId") doctorId: string, @Param("id") id: string) {
+    await this.assertOpen(req.user, doctorId);
     const { actor, profile } = await this.profiles.adminProfile(req.user, doctorId, id);
     const done = await this.profiles.remove(actor, id);
     await this.profiles.record(req.user, "delete", profile);

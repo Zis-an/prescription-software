@@ -63,7 +63,15 @@ class Pictures {
   add(el: HTMLImageElement | SVGSVGElement, w: number, h: number): Promise<number> {
     const key = `${el instanceof HTMLImageElement ? el.src : el.outerHTML}|${w.toFixed(1)}x${h.toFixed(1)}`;
     let n = this.seen.get(key);
-    if (!n) this.seen.set(key, (n = draw(el, w, h).then((url) => this.list.push(url) - 1)));
+    if (!n) {
+      this.seen.set(
+        key,
+        (n = draw(el, w, h).then(
+          (url) => this.list.push(url) - 1,
+          () => -1,
+        )),
+      );
+    }
     return n;
   }
 }
@@ -87,9 +95,7 @@ async function draw(el: HTMLImageElement | SVGSVGElement, w: number, h: number):
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
     scale = (el.matches(".pp-qr, .pp-barcode-svg") ? CODE_DPI : PHOTO_DPI) / 96;
   }
-  await img.decode().catch(() => {
-    throw new Error("A picture could not be added to the PDF. Check the logo and signature in the print profile.");
-  });
+  await img.decode();
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -149,7 +155,14 @@ class PageReader {
     if (r.width < 0.5 || r.height < 0.5 || (el instanceof HTMLImageElement && !el.naturalWidth)) return;
     const item: Item = { k: "p", x: this.x(r.left), y: this.y(r.top), w: pt(r.width), h: pt(r.height), o, n: 0 };
     this.items.push(item);
-    this.waits.push(this.pictures.add(el, r.width, r.height).then((n) => (item.n = n)));
+    this.waits.push(
+      this.pictures.add(el, r.width, r.height).then((n) => {
+        if (n < 0) {
+          const at = this.items.indexOf(item);
+          if (at >= 0) this.items.splice(at, 1);
+        } else item.n = n;
+      }),
+    );
   }
 
   private background(r: DOMRect, cs: CSSStyleDeclaration, o: number) {

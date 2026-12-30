@@ -343,7 +343,12 @@ class ReleasesController {
     },
     @Body() dto: RegisterFeedDto
   ) {
-    const fileName = safeUpdateFileName(dto.fileName);
+    let fileName: string;
+    try {
+      fileName = safeUpdateFileName(dto.fileName);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : "Invalid file name");
+    }
     const root = ensureDesktopUpdateRoot();
     const abs = join(root, fileName);
     if (!existsSync(abs)) {

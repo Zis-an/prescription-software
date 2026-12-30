@@ -121,7 +121,7 @@ const BN = {
   Search: "খুঁজুন",
   Save: "সেভ",
   Cancel: "বাতিল",
-  Apply: "খুঁজুন",
+  Apply: "প্রয়োগ",
   Reset: "রিসেট",
   Filter: "ফিল্টার",
   Lock: "লক",

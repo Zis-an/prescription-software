@@ -555,6 +555,9 @@ class SyncController {
     const p = op.payload || {};
     switch (op.type) {
       case "patient.upsert": {
+        if (!controls.patientRegisterEnabled) {
+          throw new Error("Patient registration is temporarily locked by Super Admin or your clinic plan");
+        }
         const id = String(p.id || "");
         const ownerDoctorId = await this.ownerDoctorForSync(user, p.ownerDoctorId);
         // Only overwrite array fields when the client explicitly sends them —
@@ -633,6 +636,9 @@ class SyncController {
         return { patientId: created.id };
       }
       case "queue.upsert": {
+        if (!controls.queueEnabled) {
+          throw new Error("The queue is temporarily locked by Super Admin or your clinic plan");
+        }
         const chamberId = String(p.chamberId || "");
         const patientId = String(p.patientId || "");
         if (!chamberId || !patientId) throw new Error("queue.upsert requires chamberId + patientId");
@@ -791,6 +797,9 @@ class SyncController {
         return { chamberId: touched };
       }
       case "prescription.sign": {
+        if (!controls.prescriptionSignEnabled) {
+          throw new Error("Prescription signing is temporarily locked by Super Admin or your clinic plan");
+        }
         const patientId = String(p.patientId || "");
         // Always bind signed Rx to the authenticated doctor (ignore spoofed payload doctorId)
         const doctorId = actorId;

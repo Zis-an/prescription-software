@@ -28,6 +28,7 @@ import { Role, SubscriptionStatus, User } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
+import { isPlatformOperator } from "../common/clinic-scope";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { remember } from "../common/shared-cache";
@@ -206,8 +207,11 @@ class BillingController {
 
   @Get("subscriptions")
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.SUPER_ADMIN, Role.BILLING)
-  async listSubscriptions(@Query("status") status?: string) {
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.BILLING)
+  async listSubscriptions(@Req() req: { user: User }, @Query("status") status?: string) {
+    if (req.user.role === Role.ADMIN && !isPlatformOperator(req.user)) {
+      throw new BadRequestException("Clinic admin cannot open company billing");
+    }
     await this.checkout.reconcilePaidSubscriptions();
     const st = status?.toUpperCase();
     const where =
@@ -242,12 +246,15 @@ class BillingController {
 
   @Post("subscriptions/:id/activate")
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.SUPER_ADMIN, Role.BILLING)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.BILLING)
   async activate(
     @Req() req: { user: User },
     @Param("id") id: string,
     @Body() dto: ActivateDto
   ) {
+    if (req.user.role === Role.ADMIN && !isPlatformOperator(req.user)) {
+      throw new BadRequestException("Clinic admin cannot confirm a payment");
+    }
     const sub = await this.prisma.subscription.findUnique({
       where: { id },
       include: { plan: true, clinic: true },

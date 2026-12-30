@@ -100,6 +100,10 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
   };
 
   const remove = () => {
+    if (getOrgPublicCached().features.doctorItems === false) {
+      toast("Templates, groups, and My items are locked by the administrator", "err");
+      return;
+    }
     if (!init.id || !window.confirm(`Delete the ${kind} “${init.name}”?`)) return;
     deleteGroup(init.id);
     toast(`“${init.name}” deleted`, "ok");
@@ -120,7 +124,7 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
       footer={
         <>
           <span className="rxe-muted">{n ? `Keeps: ${summary(content)}` : `Add the items this ${kind} should hold.`}</span>
-          {editing && (
+          {editing && getOrgPublicCached().features.doctorItems !== false && (
             <button type="button" className="rxe-link is-danger" onClick={remove}>
               Delete {asTemplate ? "template" : "group"}
             </button>

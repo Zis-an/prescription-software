@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. Merged Rx editor front, Save as PDF, and waiting-room videos.
+Last updated: 2026-12-30. System bug fixes for drafts, clinic login, locks, billing, and PDF.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -61,6 +61,15 @@ No migration, seed or setting is needed. Deploy the API with the doctor panel: i
 - [ ] Have a doctor check the 27 new pictures and their labels before clinics use them, above all the dermatomes, brain and pregnancy.
 - [ ] Print a prescription with 15 or more medicines on the clinic's own pad and on blank paper: 2 or more pages, each with header, patient, page number and footer in place, and no empty page at the end. On a pad, load enough pads.
 - [ ] Add a picture with two marks, print it on the clinic's own A5 or A4 pad, save, and reopen the prescription.
+
+### System bug fixes — drafts, clinic login, locks, billing, PDF
+
+No migration. Rebuild the API, then the doctor, admin, and store panels. The API Docker image is `node:20.19-alpine`. A host Node older than 20.19 cannot load `fontkit` 3.
+
+- [ ] Rebuild and publish the API, doctor panel, admin panel, and store panel together.
+- [ ] Confirm a doctor created from Admin Users can sign in, and that a doctor with no clinic on the account is repaired at login.
+- [ ] Confirm Company billing opens for platform Admin and Billing, and that a held payment can be approved there.
+- [ ] Save a prescription as PDF when the print profile uses a remote logo that does not send CORS headers: the PDF still downloads, without that picture.
 
 ### Rx editor front and Save as PDF — `feat/rx-editor-front-ui`
 
