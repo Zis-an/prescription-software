@@ -19,7 +19,7 @@ export type VisitFeeReceipt = {
   voidReason: string | null;
   paidAt: string;
   serial: number | null;
-  patient: { id: string; name: string; phone?: string | null };
+  patient: { id: string; name: string; phone?: string | null; ageYears?: number | null; sex?: string | null };
   chamber: { id: string; name: string; address?: string | null; phone?: string | null };
   doctor: { id: string; fullName: string; bmdcNumber?: string | null; specialty?: string | null };
   collectedBy: { id: string; fullName: string; role: string };
@@ -91,6 +91,8 @@ export const collectFee = (body: {
   tenderedBdt: number;
   note?: string;
 }) => request<VisitFeeReceipt>("/visit-fees/collect", post(body));
+
+export const getReceipt = (id: string) => request<VisitFeeReceipt>(`/visit-fees/receipts/${encodeURIComponent(id)}`);
 
 export const listReceipts = (from: string, to: string, chamberId?: string) => {
   const q = new URLSearchParams({ from, to, status: "ALL" });
