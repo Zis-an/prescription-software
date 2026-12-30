@@ -67,6 +67,17 @@ export const NAV_GROUP = {
 
 const BN = {
   "Clinical OS Admin": "ক্লিনিক্যাল ওএস অ্যাডমিন",
+  "Clinical OS": "ক্লিনিক্যাল ওএস",
+  "Bangladesh · Clinic operations": "বাংলাদেশ · ক্লিনিক পরিচালনা",
+  "Every clinic. One control room.": "প্রতিটি ক্লিনিক। একটি নিয়ন্ত্রণ কক্ষ।",
+  "Role-based access": "ভূমিকা অনুযায়ী প্রবেশ",
+  "Clinic locks": "ক্লিনিক লক",
+  "Login help": "লগইন সাহায্য",
+  "Admin tools change clinic settings. Use only the account issued for your work.":
+    "অ্যাডমিন টুল ক্লিনিক সেটিংস বদলায়। শুধু আপনার কাজের জন্য দেওয়া অ্যাকাউন্ট ব্যবহার করুন।",
+  "Admin sign-in": "অ্যাডমিন সাইন ইন",
+  "Use the email and password for this panel.": "এই প্যানেলের ইমেইল ও পাসওয়ার্ড ব্যবহার করুন।",
+  "Product introduction": "পণ্য পরিচিতি",
   "Sign in with your work email. The menu then shows only the pages for your job.":
     "কাজের ইমেইল দিয়ে সাইন ইন করুন। এরপর মেনুতে শুধু আপনার কাজের পাতাগুলো দেখাবে।",
   "How to sign in": "কীভাবে সাইন ইন করবেন",

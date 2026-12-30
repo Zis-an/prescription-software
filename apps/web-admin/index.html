@@ -16,24 +16,48 @@
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <div id="login-view" class="login-wrap">
-      <form id="login-form" class="login-card">
+    <div id="login-view" class="login-page">
+      <section class="login-hero" aria-label="Product introduction">
+        <div>
+          <div class="login-brand">
+            <div class="login-brand-mark">
+              <img src="./logo.svg" alt="" width="44" height="44" />
+            </div>
+            <div class="login-brand-text">
+              <strong>Clinical OS</strong>
+              <span>Bangladesh · Clinic operations</span>
+            </div>
+          </div>
+          <h1>Every clinic. One control room.</h1>
+          <p>Sign in with your work email. The menu then shows only the pages for your job.</p>
+          <div class="hero-badges">
+            <span class="hero-badge">Role-based access</span>
+            <span class="hero-badge">Clinic locks</span>
+            <span class="hero-badge">Login help</span>
+            <span class="hero-badge">Activity log</span>
+          </div>
+        </div>
+        <p class="compliance-note">Admin tools change clinic settings. Use only the account issued for your work.</p>
+      </section>
+      <section class="login-panel">
         <div class="lang-switch login-lang" role="group" aria-label="Language">
           <button type="button" data-lang="en" class="lang-btn">EN</button>
           <button type="button" data-lang="bn" class="lang-btn">বাংলা</button>
         </div>
-        <h1>Clinical OS Admin</h1>
-        <p class="muted">Sign in with your work email. The menu then shows only the pages for your job.
-          <span class="bind-info info-tip" data-info-tip>
-            <button type="button" class="bind-info-btn" aria-expanded="false" aria-controls="login-help" aria-label="How to sign in">i</button>
-            <span id="login-help" class="bind-info-pop" role="note" hidden>Super admin and platform admin can open clinic tools and company work. Sales, agent, call center, support, analytics, and billing see only their own desk. A clinic admin signs in here for that clinic only.</span>
-          </span>
-        </p>
-        <label><span>Email</span><input name="email" type="email" value="superadmin@clinicalos.local" required /></label>
-        <label><span>Password</span><input name="password" type="password" value="SuperAdmin123!" required /></label>
-        <button type="submit">Sign in</button>
-        <p id="login-error" class="error" hidden></p>
-      </form>
+        <form id="login-form" class="login-card">
+          <h2>Admin sign-in</h2>
+          <p class="lede">Use the email and password for this panel.
+            <span class="bind-info info-tip" data-info-tip>
+              <button type="button" class="bind-info-btn" aria-expanded="false" aria-controls="login-help" aria-label="How to sign in">i</button>
+              <span id="login-help" class="bind-info-pop" role="note" hidden>Super admin and platform admin can open clinic tools and company work. Sales, agent, call center, support, analytics, and billing see only their own desk. A clinic admin signs in here for that clinic only.</span>
+            </span>
+          </p>
+          <label><span>Email</span><input name="email" type="email" value="superadmin@clinicalos.local" required autocomplete="username" /></label>
+          <label><span>Password</span><input name="password" type="password" value="SuperAdmin123!" required autocomplete="current-password" /></label>
+          <button type="submit">Sign in</button>
+          <p id="login-error" class="error" hidden></p>
+        </form>
+      </section>
     </div>
 
     <div id="app-view" class="layout" hidden>

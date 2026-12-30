@@ -149,7 +149,8 @@ document.querySelectorAll(".lang-btn").forEach((btn) => {
     syncLangSwitch();
     applyAdminChrome();
     if (!state.user) {
-      paintAdminLang(document.body);
+      // Login copy is static HTML. Reload so EN restores the original wording.
+      location.reload();
       return;
     }
     const active = document.querySelector("aside .nav.active");
