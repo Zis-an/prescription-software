@@ -794,10 +794,11 @@ h1 .pt-muted {
   font-variant-numeric: tabular-nums;
 }
 
-/* Another doctor's row has no buttons: keep its follow-up in line with the others. */
+/* Another doctor's row has no Print: keep its columns in line with the others. */
 @media (min-width: 721px) {
-  .pt-in .pt-rx-open:only-child {
-    padding-right: 151px;
+  .pt-in .pt-rx-do {
+    justify-content: flex-end;
+    min-width: 141px;
   }
 }
 

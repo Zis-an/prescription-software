@@ -71,16 +71,17 @@ export function RxTab({ chart, doctorId, onFollowUp, inDialog = false }: { chart
                     </span>
                   )}
                 </button>
-                {mine && (
-                  <span className="pt-rx-do">
+                <span className="pt-rx-do">
+                  {/* Another doctor's paper is not printed on this doctor's letterhead. */}
+                  {mine && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => void printRx(rx)}>
                       Print
                     </button>
-                    <button type="button" className="btn btn-sm" title="Start a new prescription from this one" onClick={() => onFollowUp(rx)}>
-                      Follow-up
-                    </button>
-                  </span>
-                )}
+                  )}
+                  <button type="button" className="btn btn-sm" title="Start a new prescription from this one" onClick={() => onFollowUp(rx)}>
+                    Follow-up
+                  </button>
+                </span>
               </div>
               {on && (mine ? <Sheet rx={rx} patient={chart.patient} profile={profile} /> : <PlainRx rx={rx} />)}
             </li>
