@@ -18,9 +18,9 @@ import { PickMark } from "../../shared/PickMark";
 import { capitalFirst, focusSelected, readTyped, useSelectOnClick } from "../../shared/searchBox";
 import { formLabel, rxSigBn } from "../format";
 import { normalizeForm, rxLineFromPick } from "../model";
-import { RemarkMenu, remarkText } from "./RemarkMenu";
+import { MedicineSuggestMenu } from "./MedicineSuggestMenu";
+import { remarkText, type PickedMed as RecentMed } from "./RemarkMenu";
 
-type RecentMed = { id?: string; brand: string; generic: string; strength: string; form: string };
 type Hit = RecentMed & { company?: string; priceBdt?: number | null; sponsored?: boolean };
 type Generic = { generic: string; brands: number };
 type Option = { hit?: Hit; typed?: string; generic?: Generic; recent?: RecentMed & { used?: number; sponsored?: boolean } };
@@ -227,7 +227,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
   const isAdded = (m: { brand: string; strength: string }) => placeOf(m) >= 0;
   const noteOf = (m: { brand: string; strength: string }) => remarkText(doc.content.rx[placeOf(m)]);
   const noteButton = (m: RecentMed, id: string, short?: boolean) => (
-    <NoteButton menu={menu} of={m} id={`${id}:${m.brand}|${m.form}|${m.strength}`} name={medName(m)} text={noteOf(m)} short={short} />
+    <NoteButton menu={menu} of={m} id={`${id}:${m.brand}|${m.form}|${m.strength}`} name={medName(m)} text={noteOf(m)} short={short} options />
   );
   const optionAdded = (o: Option) => {
     const m = o.hit ?? o.recent;
@@ -252,7 +252,15 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
     );
   };
 
-  /** For the note menu, which keeps the focus and the list: the medicine's place in Rx, added when needed, or -1. */
+  /** The ✕ on a ticked suggestion. */
+  const remove = (m: RecentMed) => {
+    const at = placeOf(m);
+    if (at < 0) return;
+    doc.removeItem("rx", at);
+    ui.itemRemoved("rx", at);
+  };
+
+  /** For the options menu, which keeps the focus and the list: the medicine's place in Rx, added when needed, or -1. */
   const addForNote = async (m: RecentMed): Promise<number> => {
     if (isAdded(m) || asking.current) return placeOf(m);
     const line = rxLineFromPick({ id: m.id, brand: m.brand, generic: m.generic, form: m.form, strength: m.strength });
@@ -278,7 +286,8 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
       return;
     }
     if (isAdded(line)) {
-      // Never listed twice: the one already there is shown instead.
+      // Never listed twice: the one already there is highlighted below, as in other sections.
+      ui.open("rx", "list", placeOf(line));
       toast(`${[line.brand, line.strength].filter(Boolean).join(" ")} is already added`, "ok");
       focusBox();
       return;
@@ -434,9 +443,9 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
                 onClick={() => choose(o)}
               >
                 {o.hit ? (
-                  <MedLine m={o.hit} added={optionAdded(o)} />
+                  <MedLine m={o.hit} added={optionAdded(o)} onRemove={() => remove(o.hit!)} />
                 ) : o.recent ? (
-                  <MedLine m={o.recent} used={o.recent.used} added={optionAdded(o)} />
+                  <MedLine m={o.recent} used={o.recent.used} added={optionAdded(o)} onRemove={() => remove(o.recent!)} />
                 ) : o.generic ? (
                   <>
                     <span>
@@ -485,7 +494,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
                   title={[m.generic, m.used ? `prescribed ${m.used}×` : ""].filter(Boolean).join(" · ")}
                   onClick={() => void add({ hit: m })}
                 >
-                  <PickMark added={isAdded(m)} />
+                  <PickMark added={isAdded(m)} onRemove={() => remove(m)} />
                   <span>
                     {medName(m)} {m.strength}
                     {m.sponsored && <small className="rxe-sponsored">Sponsored</small>}
@@ -514,18 +523,18 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
           {generics.length > limit && <LoadMore onClick={loadMore}>Load more generics</LoadMore>}
         </div>
       )}
-      {menu.open && <RemarkMenu key={menu.open.key} menu={menu} doc={doc} name={(m) => [medName(m), m.strength].filter(Boolean).join(" ")} find={placeOf} add={addForNote} />}
+      {menu.open && <MedicineSuggestMenu key={menu.open.key} menu={menu} doc={doc} name={(m) => [medName(m), m.strength].filter(Boolean).join(" ")} find={placeOf} add={addForNote} />}
     </div>
   );
 });
 
 const medName = (m: RecentMed) => [formLabel(normalizeForm(m.form)), m.brand].filter(Boolean).join(" ");
 
-function MedLine({ m, used, added }: { m: Hit; used?: number; added: boolean }) {
+function MedLine({ m, used, added, onRemove }: { m: Hit; used?: number; added: boolean; onRemove: () => void }) {
   return (
     <>
       <span>
-        {added && <PickMark added />}
+        {added && <PickMark added onRemove={onRemove} />}
         <strong>{medName(m)}</strong> {m.strength}
         {m.sponsored && <small className="rxe-sponsored">Sponsored</small>}
       </span>

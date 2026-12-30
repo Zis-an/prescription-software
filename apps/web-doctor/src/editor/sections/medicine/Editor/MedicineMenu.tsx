@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DoseGuide } from "./DoseGuide";
 import { useFitPopover } from "./Pill";
 import { catalogBlocker, isBlocked } from "../../../../catalog/blocklist";
@@ -17,7 +17,7 @@ import { clearDefaultDose, normalizeForm, recentDosesFor, setDefaultDose, unitFo
 import { childDose, childDosePatch, mgPerMl, timesOf } from "../childDose";
 import { commonFor, sameRegimen, type DoseRegimen } from "../dose";
 
-export type MenuTab = "suggest" | "similar" | "generic" | "formats" | "guide";
+export type MenuTab = "suggest" | "similar" | "generic" | "formats" | "guide" | "remarks";
 const TABS: { key: MenuTab; label: string }[] = [
   { key: "suggest", label: "Suggestions" },
   { key: "similar", label: "Similar" },
@@ -63,54 +63,94 @@ export const MedicineMenu = observer(function MedicineMenu({ doc, index, tab, se
       <button type="button" className={`rxe-menu-btn${open ? " is-open" : ""}`} aria-label="Medicine options" aria-expanded={open} title="Suggestions, similar medicines, generic, formats" onClick={() => setTab(open ? null : "suggest")}>
         <span aria-hidden="true">☰</span>
       </button>
-      {tab && <MenuBody doc={doc} index={index} tab={tab} setTab={setTab} close={() => setTab(null)} />}
+      {tab && <CardMenu doc={doc} index={index} tab={tab} setTab={setTab} close={() => setTab(null)} />}
     </span>
   );
 });
 
-const MenuBody = observer(function MenuBody({ doc, index, tab, setTab, close }: { doc: RxDocument; index: number; tab: MenuTab; setTab: (t: MenuTab) => void; close: () => void }) {
-  const { index: catalog } = useCatalog();
+/** The menu under a card's ☰ button. */
+const CardMenu = observer(function CardMenu({ doc, index, tab, setTab, close }: { doc: RxDocument; index: number; tab: MenuTab; setTab: (t: MenuTab) => void; close: () => void }) {
   const pop = useRef<HTMLSpanElement>(null);
   useFitPopover(pop, true, [tab]);
-  const { visit } = useEditor();
   const line = doc.content.rx[index];
   if (!line) return null;
-  const med = catalog ? findMed(catalog, line) : undefined;
-  const set = (patch: Partial<RxLine>) => doc.updateItem("rx", index, { ...patch, confirmed: true });
-  const swap = (m: CatalogMedicine) => {
-    if (isBlocked(m)) return;
-    const form = normalizeForm(m.form);
-    set({ medicineId: m.id, brand: m.brand, generic: m.generic, strength: m.strength, form, ...(form !== line.form ? { unit: unitForForm(form) } : {}) });
-  };
-
+  const change = (patch: Partial<RxLine>) => doc.updateItem("rx", index, { confirmed: true, ...patch });
   return (
     <span ref={pop} className="rxe-pop is-right is-menu" role="dialog" aria-label={`${line.brand} options`}>
+      <MedicineOptions doc={doc} line={line} tab={tab} setTab={setTab} close={close} change={change} swap={(m) => change(swapPatch(line, m))} />
+    </span>
+  );
+});
+
+/** Makes a line another medicine; its dose stays. */
+export function swapPatch(line: RxLine, m: CatalogMedicine): Partial<RxLine> {
+  const form = normalizeForm(m.form);
+  return { medicineId: m.id, brand: m.brand, generic: m.generic, strength: m.strength, form, ...(form !== line.form ? { unit: unitForForm(form) } : {}) };
+}
+
+/**
+ * The tabs of the ☰ menu, for a medicine in Rx or one still in the search list
+ * (MedicineSuggestMenu.tsx), where `remarks` adds a When & remarks tab.
+ */
+export const MedicineOptions = observer(function MedicineOptions({
+  doc,
+  line,
+  tab,
+  setTab,
+  close,
+  change,
+  swap: swapTo,
+  remarks,
+}: {
+  doc: RxDocument;
+  line: RxLine;
+  tab: MenuTab;
+  setTab: (t: MenuTab) => void;
+  close: () => void;
+  /** Writes to the line; it counts as confirmed unless the patch says otherwise. */
+  change: (patch: Partial<RxLine>) => void;
+  /** Another brand, strength or form was chosen. */
+  swap: (m: CatalogMedicine) => void;
+  remarks?: ReactNode;
+}) {
+  const { index: catalog } = useCatalog();
+  const { visit } = useEditor();
+  const med = catalog ? findMed(catalog, line) : undefined;
+  const swap = (m: CatalogMedicine) => {
+    if (!isBlocked(m)) swapTo(m);
+  };
+  const tabs = remarks ? [...TABS, { key: "remarks" as const, label: "When & remarks" }] : TABS;
+
+  return (
+    <>
       <span className="rxe-menu-tabs" role="tablist">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "is-on" : ""} onClick={() => setTab(t.key)}>
             {t.label}
           </button>
         ))}
       </span>
       <span className="rxe-menu-body">
-        {tab === "suggest" && <Suggestions line={line} apply={(r) => { set({ ...r, doseSource: "manual" }); close(); }} />}
+        {tab === "suggest" && <Suggestions line={line} apply={(r) => { change({ ...r, doseSource: "manual" }); close(); }} />}
         {tab === "similar" && <Similar catalog={catalog} line={line} onPick={(m) => { swap(m); close(); }} />}
         {tab === "generic" && <Generic catalog={catalog} line={line} med={med} />}
-        {tab === "formats" && <Formats catalog={catalog} line={line} onPick={(m) => { swap(m); close(); }} onForm={(form) => set({ form, unit: unitForForm(form) })} />}
+        {tab === "formats" && <Formats catalog={catalog} line={line} onPick={(m) => { swap(m); close(); }} onForm={(form) => change({ form, unit: unitForForm(form) })} />}
         {tab === "guide" && (
           <DoseGuide
             doc={doc}
-            index={index}
+            line={line}
+            change={change}
             close={close}
-            calculator={<ChildDose line={line} weightKg={formPatient(visit.patient, doc.content).weightKg} apply={(p) => { set({ ...p, doseSource: "manual" }); close(); }} />}
+            calculator={<ChildDose line={line} weightKg={formPatient(visit.patient, doc.content).weightKg} apply={(p) => { change({ ...p, doseSource: "manual" }); close(); }} />}
           />
         )}
+        {tab === "remarks" && remarks}
       </span>
       <span className="rxe-menu-foot">
         Manufacturer: <strong>{med?.company || "—"}</strong>
         {med?.priceBdt != null && <span className="rxe-muted"> · ৳{med.priceBdt}</span>}
       </span>
-    </span>
+    </>
   );
 });
 

@@ -4,6 +4,7 @@ import type { TermSection } from "../../../../catalog/search";
 import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import { ItemRows } from "../../shared/ItemRows";
 import { fixedOptions, PickInput } from "../../shared/PickInput";
 import { TeethPicker } from "../../specialties/dentistry/TeethPicker";
@@ -50,6 +51,7 @@ export const OnExaminationEditor = observer(function OnExaminationEditor(props: 
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
         onAdd={add}
+        onRemove={(s) => removeListed(doc, ui, "oe", make(s))}
         notes={noteTarget(doc, "oe", "oe", make, add)}
       />
       <ItemRows

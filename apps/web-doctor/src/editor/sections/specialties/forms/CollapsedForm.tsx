@@ -205,6 +205,9 @@ const Drugs = observer(function Drugs({ block, title, sheet, cell, set }: { bloc
   const patient = formPatient(visit.patient, doc.content);
   const filled = filledRepeats(block.fields, sheet);
   const names = filled.map((n) => val(sheet, `${prefix}${n}name`));
+  const remove = (n: number) => {
+    for (const [id, v] of Object.entries(withoutRepeat(block.fields, sheet, n))) set(id, v);
+  };
   const box = (n: number, part: string, placeholder: string) => {
     const f = block.fields.find((x) => x.nth === n && x.part === part)!;
     return <Control field={{ ...f, placeholder }} label={`${f.label} of ${val(sheet, `${prefix}${n}name`)}`} {...cell(f)} />;
@@ -225,9 +228,7 @@ const Drugs = observer(function Drugs({ block, title, sheet, cell, set }: { bloc
                 className="rxe-icon-btn is-remove"
                 aria-label={`Remove ${val(sheet, `${prefix}${n}name`)}`}
                 title="Remove"
-                onClick={() => {
-                  for (const [id, v] of Object.entries(withoutRepeat(block.fields, sheet, n))) set(id, v);
-                }}
+                onClick={() => remove(n)}
               >
                 ×
               </button>
@@ -249,6 +250,11 @@ const Drugs = observer(function Drugs({ block, title, sheet, cell, set }: { bloc
             const n = Math.max(0, ...filled) + 1;
             set(`${prefix}${n}name`, name);
             set(`${prefix}${n}generic`, m.generic);
+          }}
+          onRemove={(m) => {
+            const name = drugItemLabel(m).trim().toLowerCase();
+            const n = filled.find((x) => val(sheet, `${prefix}${x}name`).trim().toLowerCase() === name);
+            if (n != null) remove(n);
           }}
         />
       ) : (

@@ -18,13 +18,19 @@ export function useFloat(ref: RefObject<HTMLElement | null>, anchor: RefObject<H
       if (fit) el.style.minWidth = `${a.width}px`;
       const { offsetHeight: h, offsetWidth: w } = el;
       const up = a.bottom + GAP + h > window.innerHeight && a.top - GAP - h > 0;
-      el.style.top = `${up ? a.top - GAP - h : a.bottom + GAP}px`;
+      const top = up ? a.top - GAP - h : a.bottom + GAP;
+      // A menu with no room on either side covers its button; a list must not cover its input.
+      el.style.top = `${fit ? top : Math.max(GAP, Math.min(top, window.innerHeight - h - GAP))}px`;
       el.style.left = `${Math.max(GAP, Math.min(alignRight ? a.right - w : a.left, window.innerWidth - w - GAP))}px`;
     };
     place();
+    // Its own content may change height without its parent rendering again.
+    const size = new ResizeObserver(place);
+    size.observe(el);
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
     return () => {
+      size.disconnect();
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };

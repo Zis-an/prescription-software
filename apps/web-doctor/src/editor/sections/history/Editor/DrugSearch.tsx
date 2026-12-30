@@ -37,8 +37,10 @@ export function drugItemLabel(m: DrugPick): string {
  * doctor's most used medicines. Enter
  * adds the highlighted medicine, or the text as typed; the search stays, selected.
  */
-export const DrugSearch = observer(function DrugSearch({ onAdd, added, notes, bare = false, prescribing = false, label = "Search a medicine the patient takes", placeholder = "Type a medicine the patient takes (brand or generic), e.g. amlodipine" }: {
+export const DrugSearch = observer(function DrugSearch({ onAdd, onRemove, added, notes, bare = false, prescribing = false, label = "Search a medicine the patient takes", placeholder = "Type a medicine the patient takes (brand or generic), e.g. amlodipine" }: {
   onAdd: (m: DrugPick) => void;
+  /** Takes a ticked medicine out again (the ✕ on it). */
+  onRemove: (m: DrugPick) => void;
   /** Labels already in the drug history: their suggestions show ticked. */
   added: string[];
   /** Notes can be chosen on a suggestion. */
@@ -210,7 +212,7 @@ export const DrugSearch = observer(function DrugSearch({ onAdd, added, notes, ba
               ) : (
                 <>
                   <span>
-                    {isAdded(o) && <PickMark added />}
+                    {isAdded(o) && <PickMark added onRemove={() => onRemove(o)} />}
                     <strong>{[formLabel(normalizeForm(o.form)), o.brand].filter(Boolean).join(" ")}</strong> {o.strength}
                     {o.sponsored && <small className="rxe-sponsored">Sponsored</small>}
                   </span>
@@ -230,7 +232,7 @@ export const DrugSearch = observer(function DrugSearch({ onAdd, added, notes, ba
             {quick.map((m) => (
               <span key={`${m.brand}|${m.form}|${m.strength}`} className={notes ? "rxe-chip-pair" : "rxe-chip-solo"}>
                 <button type="button" className={`rxe-chip${isAdded(m) ? " is-added" : ""}`} title={m.generic} onClick={() => add(m)}>
-                  <PickMark added={isAdded(m)} />
+                  <PickMark added={isAdded(m)} onRemove={() => onRemove(m)} />
                   <span>{drugLabel(m)}</span>
                 </button>
                 {noteButton(m, `chip:${drugLabel(m)}`, true)}

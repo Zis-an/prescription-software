@@ -46,6 +46,7 @@ export const FollowUpEditor = observer(function FollowUpEditor(props: SectionEdi
           chipsLabel="Common"
           placeholder="Type a follow-up line, e.g. রিপোর্ট সহ আসবেন"
           onAdd={(s) => !texts.includes(s.label) && doc.setFollowUp({ texts: [...texts, s.label] })}
+          onRemove={(s) => doc.setFollowUp({ texts: texts.filter((t) => t.trim().toLowerCase() !== s.label.trim().toLowerCase()) })}
         />
         {texts.length > 0 && (
           <SortableList wrap ids={[...texts]} onMove={(from, to) => doc.setFollowUp({ texts: moved(texts, from, to) })}>

@@ -6,6 +6,7 @@ import type { TermSection } from "../../../../catalog/search";
 import { AddBox } from "../../shared/AddBox";
 import { ItemRows } from "../../shared/ItemRows";
 import { NoteInput } from "../../shared/NoteInput";
+import { removeListed } from "../../shared/removeListed";
 import type { SectionEditorProps } from "../../types";
 import { formatAdvice } from "../format";
 import { newAdvice } from "../model";
@@ -29,6 +30,7 @@ export const AdviceEditor = observer(function AdviceEditor(props: SectionEditorP
         common={ADV_COMMON}
         placeholder="Type advice in Bangla or English and press Enter"
         onAdd={(s) => ui.open("adv", "list", doc.addItem("adv", newAdvice(s.label, s.labelBn)))}
+        onRemove={(s) => removeListed(doc, ui, "adv", newAdvice(s.label, s.labelBn))}
       />
       <DictateAdvice {...props} />
       <AdviceGroups {...props} />

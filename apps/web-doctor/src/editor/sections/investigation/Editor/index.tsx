@@ -7,6 +7,7 @@ import { invToHistory, defaultInvTicks } from "../../history/transfer";
 import { AddBox } from "../../shared/AddBox";
 import { TransferBar } from "../../shared/TransferBar";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import { ItemRows } from "../../shared/ItemRows";
 import { NoteInput } from "../../shared/NoteInput";
 import { DateCell, fixedOptions, PickInput } from "../../shared/PickInput";
@@ -70,6 +71,7 @@ export const InvestigationEditor = observer(function InvestigationEditor(props: 
         common={INV_COMMON}
         placeholder="Type a test, e.g. CBC, and press Enter"
         onAdd={add}
+        onRemove={(s) => removeListed(doc, ui, "inv", make(s))}
         notes={noteTarget(doc, "inv", "inv", make, add)}
       />
       <ItemRows

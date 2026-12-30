@@ -6,6 +6,7 @@ import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
 import { FieldInputs } from "../../shared/FieldInputs";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import type { Suggestion } from "../../shared/recentTerms";
 import { ItemRows } from "../../shared/ItemRows";
 import type { HxSubType, SectionEditorProps } from "../../types";
@@ -91,6 +92,11 @@ export const HistoryEditor = observer(function HistoryEditor(props: SectionEdito
     open(at);
     return at;
   };
+  const remove = (it: ReturnType<typeof make>) => {
+    // The open line may be the one that goes: stay on its type.
+    setPicked(subType);
+    removeListed(doc, ui, "hx", it);
+  };
   const drugItem = (m: DrugPick) => ({
     ...newHistoryItem("drug", drugItemLabel(m)),
     // Kept so the line can be copied to Rx as the same medicine.
@@ -118,6 +124,7 @@ export const HistoryEditor = observer(function HistoryEditor(props: SectionEdito
         <DrugSearch
           added={doc.content.hx.filter((x) => x.subType === "drug").map((x) => x.label)}
           onAdd={addDrug}
+          onRemove={(m) => remove(drugItem(m))}
           notes={{
             section: "hx.drug",
             item: drugItemLabel,
@@ -138,6 +145,7 @@ export const HistoryEditor = observer(function HistoryEditor(props: SectionEdito
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
         onAdd={add}
+        onRemove={(s) => remove(make(s))}
         notes={noteTarget(doc, "hx", `hx.${subType}`, make, add)}
       />}
       <ItemRows
