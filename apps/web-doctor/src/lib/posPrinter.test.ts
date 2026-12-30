@@ -1,0 +1,71 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { getPrinter, slipHtml, toEscPos, wrapText } from "../../../shared/pos-printer.mjs";
+import { receiptLines, storedReceiptLines, type Visit } from "../../../shared/receipt.mjs";
+
+const picture = (w: number, h: number, black: [number, number][]) => {
+  const px = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (const [x, y] of black) px.set([0, 0, 0, 255], (y * w + x) * 4);
+  return px;
+};
+
+test("a picture becomes ESC/POS raster, without the blank paper around it", () => {
+  const out = toEscPos(picture(16, 5, [[0, 1], [15, 2]]), 16, 5);
+  assert.deepEqual([...out], [
+    0x1b, 0x40, // reset
+    0x1d, 0x76, 0x30, 0, 2, 0, 2, 0, // 2 bytes by 2 rows
+    0x80, 0x00, 0x00, 0x01,
+    0x1b, 0x64, 4, 0x1d, 0x56, 0x42, 0, // feed and cut
+  ]);
+});
+
+test("a long slip goes out in bands the printer can hold", () => {
+  const out = [...toEscPos(picture(8, 300, [[0, 0], [0, 299]]), 8, 300)];
+  const heads = out.flatMap((b, i) => (b === 0x1d && out[i + 1] === 0x76 ? [out[i + 6]] : []));
+  assert.deepEqual(heads, [128, 128, 44]);
+  assert.equal(out.length, 2 + 3 * 8 + 300 + 7);
+});
+
+test("long names wrap, and a word wider than the paper is cut", () => {
+  const measure = (t: string) => t.length;
+  assert.deepEqual(wrapText("Green Life Chamber", 10, measure), ["Green Life", "Chamber"]);
+  assert.deepEqual(wrapText("abcdefghijkl", 5, measure), ["abcde", "fghij", "kl"]);
+  assert.deepEqual(wrapText("", 5, measure), []);
+});
+
+const visit: Visit = {
+  chamber: { name: "Green <Life>", address: "Dhaka" },
+  doctor: { fullName: "Dr. A" },
+  patient: { name: "Rahima", ageYears: 0, sex: "F" },
+  serial: 7,
+  visitDate: "2026-12-30",
+  feeBdt: 1000,
+  discountBdt: 200,
+};
+const text = (v: Visit) => receiptLines(v).map((l) => l.text ?? (l.rule ? "--" : `${l.left}: ${l.right}`));
+const paid = { invoiceNo: "VF-1", status: "ISSUED", feeBdt: 800, tenderedBdt: 1000, changeBdt: 200, paidAt: "2026-12-30T10:00:00Z", collectedBy: { fullName: "Mitu" } };
+
+test("an unpaid visit never prints as a receipt", () => {
+  const t = text(visit);
+  assert.ok(t.includes("VISIT FEE SLIP") && t.includes("NOT PAID") && t.includes("This is not a receipt."));
+  assert.ok(t.includes("Discount: -200 Tk") && t.includes("To pay: 800 Tk") && t.includes("Age / sex: 0y / F"));
+  assert.ok(!t.some((x) => /^PAID|MONEY RECEIPT|Received by/.test(x)));
+});
+
+test("a paid visit prints what was taken; a void one says so", () => {
+  const t = text({ ...visit, receipt: paid });
+  for (const line of ["MONEY RECEIPT", "PAID", "Serial 7", "Receipt no: VF-1", "Visit: 30/12/2026", "Paid: 800 Tk", "Change: 200 Tk", "Received by: Mitu"]) assert.ok(t.includes(line), line);
+  // Another amount was taken than booked: the discount would not add up.
+  assert.ok(!text({ ...visit, receipt: { ...paid, feeBdt: 500 } }).some((x) => x.startsWith("Discount")));
+  const v = text({ ...visit, receipt: { ...paid, status: "VOID", voidReason: "Wrong fee" } });
+  assert.ok(v.includes("VOID: Wrong fee") && v.includes("This is not a receipt.") && !v.includes("Paid: 800 Tk"));
+});
+
+test("the printed page escapes names and fits its paper", () => {
+  const html = slipHtml(storedReceiptLines({ ...visit, ...paid, serial: 7 }), "58");
+  assert.ok(html.includes("Green &lt;Life&gt;") && html.includes("width:48mm"));
+});
+
+test("without a saved choice the computer's printer is used", () => {
+  assert.deepEqual(getPrinter(), { paper: "80", method: "system", slow: false });
+});
