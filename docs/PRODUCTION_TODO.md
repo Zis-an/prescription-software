@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. Admin modal spacing, Analytics cards, and activity-log retention.
+Last updated: 2026-12-30. Admin page spacing and preset upload panel.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -19,6 +19,7 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 - [ ] Rebuild and publish the admin panel again so everyday page names, the Dashboard **Do this next** list, role-only menus, and whole-panel **EN / বাংলা** are live. No database migration.
 - [ ] Rebuild and publish the admin panel so the login screen uses the doctor-style split layout, with **EN / বাংলা** in the sign-in card header. No database migration.
 - [ ] Rebuild and publish the admin panel and the API so modal forms have proper spacing, Analytics uses summary cards, and the activity log cleanup runs. No database migration. Leave `AUDIT_RETENTION` unset so cleanup stays on.
+- [ ] Rebuild and publish the admin panel so company pages keep space above the search box and Upload preset lists has a visible border. No database migration.
 
 
 ### Redis, live updates and sessions — [PR #25](https://github.com/Zis-an/prescription-software/pull/25) and cache fixes (`7ee2adc`)
