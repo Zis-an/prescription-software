@@ -40,15 +40,22 @@ const CHART_MAX = 300;
 const SIGNED = ["SIGNED", "SUPERSEDED"] as const;
 
 /**
- * A doctor's own patients: registered by them, prescribed for by them, or
- * given a serial in one of their chambers. `p` is the patients table.
+ * A doctor's own patients: registered by them, prescribed for by them, booked
+ * with them, or given a serial in a chamber no other doctor uses. A serial does
+ * not name its doctor, so in a shared chamber it does not make a patient theirs.
+ * `p` is the patients table.
  */
 const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
   p.owner_doctor_id = ${doctorId}
   OR EXISTS (SELECT 1 FROM prescriptions r WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId})
+  OR EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.doctor_id = ${doctorId} AND a.status <> 'cancelled')
   OR EXISTS (
     SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
     WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
+      AND NOT EXISTS (
+        SELECT 1 FROM user_chambers o JOIN users u ON u.id = o.user_id
+        WHERE o.chamber_id = q.chamber_id AND o.user_id <> ${doctorId} AND u.role = 'DOCTOR'
+      )
   )
 )`;
 
