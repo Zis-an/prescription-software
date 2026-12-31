@@ -121,6 +121,18 @@
         ]
       },
       {
+        "from": "../voice-service",
+        "to": "voice-service",
+        "filter": [
+          "server.py",
+          "understand.py",
+          "setup_models.py",
+          "commands.json",
+          "requirements.txt",
+          "install.ps1"
+        ]
+      },
+      {
         "from": "runtime",
         "to": "runtime",
         "filter": [

@@ -290,7 +290,7 @@ export function HelperDock() {
       try {
         result = await askHelper(message, voiceReply ? "voice" : "text", ctx);
       } catch (apiErr) {
-        // Desktop offline / API down: answer with local Qwen when ready.
+        // Desktop offline / API down: answer with local Gemma when ready.
         const ask = window.clinicalOSDesktop?.localLlmAsk;
         const st = await window.clinicalOSDesktop?.localAiStatus?.();
         if (ask && st?.llm?.ready) {

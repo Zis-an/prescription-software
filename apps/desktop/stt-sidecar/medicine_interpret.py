@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 OLLAMA_URL = os.environ.get("CLINICAL_OS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-OLLAMA_MODEL = os.environ.get("CLINICAL_OS_LLM_MODEL", "qwen3:4b-instruct")
-OLLAMA_TIMEOUT = float(os.environ.get("CLINICAL_OS_STT_LLM_TIMEOUT", "15"))
+OLLAMA_MODEL = os.environ.get("CLINICAL_OS_LLM_MODEL", "gemma4:e4b")
+OLLAMA_TIMEOUT = float(os.environ.get("CLINICAL_OS_STT_LLM_TIMEOUT", "45"))
 LLM_DISABLED = os.environ.get("CLINICAL_OS_LLM_DISABLE", "").strip() == "1"
 
 # Frequently prescribed in Bangladeshi chambers. Only names found in the
@@ -89,7 +89,13 @@ MISHEARS = {
     "acetaminophen": "Paracetamol", "amoxycillin": "Amoxicillin",
     "cefthree": "Cef-3", "sef3": "Cef-3", "sefthree": "Cef-3", "ceph3": "Cef-3",
     "neurobee": "Neuro-B", "calbodee": "Calbo-D", "deerise": "D-Rise",
-    "losec": "Losectil", "lowsec": "Losectil",
+    "losec": "Losectil", "lowsec": "Losectil", "losek": "Losectil",
+    "sirgel": "Sergel", "serjel": "Sergel", "surgel": "Sergel",
+    "syklo": "Seclo", "siklo": "Seclo",
+    "fixo": "Fexo", "fixxo": "Fexo", "fizzo": "Fexo",
+    "ciprocn": "Ciprocin", "ciprosin": "Ciprocin", "ciprocin": "Ciprocin",
+    "omej": "Omez", "omez": "Omez",
+    "thyroxin": "Thyrox", "thyroxine": "Thyrox",
 }
 
 FILLER = {
@@ -194,6 +200,10 @@ class MedicineIndex:
             return self.entries[norm(MISHEARS[k])]["name"]
         e = self.entries.get(k)
         if not e:
+            # "losec 20" is still Losectil: the strength is not part of the brand.
+            stem = re.sub(r"\d+$", "", k)
+            if stem and stem != k and len(stem) >= 3:
+                return self.exact(stem)
             return None
         # A rare spelling variant ("Domperidon") yields to the common name that sounds the same.
         if e["prior"] < 0.03:
@@ -346,7 +356,7 @@ def ollama_model() -> Optional[str]:
         return None
     _model_name = (
         OLLAMA_MODEL if OLLAMA_MODEL in names
-        else next((n for n in names if "qwen" in n), names[0])
+        else next((n for n in names if "gemma" in n.lower()), names[0])
     )
     return _model_name
 
@@ -380,6 +390,7 @@ def _ask(system: str, user: str, num_predict: int = 24) -> Optional[str]:
         res = _ollama("/api/chat", {
             "model": model,
             "stream": False,
+            "think": False,
             "keep_alive": "60m",
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "options": {"temperature": 0.0, "num_predict": num_predict},

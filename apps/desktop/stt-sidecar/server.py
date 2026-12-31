@@ -1,5 +1,5 @@
 """
-Clinical OS local speech-to-text sidecar (faster-whisper) v1.4.
+Clinical OS local speech-to-text sidecar (faster-whisper) v1.5.
 
 Pronunciation: clinical_lexicon.py loads formulary drug_catalog.json, biases
 Whisper (prompt + hotwords), and fuzzy-repairs spoken brands to DGDA spellings.
@@ -35,7 +35,7 @@ from clinical_lexicon import (
     catalog_stats,
     repair_clinical,
 )
-from medicine_interpret import FILLER as MEDICINE_FILLER, interpret as interpret_medicine, warm_ollama
+from medicine_interpret import FILLER as MEDICINE_FILLER, interpret as interpret_medicine, ollama_model, warm_ollama
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -608,6 +608,7 @@ def health() -> dict[str, Any]:
         "version": VERSION,
         "phase": live.get("phase", "idle"),
         "drugCatalog": catalog_stats(),
+        "llm": ollama_model(),
     }
 
 

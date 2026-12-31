@@ -7,6 +7,7 @@ import { ensureDataDirs } from "./paths";
 import { ensureLocalLlm } from "./llm-local";
 import { ensureLocalStt } from "./speech-local";
 import { initAutoUpdater } from "./updater";
+import { stopVoiceLocal } from "./voice-local";
 import { createMainWindow, openPanelWindow } from "./window";
 import type { PanelKind } from "./paths";
 
@@ -100,14 +101,14 @@ async function boot(): Promise<void> {
 
   initAutoUpdater(getWindow);
 
-  // Local AI bootstrap (desktop only): Whisper STT + Ollama/Qwen assistant.
+  // Local AI bootstrap (desktop only): Whisper STT + Ollama/Gemma assistant.
   // First run installs deps / downloads models once into userData / Ollama store.
   void ensureLocalStt().then((ok) => {
     if (ok) console.info("[stt] local faster-whisper ready (model downloaded if needed)");
     else console.info("[stt] local sidecar not ready — Mic falls back to Chrome/Edge or Windows SAPI");
   });
   void ensureLocalLlm().then((ok) => {
-    if (ok) console.info("[llm] local Ollama/Qwen ready");
+    if (ok) console.info("[llm] local Ollama/Gemma ready");
     else console.info("[llm] local LLM not ready — Helper uses API wording only");
   });
 
@@ -131,6 +132,8 @@ app.on("second-instance", () => {
     mainWindow.focus();
   }
 });
+
+app.on("will-quit", stopVoiceLocal);
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

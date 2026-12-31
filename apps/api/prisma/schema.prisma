@@ -127,6 +127,7 @@ model User {
   syncConflictsResolved  SyncConflictCase[]  @relation("ConflictResolver")
   libraryItemsCreated    LibraryItem[]       @relation("LibraryAuthor")
   helperMessages         HelperMessage[]
+  voiceMemory            VoiceMemory[]
   medicinePrefs          DoctorMedicinePref[]
   printProfiles          PrintProfile[]
   doctorGroups           DoctorGroup[]
@@ -1086,6 +1087,26 @@ model HelperMessage {
 
   @@index([userId, createdAt])
   @@map("helper_messages")
+}
+
+/// What the Bangla voice assistant learned from one user. Never shared with other users.
+model VoiceMemory {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  /// phrase (sentence shape -> command) | fix (misheard word -> word) | habit | note | unknown
+  kind      String
+  key       String
+  value     String   @default("")
+  weight    Float    @default(1)
+  uses      Int      @default(1)
+  usedAt    DateTime @default(now()) @map("used_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, key])
+  @@index([userId, kind, usedAt])
+  @@map("voice_memory")
 }
 
 /// Platform preset for a non-medicine section (FEATURE_PLAN §11.1, ClinicalTerm).

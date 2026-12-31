@@ -1,10 +1,33 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. The queue voice now uses a natural Bangla voice made by the API (new package `msedge-tts` and `apps/api/assets/names`).
+Last updated: 2026-12-31. Doctors now open and sync only their own patients, today's serials in their chambers, and a patient they have an open draft for. Every doctor gets a default print profile named after their chamber. The new logo is in the doctor header, the doctor and admin logins, the browser tab and the desktop icon; a Windows desktop release is needed for the new installer and window icon. Voice find-by-phone still finds a patient the doctor can open even when patient search lists only their own. Desktop medicine Mic and Helper now use only `gemma4:e4b` on the same Ollama as the Bangla voice assistant, and reuse that model if it is already on the PC. After Gemma is ready, desktop removes a leftover `qwen3:4b-instruct`. A desktop release also needs the current medicine sidecar, which maps known misheard brands and replaces an older sidecar still left running. Bundled Python must carry the Whisper packages itself, with user-profile packages ignored. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription, the Queue tab, adding, changing and removing Rx editor lines, custom lists and specialty forms, need the updated API, voice service and doctor panel together. Announcement start and stop, clinic words that must not be rewritten as medicine names, and the same pause and resume reading on the assistant panel, need the updated API with those panels.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Doctor patients, default print profile and logo
+
+No database migration and no new packages. Patients already saved on a doctor's computer by earlier syncs are not removed; only new ones stop arriving.
+
+- [ ] Deploy the API and the doctor panel together. A doctor then sees only their own patients on the Patients list and in search, can still open today's serials and open drafts, and gets a default print profile named after the chamber. Publish the admin panel for the new login logo.
+- [ ] Publish a new Windows desktop release so the installer, window and taskbar use the new Clinical OS icon. The current desktop source already points at `apps/desktop/resources/icon.png`.
+
+### Desktop local model — Gemma only
+
+No database migration. Older desktop builds keep the previous local model until they are updated.
+
+- [ ] Publish a new Windows desktop release so medicine Mic and Helper use only `gemma4:e4b`. Store builds that bundle a model should ship Gemma. A PC that already has Gemma for the voice assistant must reuse that copy. After Gemma is ready, the desktop release removes a leftover `qwen3:4b-instruct`. The same release must carry the current medicine sidecar, so an older sidecar is replaced. Prepare the runtime with `scripts/prepare-desktop-runtime.ps1` so Whisper packages are installed into `runtime/python` and the desktop starts that Python with user-profile packages ignored.
+
+### Bangla voice assistant — `feat/bangla-voice-assistant`
+
+- [ ] Apply migration `20261230210000_voice_memory` before starting the new API.
+- [ ] For browser users, run `apps/voice-service/server.py` (Python 3.12, `requirements.txt`, Ollama, `setup_models.py`, about 7 GB of models, GPU recommended) as a supervised service. There is no Docker image for it yet. Without it only desktops with local models show the assistant.
+- [ ] Set `VOICE_SERVICE_URL` and `VOICE_SERVICE_TOKEN` (16+ characters) on the API and the same token on the service. Keep the service and Ollama on a private network.
+- [ ] Allow a proxy timeout of at least 120 seconds for `/voice/turn` while the model warms up.
+- [ ] Leave `VOICE_SERVER_WAKE` off unless the server can take every sentence heard in clinics.
+- [ ] Publish the doctor and assistant panels over HTTPS (the microphone needs it) and a Windows desktop release. Deploy the API, voice service and those panels from the same commit: the doctor assistant now opens pages, adds a chamber, opens a patient's prescription, runs the Queue tab (call again, not here, put back, order, visit type, pronunciation, announcement, live screen, setup, and adding a patient when the assistant is away), and can add, change or remove Advice, chief complaint, history, custom list and specialty-form lines, including when no patient is selected. Restart the voice service after `commands.json` changes. An older panel ignores those screen actions. Asking Spondon to show a prayer break on the screen needs this API, because an older API can treat the sentence as ordinary talk. Ending that break, or an emergency or late announcement, also needs this API, because an older API can start the announcement again. An older API can also rewrite clinic words such as `প্রিভিউ` and `আসেনি` as medicine names and then miss the command. An older API can pause visits when the doctor only says a break is running, resume the queue when asked to close the preview, or write a visit follow-up as a pad line. Do not ship the assistant button on the admin panel.
+- [ ] Check that the model credits show in the assistant panel, and mention voice processing in the privacy terms.
 
 ### Natural Bangla queue voice
 

@@ -29,6 +29,7 @@ import { ChamberMenu, DoctorMenu, SyncMenu } from "./HeaderMenus";
 import { QueueMenu } from "../queue/QueueMenu";
 import { watchQueue } from "../queue/store";
 import { HelperDock } from "./HelperDock";
+import { VoiceAssistant } from "./VoiceAssistant";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
 
 function RoutedErrorBoundary({ children }: { children: ReactNode }) {
@@ -232,6 +233,7 @@ export function AppShell() {
           ) : null}
         </nav>
         <div className="hdr-tools">
+          {org.features.helper && session?.doctor?.id ? <VoiceAssistant key={session.doctor.id} /> : null}
           {org.tourMode || org.features.queue !== false ? <QueueMenu /> : null}
           <SyncMenu sync={sync} onSync={syncNow} />
           <ChamberMenu
