@@ -9,6 +9,8 @@ import { useDialog } from "../lib/dialog";
 import { useT } from "../lib/i18n";
 import { useToast } from "../lib/toast";
 import { ScanButton } from "../scan/ScanButton";
+import { readFilter } from "./finder";
+import { FinderPanel } from "./FinderPanel";
 import { isPatientBarcode, patientCode } from "./patientCode";
 import { onSignal } from "../lib/realtime";
 import "./patients.css";
@@ -28,13 +30,16 @@ function createdOf(params: URLSearchParams): { from: string; to: string } | null
   return isDay(from) && isDay(to) && from <= to ? { from, to } : null;
 }
 
-/** The doctor's own patients, last seen first. The search and the created days are kept in the address, so Back returns to them. */
+/** The doctor's own patients, last seen first. The search, the created days and the finder are kept in the address, so Back returns to them. */
 export function PatientsPage() {
   const tr = useT();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get("q") ?? "");
   const [created, setCreated] = useState(() => createdOf(params));
+  const [finder, setFinder] = useState(() => readFilter(params.get("f")));
+  const [finding, setFinding] = useState(!!finder);
+  const finderKey = finder ? JSON.stringify(finder) : "";
   const today = clinicToday();
   const filter = (next: typeof created) => {
     setCreated(next);
@@ -59,8 +64,8 @@ export function PatientsPage() {
     setLoading(true);
     if (page === 1) setChanged(false);
     const t = window.setTimeout(() => {
-      if (page === 1) setParams({ ...(query ? { q: query } : {}), ...created }, { replace: true });
-      listMyPatients(query, { page, take: TAKE, created })
+      if (page === 1) setParams({ ...(query ? { q: query } : {}), ...created, ...(finderKey ? { f: finderKey } : {}) }, { replace: true });
+      listMyPatients(query, { page, take: TAKE, created, finder })
         .then((res) => {
           if (!live) return;
           setRows((old) => (page === 1 ? res.items : [...old, ...res.items.filter((p) => !old.some((o) => o.id === p.id))]));
@@ -74,12 +79,12 @@ export function PatientsPage() {
           setError(e instanceof Error ? e.message : "Could not load patients");
         })
         .finally(() => live && setLoading(false));
-    }, query && page === 1 ? 200 : 0);
+    }, (query || finderKey) && page === 1 ? 250 : 0);
     return () => {
       live = false;
       window.clearTimeout(t);
     };
-  }, [query, created?.from, created?.to, page, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, created?.from, created?.to, finderKey, page, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { session } = useAuth();
   const chamberName = (id: string) => session?.chambers.find((c) => c.id === id)?.name ?? "Another chamber";
@@ -151,9 +156,36 @@ export function PatientsPage() {
               setPage(1);
             }}
           />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-expanded={finding}
+            title="Research your patients: by diagnosis, medicine, test result, age, last visit…"
+            onClick={() => {
+              setFinding(!finding);
+              // Closing it shows all patients again: no filter works unseen.
+              if (finding) {
+                setFinder(null);
+                setPage(1);
+              }
+            }}
+          >
+            {finding ? "Close finder" : "Patient finder"}
+          </button>
           <ScanButton onPatient={(p) => open(p.id)} />
         </form>
       </header>
+
+      {finding && (
+        <FinderPanel
+          value={finder}
+          chambers={session?.chambers ?? []}
+          onChange={(f) => {
+            setFinder(f);
+            setPage(1);
+          }}
+        />
+      )}
 
       {error && (
         <p className="pt-error" role="alert">
@@ -238,7 +270,7 @@ export function PatientsPage() {
       )}
 
       {!loading && !error && rows.length === 0 && (
-        <p className="pt-card pt-empty">{query ? `No patient found for “${query}”${created ? " created on these dates" : ""}.` : created ? "No patient was created on these dates." : "No patients yet. Patients you register or prescribe for appear here."}</p>
+        <p className="pt-card pt-empty">{finder ? "No patient matches these rules. Remove one, or match any of them." : query ? `No patient found for “${query}”${created ? " created on these dates" : ""}.` : created ? "No patient was created on these dates." : "No patients yet. Patients you register or prescribe for appear here."}</p>
       )}
       {loading && rows.length === 0 && <p className="pt-muted">Loading…</p>}
       {more && (

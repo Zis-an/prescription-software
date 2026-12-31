@@ -1,3 +1,4 @@
+import type { Finder, SavedSearch } from "../patients/finder";
 import { ageYearsOf } from "../../../shared/age.mjs";
 import type {
   Appointment,
@@ -572,7 +573,7 @@ export type MyPatient = Patient & {
 
 export async function listMyPatients(
   q: string,
-  opts: { page?: number; take?: number; /** Only patients created on these days. */ created?: { from: string; to: string } | null } = {}
+  opts: { page?: number; take?: number; /** Only patients created on these days. */ created?: { from: string; to: string } | null; finder?: Finder | null } = {}
 ): Promise<{ items: MyPatient[]; total: number; page: number; pageCount: number }> {
   const params = new URLSearchParams({ page: String(opts.page || 1), take: String(opts.take || 25) });
   if (q.trim()) params.set("q", q.trim());
@@ -580,6 +581,7 @@ export async function listMyPatients(
     params.set("from", opts.created.from);
     params.set("to", opts.created.to);
   }
+  if (opts.finder) params.set("f", JSON.stringify(opts.finder));
   const res = await request<{ items: Array<Record<string, unknown>>; total: number; page: number; pageCount: number }>(
     `/patients/mine?${params}`
   );
@@ -595,6 +597,14 @@ export async function listMyPatients(
     })),
   };
 }
+
+/** What this doctor has written before in a finder field, most used first. */
+export const finderSuggestions = (field: string, q: string) => request<string[]>(`/patient-finder/suggest?${new URLSearchParams({ field, q })}`);
+export const listSavedSearches = () => request<SavedSearch[]>("/patient-finder/saved");
+/** Replaces the doctor's search of the same name. */
+export const savePatientSearch = (name: string, filter: Finder) =>
+  request<SavedSearch>("/patient-finder/saved", { method: "POST", body: JSON.stringify({ name, filter }) });
+export const deleteSavedSearch = (id: string) => request(`/patient-finder/saved/${id}`, { method: "DELETE" });
 
 /** Hides the patient everywhere; prescriptions and payments are kept. */
 export const deletePatient = (id: string) => request(`/patients/${id}`, { method: "DELETE" });

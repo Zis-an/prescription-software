@@ -21,8 +21,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 3 | Age & birth record | Age, DOB | One box takes `5m`, `2y 3m`, `12d`, `35` or a date of birth; the age then grows by itself | M | Done |
 | 4 | Route & supply | Route, total quantity | Route on every medicine, not only injections; quantity worked out from dose and days, and can be changed | M | Done |
 | 5 | Contact & identity | Father/spouse, NID, email | One contact person with relation and phone; NID hidden from lists and shared pages | S | Done |
-| 6 | Patient messages | SMS settings, reminder, report | Bangla/English templates with live preview and SMS count; booking, reminder and follow-up; a log with status | L | To do |
-| 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | To do |
+| 6 | Patient messages | SMS settings, reminder, report | Bangla/English templates with live preview and SMS count; booking, reminder and follow-up; a log with status | L | On hold: no SMS company chosen yet |
+| 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | Done |
 | 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | To do |
 | 9 | Dental work & dues | Treatment payment | Linked to the tooth chart; planned/done; estimate, discount, instalments, balance, receipt | L | To do |
 | 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | To do |
@@ -48,6 +48,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 **4. Route & supply.** Both are optional fields on the medicine line inside the prescription content, so no database change is needed. Quantity is worked out only when it is certain (tablets, capsules, suppositories, vials and ampoules with a slot dose and a fixed duration). For syrups, drops, inhalers, creams, "as needed" and "continue" the doctor types it.
 
 **6. Patient messages.** Built and tested with the console provider. Nothing is sent to real patients until SMS credit is configured. Bulk messages come last, only to patients who agreed, with a check screen before sending.
+
+**7. Patient finder.** Works on the doctor's own patients and own prescriptions. Clinical names match by whole words ("Ace" does not find Paracetamol); `diabet*` asks for a beginning. "Not" rules also keep patients of whom it is not known. Saved searches are kept on the server, per doctor.
 
 **8. Data export.** Doctor only, own patients only, and recorded in the audit log.
 

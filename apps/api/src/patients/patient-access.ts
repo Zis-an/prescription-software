@@ -13,7 +13,7 @@ export function patientFor<T extends object>(user: Pick<User, "role">, patient: 
 /**
  * A doctor's own patients: registered or prescribed for by them, booked with
  * them, or given a serial in a chamber no other doctor uses. Keep in step with
- * `minePatient` in patients.module.ts, the same rule in SQL.
+ * `minePatient`, the same rule in SQL.
  */
 export function ownPatients(doctorId: string): Prisma.PatientWhereInput[] {
   return [
@@ -23,6 +23,26 @@ export function ownPatients(doctorId: string): Prisma.PatientWhereInput[] {
     { queueItems: { some: { chamber: { users: { some: { userId: doctorId }, none: { userId: { not: doctorId }, user: { role: Role.DOCTOR } } } } } } },
   ];
 }
+
+/**
+ * A doctor's own patients: registered by them, prescribed for by them, booked
+ * with them, or given a serial in a chamber no other doctor uses. A serial does
+ * not name its doctor, so in a shared chamber it does not make a patient theirs.
+ * `p` is the patients table. Keep in step with `ownPatients`.
+ */
+export const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
+  p.owner_doctor_id = ${doctorId}
+  OR EXISTS (SELECT 1 FROM prescriptions r WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId})
+  OR EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.doctor_id = ${doctorId} AND a.status <> 'cancelled')
+  OR EXISTS (
+    SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
+    WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
+      AND NOT EXISTS (
+        SELECT 1 FROM user_chambers o JOIN users u ON u.id = o.user_id
+        WHERE o.chamber_id = q.chamber_id AND o.user_id <> ${doctorId} AND u.role = 'DOCTOR'
+      )
+  )
+)`;
 
 /**
  * Prisma filter: patients this caller may search, open, or prescribe for.

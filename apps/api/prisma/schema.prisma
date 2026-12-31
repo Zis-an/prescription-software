@@ -132,6 +132,7 @@ model User {
   doctorGroups           DoctorGroup[]
   doctorItems            DoctorItem[]
   rxDrafts               RxDraft[]
+  patientSearches        PatientSearch[]
   appointments           Appointment[]       @relation("DoctorAppointments")
   subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
   accountsSetting        DoctorAccountsSetting?
@@ -609,6 +610,21 @@ model DoctorMedicinePref {
   @@unique([doctorId, discipline])
   @@index([doctorId])
   @@map("doctor_medicine_prefs")
+}
+
+/// A Patient finder filter the doctor saved by name (patients/finder.ts).
+model PatientSearch {
+  id        String   @id @default(uuid())
+  doctorId  String   @map("doctor_id")
+  name      String
+  filter    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  doctor User @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, name])
+  @@map("patient_searches")
 }
 
 model Prescription {
