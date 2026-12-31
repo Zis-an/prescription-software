@@ -211,9 +211,15 @@ class Ollama:
 
     def ensure(self):
         with self.boot:
+            desktop = "http://127.0.0.1:11434"
+            # A pinned URL is used only while that Ollama still has the model.
+            if self.fixed and self.has_model(self.fixed):
+                self.url = self.fixed
+                return True
+            self.url = desktop
             if self.has_model():
                 return True
-            if self.fixed or not (self.own_dir / "blobs").is_dir():
+            if not (self.own_dir / "blobs").is_dir():
                 return False
             if self._share_with_desktop():
                 return True

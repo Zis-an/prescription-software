@@ -62,6 +62,8 @@ if (-not $SkipPython) {
   $getPip = Join-Path $Staging "get-pip.py"
   Get-File "https://bootstrap.pypa.io/get-pip.py" $getPip
   $pyExe = Join-Path $PyDir "python.exe"
+  # Embeddable Python otherwise installs into, and imports from, the user profile.
+  $env:PYTHONNOUSERSITE = "1"
   Write-Host "  ensuring pip…"
   & $pyExe $getPip --no-warn-script-location 2>$null | Out-Null
   Write-Host "  pip install STT requirements…"

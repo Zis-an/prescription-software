@@ -345,6 +345,12 @@ test("doctor pages are read from the words", () => {
   assert.equal(B.clinicOrder("জরুরি রোগী দেখছি"), true);
   assert.equal(B.hearFix("স্ক্রিনে দেখাও যে নামাজের burat চলছে"), "স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে");
   assert.equal(B.hearFix("নামাজের বাত দাও"), "নামাজের বিরতি দাও");
+  assert.equal(B.hearFix("আজকের কিপ খোলো"), "আজকের কিউ খোলো");
+  assert.deepEqual(B.doctorPanel(B.hearFix("আজকের কিপ খোলো")), { code: "open_page", slots: { page: "queue" } });
+  assert.equal(B.hearFix("রাই প্রিবিউ খোলো"), "লাইভ প্রিভিউ খোলো");
+  assert.deepEqual(B.doctorPanel(B.hearFix("রাই প্রিবিউ খোলো")), { code: "open_live_screen", slots: {} });
+  assert.equal(B.hearFix("নাপাশো যোগ করো"), "নাপা পাঁচশো যোগ করো");
+  assert.equal(medicineOrder(B.hearFix("নাপাশো যোগ করো")).strength, "500");
   assert.equal((B.doctorPanel(B.hearFix("স্ক্রিনে দেখাও যে নামাজের burat চলছে")) as { code: string; slots: { kind: string; show?: string } }).slots.kind, "prayer");
   assert.equal((B.doctorPanel("স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে") as { slots: { show?: string } }).slots.show, "yes");
   assert.equal(B.clinicOrder("স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে"), true);
