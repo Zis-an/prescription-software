@@ -38,6 +38,7 @@ import { ReleasesModule } from "./releases/releases.module";
 import { SyncModule } from "./sync/sync.module";
 import { UsersModule } from "./users/users.module";
 import { VisitFeesModule } from "./visit-fees/visit-fees.module";
+import { VoiceModule } from "./voice/voice.module";
 
 @Module({
   imports: [
@@ -76,6 +77,7 @@ import { VisitFeesModule } from "./visit-fees/visit-fees.module";
     BillingModule,
     ReleasesModule,
     VisitFeesModule,
+    VoiceModule,
   ],
   controllers: [HealthController],
   providers: [

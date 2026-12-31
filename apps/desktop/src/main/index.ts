@@ -7,6 +7,7 @@ import { ensureDataDirs } from "./paths";
 import { ensureLocalLlm } from "./llm-local";
 import { ensureLocalStt } from "./speech-local";
 import { initAutoUpdater } from "./updater";
+import { stopVoiceLocal } from "./voice-local";
 import { createMainWindow, openPanelWindow } from "./window";
 import type { PanelKind } from "./paths";
 
@@ -131,6 +132,8 @@ app.on("second-instance", () => {
     mainWindow.focus();
   }
 });
+
+app.on("will-quit", stopVoiceLocal);
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

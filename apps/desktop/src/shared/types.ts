@@ -69,6 +69,11 @@ export interface ClinicalOSDesktopApi {
   /** What keeps an app signed in, encrypted by the operating system. null = none / forget it. */
   sessionTokenGet: (app: string) => Promise<string | null>;
   sessionTokenSet: (app: string, token: string | null) => Promise<void>;
+  /** Bangla voice assistant models on this computer. */
+  voice: {
+    start: () => Promise<{ ok: boolean; asr?: boolean; tts?: boolean; llm?: boolean }>;
+    call: (path: string, body: unknown) => Promise<unknown>;
+  };
   getUpdateStatus: () => Promise<{
     status: string;
     message: string;
