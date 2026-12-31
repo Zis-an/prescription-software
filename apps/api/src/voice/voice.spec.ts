@@ -258,6 +258,13 @@ test("doctor pages are read from the words", () => {
   assert.equal((B.doctorPanel("রহিমকে ডাকো") as { code: string }).code, "call_patient");
   assert.equal((B.doctorPanel("রহিমের প্রেসক্রিপশন খোলো") as { code: string }).code, "open_rx");
   assert.equal((B.doctorPanel("পরের রোগীকে ডাকো") as { code?: string } | null)?.code ?? null, null);
+  assert.deepEqual(B.doctorPanel("স্পন্দন, Rx Editor Tab এর Advice section এ add করো, 'রাতে নাক ডাকবেন না'"), {
+    code: "add_rx_item",
+    slots: { section: "adv", text: "রাতে নাক ডাকবেন না" },
+  });
+  assert.deepEqual(B.doctorPanel("চিফ কমপ্লেইনে মাথা ব্যথা যোগ করো"), { code: "add_rx_item", slots: { section: "cc", text: "মাথা ব্যথা" } });
+  assert.deepEqual(B.doctorPanel("অ্যালার্জি হিস্টরিতে পেনিসিলিন যোগ করো"), { code: "add_rx_item", slots: { section: "hx", text: "পেনিসিলিন", history: "allergy" } });
+  assert.deepEqual(B.doctorPanel("Rx Editor Tab খোলো"), { code: "open_page", slots: { page: "rx" } });
 });
 
 test("a doctor can open a tab and add a chamber", async () => {
@@ -302,13 +309,25 @@ test("a doctor can run the day's queue by voice", async () => {
   assert.deepEqual(w.writes().at(-1), { m: "PATCH", path: "/queue/q1", body: { status: "done" } });
 });
 
-test("medicines go to the open editor only", async () => {
+test("medicines go to the editor, with or without a patient", async () => {
   const t = "নাপা পাঁচশো দিনে তিনবার পাঁচ দিন";
   const w = world({ [t]: { code: "add_medicine", slots: { medicine: "Napa", strength: "500", dose: "1+1+1", duration: "5d" } } });
-  assert.deepEqual((await w.conv().handle({ text: t })).client, { type: "open_page", path: "/rx-editor" });
-  const r = await w.conv().handle({ text: t, editor: true, patientId: "p1" });
+  const closed = await w.conv().handle({ text: t });
+  assert.deepEqual(closed.client, { type: "add_medicine", med: { id: "m1", brand: "Napa", generic: "Paracetamol", strength: "500 mg", form: "Tablet" }, dose: "1+1+1", timing: "", duration: "5d" });
+  const r = await w.conv().handle({ text: t, editor: true });
   assert.deepEqual(r.client, { type: "add_medicine", med: { id: "m1", brand: "Napa", generic: "Paracetamol", strength: "500 mg", form: "Tablet" }, dose: "1+1+1", timing: "", duration: "5d" });
   assert.equal(w.store.length, 0);
+});
+
+test("advice and other pad lines can be added with no patient", async () => {
+  const t = "Rx Editor Tab এর Advice section এ add করো, 'রাতে নাক ডাকবেন না'";
+  const w = world();
+  const r = await w.conv().handle({ text: t });
+  assert.equal(r.code, "add_rx_item");
+  assert.deepEqual(r.client, { type: "add_rx_item", section: "adv", text: "রাতে নাক ডাকবেন না" });
+  const cc = await w.conv().handle({ text: "চিফ কমপ্লেইনে মাথা ব্যথা যোগ করো", editor: true });
+  assert.deepEqual(cc.client, { type: "add_rx_item", section: "cc", text: "মাথা ব্যথা" });
+  assert.equal(w.asked(), 0);
 });
 
 test("a correction teaches the phrase", async () => {

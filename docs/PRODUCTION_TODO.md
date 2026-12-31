@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-31. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription and queue calls, need the updated API and doctor panel together.
+Last updated: 2026-12-31. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription, queue calls, and adding Rx editor lines, need the updated API and doctor panel together.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -13,7 +13,7 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 - [ ] Set `VOICE_SERVICE_URL` and `VOICE_SERVICE_TOKEN` (16+ characters) on the API and the same token on the service. Keep the service and Ollama on a private network.
 - [ ] Allow a proxy timeout of at least 120 seconds for `/voice/turn` while the model warms up.
 - [ ] Leave `VOICE_SERVER_WAKE` off unless the server can take every sentence heard in clinics.
-- [ ] Publish the doctor and assistant panels over HTTPS (the microphone needs it) and a Windows desktop release. Deploy the API with those panels from the same commit: the doctor assistant now opens pages, adds a chamber, opens a patient's prescription, and calls a named patient. An older panel ignores those screen actions. Do not ship the assistant button on the admin panel.
+- [ ] Publish the doctor and assistant panels over HTTPS (the microphone needs it) and a Windows desktop release. Deploy the API with those panels from the same commit: the doctor assistant now opens pages, adds a chamber, opens a patient's prescription, calls a named patient, and writes Advice, chief complaint, history and the other Rx editor sections, including when no patient is selected. An older panel ignores those screen actions. Do not ship the assistant button on the admin panel.
 - [ ] Check that the model credits show in the assistant panel, and mention voice processing in the privacy terms.
 
 ### Natural Bangla queue voice

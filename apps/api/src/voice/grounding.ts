@@ -163,6 +163,16 @@ export function ground(code: string, fields: string[], text: string, model: Slot
     for (const k of RULED) set(k, o[k]);
     return out;
   }
+  if (code === "add_rx_item") {
+    const got = B.rxAddIn(text);
+    if (got) {
+      set("section", got.section);
+      if (got.text) set("text", got.text);
+      if (got.history) set("history", got.history);
+      if (got.meal) set("meal", got.meal);
+    }
+    return out;
+  }
   set("period", B.periodIn(text));
   set("serial", serialIn(text));
   set("amount", amountIn(text));

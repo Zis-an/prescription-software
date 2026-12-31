@@ -376,7 +376,7 @@ export function mountVoiceAssistant(o) {
         e.preventDefault();
         const meant = inp.value.trim();
         if (!meant || meant === last.heard) return;
-        if (last.code !== "add_medicine") await post("/voice/teach", { heard: last.heard, meant }).catch(() => {});
+        if (last.code !== "add_medicine" && last.code !== "add_rx_item") await post("/voice/teach", { heard: last.heard, meant }).catch(() => {});
         byVoice = false;
         void turn({ text: meant });
       });
@@ -384,7 +384,7 @@ export function mountVoiceAssistant(o) {
       inp.focus();
     };
     if (last.heard && (last.status === "unknown" || (last.status === "done" && last.turn))) {
-      if (last.code !== "add_medicine") box.append(btn(last.status === "unknown" ? "কী চেয়েছিলেন শিখিয়ে দিন" : "ভুল বুঝেছে?", pick, "link"));
+      if (last.code !== "add_medicine" && last.code !== "add_rx_item") box.append(btn(last.status === "unknown" ? "কী চেয়েছিলেন শিখিয়ে দিন" : "ভুল বুঝেছে?", pick, "link"));
       box.append(btn("শোনা কথা ঠিক করুন", fix, "link"));
     }
     return box;

@@ -48,7 +48,7 @@ export function cleanSlots(raw: unknown, allowed?: string[]): Slots {
   if (!raw || typeof raw !== "object") return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 20)) {
     if (allowed && !allowed.includes(k)) continue;
-    if ((typeof v === "string" || typeof v === "number") && String(v).trim()) out[k] = String(v).trim().slice(0, 120);
+    if ((typeof v === "string" || typeof v === "number") && String(v).trim()) out[k] = String(v).trim().slice(0, 280);
   }
   return out;
 }

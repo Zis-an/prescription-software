@@ -511,11 +511,119 @@ export function chamberNameIn(text: string): string {
     .join(" ");
 }
 
+/** Drop a leading "স্পন্দন" so a typed command is read the same way as a spoken one. */
+export function stripWake(text: string): string {
+  const raw = String(text ?? "");
+  const m = raw.match(/^\s*(?:(?:এই|হেই|হ্যালো|হেলো|ও|শোনো|শুনো|আচ্ছা|ওহে)[,،\s]+)?(?:স্পন্দন|স্পন্দোন|স্পন্দনা|স্পন্ডন|সপন্দন|স্পন্দান|spondon|spandan)\s*[,،:।.]?\s*/i);
+  return m ? raw.slice(m[0].length).trim() : raw.trim();
+}
+
+const RX_WRITE = /এড|অ্যাড|\badd\b|যোগ|লিখ|দাও|দিন|রাখো|রাখুন|বসাও|ঢুকাও|\bwrite\b|\bput\b|করো|করুন/;
+const RX_QUOTE = /["'“”‘’«»]([^"'“”‘’«»]+)["'“”‘’«»]/;
+
+/** Pad sections a doctor can fill by voice. Longer names are tried first. */
+export const RX_SECTIONS: { id: string; title: string; keys: string[] }[] = [
+  { id: "cc", title: "চিফ কমপ্লেইন", keys: ["chief complaints", "chief complaint", "চিফ কমপ্লেইন্ট", "চিফ কমপ্লেইন", "প্রধান অভিযোগ", "complaint"] },
+  { id: "hx", title: "হিস্টরি", keys: ["medical history", "drug history", "history", "হিস্টোরি", "হিস্টরি", "হিস্ট্রি", "ইতিহাস"] },
+  { id: "oe", title: "পরীক্ষা", keys: ["on examination", "ওএন এক্সামিনেশন", "এক্সামিনেশন", "ফাইন্ডিং", "finding"] },
+  { id: "inv", title: "ইনভেস্টিগেশন", keys: ["investigation", "ইনভেস্টিগেশন", "পরীক্ষা নিরীক্ষা", "টেস্ট সেকশন"] },
+  { id: "dx", title: "ডায়াগনোসিস", keys: ["diagnosis", "ডায়াগনোসিস", "ডায়াগনসিস", "রোগ নির্ণয়", "নির্ণয়"] },
+  { id: "plan", title: "ট্রিটমেন্ট প্ল্যান", keys: ["treatment plan", "ট্রিটমেন্ট প্ল্যান", "চিকিৎসা পরিকল্পনা", "প্ল্যান"] },
+  { id: "adv", title: "অ্যাডভাইস", keys: ["advice section", "advice", "অ্যাডভাইস", "এডভাইস", "অ্যাডভাইজ", "উপদেশ", "পরামর্শ"] },
+  { id: "fu", title: "ফলোআপ", keys: ["follow up", "followup", "ফলো আপ", "ফলোআপ"] },
+  { id: "physio", title: "ফিজিওথেরাপি", keys: ["physiotherapy", "ফিজিওথেরাপি", "ফিজিও"] },
+  { id: "diet", title: "ডায়েট", keys: ["diet chart", "diet", "ডায়েট চার্ট", "ডায়েট", "খাদ্য তালিকা"] },
+  { id: "glass", title: "চশমা", keys: ["eye glass", "glasses", "চশমা"] },
+  { id: "rx", title: "ওষুধ", keys: ["medicine section", "rx section", "ওষুধের সেকশন", "ঔষধের সেকশন", "ওষুধ সেকশন", "ঔষধ সেকশন"] },
+];
+
+const HX_KIND: [RegExp, string][] = [
+  [/অ্যালার্জি|এলার্জি|\ballergy\b/, "allergy"],
+  [/পারিবারিক|\bfamily\b/, "family"],
+  [/সার্জার|অপারেশন|\bsurgical\b/, "surgical"],
+  [/ড্রাগ\s*হিস্ট|ওষুধের\s*ইতিহাস|\bdrug history\b/, "drug"],
+  [/ব্যক্তিগত|\bpersonal\b/, "personal"],
+  [/ইনভেস্টিগেশন\s*হিস্ট|investigation history/, "investigation"],
+];
+const MEAL_KIND: [RegExp, string][] = [
+  [/ভোর|\bearly\b/, "early"],
+  [/মধ্য\s*সকাল|mid[\s-]?morning/, "midmorning"],
+  [/দুপুর|লাঞ্চ|\blunch\b/, "lunch"],
+  [/বিকাল|বিকেল|\bafternoon\b/, "afternoon"],
+  [/রাতের|ডিনার|\bdinner\b/, "dinner"],
+  [/ঘুম|\bbedtime\b/, "bedtime"],
+  [/নাস্তা|সকাল|\bbreakfast\b/, "breakfast"],
+];
+const RX_DROP = [
+  "rx editor tab", "rx editor", "rx এডিটর", "আরএক্স এডিটর", "প্রেসক্রিপশন এডিটর", "প্রেসক্রিপশনের পাতা",
+  "অ্যালার্জি", "এলার্জি", "allergy", "পারিবারিক", "family", "সার্জারি", "অপারেশন", "surgical",
+  "ড্রাগ হিস্টরি", "ওষুধের ইতিহাস", "drug history", "ব্যক্তিগত", "personal",
+  "ভোরে", "ভোর", "early", "মধ্য সকাল", "midmorning", "দুপুরের খাবার", "দুপুর", "লাঞ্চ", "lunch",
+  "বিকালের নাস্তা", "বিকাল", "বিকেল", "afternoon", "রাতের খাবার", "ডিনার", "dinner", "ঘুমানোর আগে", "bedtime",
+  "সকালের নাস্তা", "নাস্তা", "breakfast",
+  ...RX_SECTIONS.flatMap((s) => s.keys),
+].sort((a, b) => b.length - a.length);
+const RX_SKIP = set(
+  "tab ট্যাব section সেকশন সেকশনে সেকশনের এর এ তে য় add এড অ্যাড যোগ করো করুন কর দাও দিন লিখো লিখে লিখুন রাখো রাখুন বসাও ঢুকাও একটা একটি লাইন করে দিয়ে প্রেসক্রিপশনে প্রেসক্রিপশনের প্রেসক্রিপশন write put",
+);
+
+export function rxSectionOf(text: string): { id: string; title: string } | null {
+  let best: { id: string; title: string; n: number } | null = null;
+  for (const s of RX_SECTIONS) {
+    for (const key of s.keys) {
+      if (!hasKey(text, key)) continue;
+      if (!best || key.length > best.n) best = { id: s.id, title: s.title, n: key.length };
+    }
+  }
+  return best ? { id: best.id, title: best.title } : null;
+}
+
+const RX_PHRASES = RX_DROP.map((p) => words(p)).filter((p) => p.length);
+const bare = (w: string) => w.replace(/^[,،.।:;'‘’"“”]+|[,،.।:;'‘’"“”]+$/g, "");
+const sameWord = (said: string, key: string, last: boolean) => {
+  const w = fold(norm(said)), k = fold(norm(key));
+  return w === k || (last && k.length >= 4 && w.startsWith(k) && w.length - k.length <= 3);
+};
+
+function rxLineIn(text: string): string {
+  const quoted = RX_QUOTE.exec(text);
+  if (quoted) return quoted[1].replace(/\s+/g, " ").trim();
+  const ws = text.split(/\s+/).map(bare).filter(Boolean);
+  const kept: string[] = [];
+  for (let i = 0; i < ws.length; ) {
+    const hit = RX_PHRASES.find((p) => p.length <= ws.length - i && p.every((k, j) => sameWord(ws[i + j], k, j === p.length - 1)));
+    if (hit) {
+      i += hit.length;
+      continue;
+    }
+    if (!RX_SKIP.has(fold(norm(ws[i])))) kept.push(ws[i]);
+    i++;
+  }
+  return kept.join(" ").trim();
+}
+
+/** A request to write a line on the open prescription pad. */
+export function rxAddIn(text: string): { section: string; text: string; history?: string; meal?: string } | null {
+  const said = stripWake(text);
+  const section = rxSectionOf(said);
+  if (!section) return null;
+  const quoted = RX_QUOTE.test(said);
+  if (!quoted && !RX_WRITE.test(norm(said))) return null;
+  const line = rxLineIn(said);
+  const out: { section: string; text: string; history?: string; meal?: string } = { section: section.id, text: line };
+  if (section.id === "hx") out.history = HX_KIND.find(([re]) => re.test(norm(said)))?.[1] ?? "medical";
+  if (section.id === "diet") out.meal = MEAL_KIND.find(([re]) => re.test(norm(said)))?.[1] ?? "breakfast";
+  return out;
+}
+
+export const rxSectionTitle = (id: string) => RX_SECTIONS.find((s) => s.id === id)?.title ?? id;
+
 /**
  * A clear doctor-panel request, read without the model.
  * Sensitive work is refused here so it is never routed as an ordinary page action.
  */
 export function doctorPanel(text: string): { refuse: string } | { code: string; slots: Record<string, string> } | null {
+  text = stripWake(text);
   const t = norm(text);
   if (!t) return null;
   if (/ডিলিট|ডিলেট|\bdelete\b|মুছে\s*ফেল|মুছে\s*দাও|মুছো/.test(t)) return { refuse: "মুছে ফেলা কথায় করা যায় না। পর্দা থেকে করুন।" };
@@ -526,6 +634,15 @@ export function doctorPanel(text: string): { refuse: string } | { code: string; 
   if (/চেকআউট|পেমেন্ট\s*কর|বিল\s*পরিশোধ|সাবস্ক্রিপশন\s*(কিন|নাও|আপগ্রেড)/.test(t)) return { refuse: "পেমেন্ট কথায় করা যায় না। পর্দা থেকে করুন।" };
   if (/(এসএমএস|\bsms\b|হোয়াটসঅ্যাপ|whatsapp).*(পাঠা|সেন্ড|\bsend\b)/.test(t) || /(পাঠা|সেন্ড).*(এসএমএস|\bsms\b|হোয়াটসঅ্যাপ)/.test(t)) {
     return { refuse: "মেসেজ পাঠানো কথায় করা যায় না। পর্দা থেকে করুন।" };
+  }
+  const added = rxAddIn(text);
+  if (added) {
+    if (added.section === "rx") return { code: "add_medicine", slots: added.text ? { medicine: added.text } : {} };
+    const slots: Record<string, string> = { section: added.section };
+    if (added.text) slots.text = added.text;
+    if (added.history) slots.history = added.history;
+    if (added.meal) slots.meal = added.meal;
+    return { code: "add_rx_item", slots };
   }
   if (/(সহকারী|অ্যাসিস্ট্যান্ট|এসিস্ট্যান্ট|assistant).*(তৈরি|যোগ|নতুন|লক|বন্ধ|নিষ্ক্রিয়|খুলে)/.test(t)) {
     return { refuse: "সহকারী তৈরি বা বন্ধ করা কথায় করা যায় না। পর্দা থেকে করুন।" };

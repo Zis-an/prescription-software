@@ -12,6 +12,7 @@ export type Plan = { code: string; data: Record<string, Json> };
 export type ClientAction =
   /** `blank`: a dose was said that could not be written faithfully, so the doctor fills it in. */
   | { type: "add_medicine"; med: Med; dose: string; timing: string; duration: string; blank?: boolean }
+  | { type: "add_rx_item"; section: string; text: string; history?: string; meal?: string }
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
   | { type: "switch_chamber"; chamberId: string }
@@ -391,8 +392,23 @@ const HANDLERS: Record<string, Handler> = {
     return say(`${B.dateBn(day, c.today)} তারিখের রিপোর্ট: ${same.slice(0, 4).map(show).join(", ")}।`, { patient: p, items: same.map(show) });
   },
 
+  async add_rx_item(c) {
+    if (!c.slots.section) ask("section", "কোন সেকশনে যোগ করব? যেমন অ্যাডভাইস, চিফ কমপ্লেইন বা হিস্টরি।");
+    const line = (c.slots.text || "").trim();
+    if (!line) ask("text", "কী যোগ করব?");
+    const title = B.rxSectionTitle(c.slots.section);
+    return say(`${title} এ যোগ করেছি।`, {
+      client: {
+        type: "add_rx_item",
+        section: c.slots.section,
+        text: line,
+        ...(c.slots.history ? { history: c.slots.history } : {}),
+        ...(c.slots.meal ? { meal: c.slots.meal } : {}),
+      },
+    });
+  },
+
   async add_medicine(c) {
-    if (!c.editor) return say("প্রেসক্রিপশনের পাতা খুলছি। রোগী খুলে আবার ওষুধের কথা বলুন।", { ok: false, client: { type: "open_page", path: "/rx-editor" } });
     if (c.slots.medicine) c.picked.usual = (await c.habit(`med:${c.slots.medicine.toLowerCase()}`)) ?? "";
     const med = await findMedicine(c);
     const { dose, blank } = doseFor(med.form, c.text, B.doseOf(c.slots.dose) ?? "");

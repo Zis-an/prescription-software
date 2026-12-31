@@ -96,7 +96,7 @@ export class Conversation {
 
   async handle(input: Input): Promise<Reply> {
     [this.mem, this.talk] = await Promise.all([this.d.memory.list(this.who.id), this.d.talks.get(this.who.id).then((t) => t ?? {})]);
-    const heard = input.text.trim().slice(0, 400);
+    const heard = B.stripWake(input.text.trim().slice(0, 400));
     const text = this.fixed(heard);
     const pending = this.talk.pending && this.now() - this.talk.pending.turn.at < PENDING_MS ? this.talk.pending : undefined;
     this.talk.pending = undefined;
@@ -211,6 +211,14 @@ export class Conversation {
       const page = B.pageIn(text);
       return page ? { slots: { page: page.id } } : null;
     }
+    if (field === "section") {
+      const section = B.rxSectionOf(text);
+      return section ? { slots: { section: section.id } } : null;
+    }
+    if (field === "text") {
+      const line = text.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+      return line.length > 1 ? { slots: { text: line } } : null;
+    }
     return null;
   }
 
@@ -308,7 +316,7 @@ export class Conversation {
   private async shape(cmd: VoiceCommand | null, text: string, slots: Slots): Promise<string | null> {
     const names = [slots.patient, slots.person, slots.chamber].map((s) => B.fullName(B.cleanName(s), text)).filter(Boolean);
     const things = [slots.test].filter(Boolean) as string[];
-    if (cmd?.code === "add_medicine") return null; // medicine names and doses: nothing safe or useful to keep
+    if (cmd?.code === "add_medicine" || cmd?.code === "add_rx_item") return null; // clinical lines: nothing safe or useful to keep
     let shape = shapeOf(text, { names, things });
     if (names.length && !shape.includes(NAME)) return null;
     const hidden = await this.strayNames(shape);

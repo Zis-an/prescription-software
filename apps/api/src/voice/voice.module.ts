@@ -132,7 +132,7 @@ class VoiceController {
       serverWake: !!s?.asr && (process.env.VOICE_SERVER_WAKE ?? ((process.env.NODE_ENV || "").toLowerCase() === "production" ? "0" : "1")) === "1",
       commands: commandsFor(role).map((c) => ({ code: c.code, title: c.title, example: c.examples[0] })),
       hints: role === "doctor"
-        ? ["একাউন্ট ট্যাব টা খোলো", "কারা অপেক্ষা করছে", "পরের রোগীকে ডাকো", "এই রোগীর প্রেসক্রিপশন খোলো"]
+        ? ["একাউন্ট ট্যাব টা খোলো", "কারা অপেক্ষা করছে", "Advice section এ add করো রাতে নাক ডাকবেন না", "এই রোগীর প্রেসক্রিপশন খোলো"]
         : commandsFor(role).slice(0, 3).map((c) => c.examples[0]),
       credits: CREDITS,
     };

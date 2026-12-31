@@ -22,6 +22,12 @@ function context(): VoiceContext {
   return { chamberId: activeChamberId(), patientId: /\/patients\/([^/?#]+)/.exec(window.location.pathname + window.location.hash)?.[1] };
 }
 
+async function waitForEditor() {
+  const until = Date.now() + 4000;
+  while (!editor && Date.now() < until) await new Promise((r) => setTimeout(r, 40));
+  return editor;
+}
+
 const SAFE_PATH = /^\/(rx-editor|patients(?:\/[^/?#]+)?|queue(?:\/setup)?|appointments|reports|library|assistants|chambers|profile|my-items|billing|accounts|print-profiles)(?:\?q=[^#]*)?$/;
 
 /** The Bangla voice assistant's button in the header. */
@@ -63,6 +69,15 @@ export function VoiceAssistant() {
           handOff({ patient, repeat: null });
           nav.current("/rx-editor", { state: { voiceRx: patient.id } });
           return { ok: true };
+        }
+        if (a.type === "add_medicine" || a.type === "add_rx_item" || a.type === "sign_print") {
+          let link = editor;
+          if (!link) {
+            nav.current("/rx-editor");
+            link = await waitForEditor();
+          }
+          if (!link) return { ok: false, reply: "প্রেসক্রিপশন খোলা যায়নি। আবার চেষ্টা করুন।" };
+          return link.act(a);
         }
         if (editor) return editor.act(a);
         return { ok: false, reply: "প্রেসক্রিপশনটি আর খোলা নেই। কাজটি করা হয়নি।" };

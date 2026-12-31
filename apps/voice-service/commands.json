@@ -236,6 +236,32 @@
    ]
   },
   {
+   "code": "add_rx_item",
+   "title": "প্রেসক্রিপশনে লাইন যোগ",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Add a spoken line to a prescription editor section such as Advice, chief complaint or history. Works even when no patient is selected",
+   "slots": [
+    "section",
+    "text",
+    "history",
+    "meal"
+   ],
+   "confirm": false,
+   "examples": [
+    "Advice section এ add করো রাতে নাক ডাকবেন না",
+    "চিফ কমপ্লেইনে মাথা ব্যথা যোগ করো",
+    "হিস্টরিতে ডায়াবেটিস লিখে দাও",
+    "ইনভেস্টিগেশনে সিবিসি অ্যাড করো"
+   ],
+   "tests": [
+    "Rx Editor Tab এর Advice section এ add করো রাতে ঘুমানোর আগে গরম পানি খাবেন",
+    "প্রধান অভিযোগে বুকে ব্যথা যোগ করে দাও",
+    "ডায়াগনোসিসে হাইপারটেনশন লিখো"
+   ]
+  },
+  {
    "code": "add_medicine",
    "title": "প্রেসক্রিপশনে ওষুধ যোগ",
    "roles": [
