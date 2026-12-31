@@ -29,7 +29,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |
 | 12 | Baseline tests | Baseline investigation chart | Marks a result as baseline and shows change from it in the present Summary grid | S | Done |
 | 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | Done |
-| 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | To do |
+| 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | Done |
 | 15 | Receipt design | Money receipt settings | Logo, header, footer and shown fields, with a live preview | S | To do |
 | 16 | Snap a report | Camera capture | Take several pages, retake, then save to Attachments | S | To do |
 | 17 | Practice insights | Reports | Adds complaints, age and sex, new/returning, and messages | M | To do |
@@ -60,6 +60,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 **12. Baseline tests.** Each doctor marks their own baseline, one day per test. Only the mark is saved, so a corrected result also corrects the change. Results in words, in another unit or like "< 0.5" are shown side by side, not subtracted.
 
 **13. Tests before next visit.** Kept in the follow-up (`fu.tests`), so no database change. The line is also part of the Bangla advice text, for the patient app and older readers. At the next visit the doctor adds the tests as advised again, or as reports the patient brought.
+
+**14. Patient sticker.** On the patient page. Roll labels from 38 × 25 to 100 × 50 mm and two A4 sheets, which can start at any label. The barcode is the one on the prescription, so the same scanner opens the patient. The mobile number is off until chosen.
 
 ## Open decisions (needed before the step, not now)
 

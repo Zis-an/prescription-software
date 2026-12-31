@@ -15,6 +15,7 @@ import { patientCode } from "./patientCode";
 import { PatientDetails } from "./PatientDetails";
 import { PatientEditDialog } from "./PatientEditDialog";
 import { RxTab } from "./RxTab";
+import { StickerDialog } from "./sticker/StickerDialog";
 import { SummaryTab } from "./SummaryTab";
 import { listVaccines } from "./vaccines/api";
 import { VaccinesTab } from "./vaccines/VaccinesTab";
@@ -60,6 +61,7 @@ function Chart({ id }: { id: string }) {
     );
   }, [id, dentalOpen]);
   const [editing, setEditing] = useState(false);
+  const [sticker, setSticker] = useState(false);
 
   const load = useCallback(() => {
     setError("");
@@ -134,6 +136,9 @@ function Chart({ id }: { id: string }) {
           {(p.referredBy?.length ?? 0) > 0 && <p className="pt-ref">Referred by {p.referredBy!.join(", ")}</p>}
           {p.allergies.length > 0 && <span className="pt-allergy">Allergic to {p.allergies.join(", ")}</span>}
         </div>
+        <button type="button" className="btn btn-secondary" title="Patient label with barcode" onClick={() => setSticker(true)}>
+          Sticker
+        </button>
         <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}>
           Edit
         </button>
@@ -187,6 +192,7 @@ function Chart({ id }: { id: string }) {
         </section>
       </div>
 
+      {sticker && <StickerDialog patient={p} onClose={() => setSticker(false)} />}
       {editing && (
         <PatientEditDialog
           patient={p}

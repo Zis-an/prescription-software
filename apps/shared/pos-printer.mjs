@@ -403,6 +403,9 @@ async function printPage(html, paper) {
   frame.contentWindow.print();
 }
 
+/** Prints a whole page of its own (stickers) with the print dialog; the page sets its paper size itself. */
+export const printHtml = (html) => printPage(html, "a4");
+
 /** Prints a slip the way this device is set up to. */
 export async function printSlip(lines, title) {
   const { paper, method, slow } = getPrinter();

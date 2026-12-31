@@ -21,4 +21,5 @@ export function connectPrinter(opts?: { choose?: boolean }): Promise<string | nu
 export function readyPrinter(): Promise<void>;
 export function disconnectPrinter(): void;
 export function slipHtml(lines: SlipLine[], paper: Paper, title?: string): string;
+export function printHtml(html: string): Promise<void>;
 export function printSlip(lines: SlipLine[], title?: string): Promise<void>;
