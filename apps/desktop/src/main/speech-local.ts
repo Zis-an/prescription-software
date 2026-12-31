@@ -353,7 +353,7 @@ function wantedLlm(): string {
 
 function sidecarLlmStale(h: HealthPayload | null): boolean {
   if (!h) return false;
-  // An older sidecar has no llm field and may still be asking Qwen.
+  // An older sidecar has no llm field and is not the current Gemma sidecar.
   if (h.llm === undefined) return true;
   const got = String(h.llm || "").trim().toLowerCase();
   if (!got) return false;
