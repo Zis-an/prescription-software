@@ -18,7 +18,8 @@ export type ClientAction =
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
   | { type: "switch_chamber"; chamberId: string }
-  | { type: "open_rx"; patientId: string };
+  | { type: "open_rx"; patientId: string }
+  | { type: "open_screen"; screenKey: string };
 
 export type Outcome =
   | { kind: "say"; reply: string; items?: string[]; patient?: Person; changed?: boolean; client?: ClientAction; ok?: boolean }
@@ -296,12 +297,14 @@ const HANDLERS: Record<string, Handler> = {
     const id = await chamber(c);
     const minutes = B.intOf(c.slots.minutes, 1, 240);
     if (c.slots.minutes && !minutes && B.intOf(c.slots.minutes, 241, 100000)) return say("বিরতি সর্বোচ্চ চার ঘণ্টা দেওয়া যায়।", { ok: false });
-    await c.api("POST", "/queue/pause", {
-      chamberId: id,
-      text: minutes ? `The doctor will be back in ${minutes} minutes.` : "The doctor will be back shortly.",
-      textBn: minutes ? `ডাক্তার ${n(minutes)} মিনিটের মধ্যে ফিরবেন।` : "ডাক্তার কিছুক্ষণের মধ্যে ফিরবেন।",
-      minutes,
-    });
+    const note = B.announceIn(c.text);
+    const text = note?.text || c.slots.text || (minutes ? `The doctor will be back in ${minutes} minutes.` : "The doctor will be back shortly.");
+    const textBn = note?.textBn || (note?.kind === "own" ? "" : minutes ? `ডাক্তার ${n(minutes)} মিনিটের মধ্যে ফিরবেন।` : "ডাক্তার কিছুক্ষণের মধ্যে ফিরবেন।");
+    await c.api("POST", "/queue/pause", { chamberId: id, text, textBn, minutes, speak: true });
+    if (note?.kind === "prayer") return say(minutes ? `নামাজের বিরতি চলছে, ${n(minutes)} মিনিট।` : "নামাজের বিরতি চলছে।", { changed: true });
+    if (note?.kind === "emergency") return say("জরুরি রোগীর কথা স্ক্রিনে জানানো হয়েছে।", { changed: true });
+    if (note?.kind === "late") return say("দেরির কথা স্ক্রিনে জানানো হয়েছে।", { changed: true });
+    if (note?.kind === "own") return say("ঘোষণা স্ক্রিনে দেখানো হয়েছে।", { changed: true });
     return say(minutes ? `ঠিক আছে, ${n(minutes)} মিনিটের বিরতি চলছে।` : "ঠিক আছে, আপনি না বলা পর্যন্ত বিরতি চলবে।", { changed: true });
   },
 
@@ -693,7 +696,10 @@ const HANDLERS: Record<string, Handler> = {
     const row = queueRow(c, b.rows);
     if (!row) return say("এই রোগী আজকের সিরিয়ালে নেই।", { ok: false });
     if (row.status === "done") return say(`${who(row.patient)} এর ভিজিট শেষ হয়ে গেছে।`, { ok: false });
-    if (row.status === "current") return say(`${who(row.patient)} এখন ভেতরে আছেন।`, { patient: row.patient });
+    if (row.status === "current") {
+      const r = await c.api("POST", "/queue/call", { chamberId: c.chamberId, id: row.id, currentId: row.id });
+      return say(`${n(r.serial)} নম্বর, ${B.to(who(r.patient))} আবার ডাকা হয়েছে।`, { changed: true, patient: r.patient });
+    }
     const now = inRoom(b.rows);
     const data = { chamberId: c.chamberId, id: row.id, currentId: now?.id ?? null };
     if (now && now.id !== row.id) return confirm("call_patient", `${B.of(who(now.patient))} ভিজিট শেষ করে ${n(row.serial)} নম্বর, ${B.to(who(row.patient))} ডাকব?`, data);
@@ -709,8 +715,9 @@ const HANDLERS: Record<string, Handler> = {
 
   async mark_not_here(c) {
     const b = await board(c);
-    const waitingRows = b.rows.filter((r: Json) => r.status === "waiting");
-    const row = queueRow(c, waitingRows, true) ?? waitingRows.find((r: Json) => r.patient.id === c.focus) ?? null;
+    const live = b.rows.filter((r: Json) => r.status === "waiting" || r.status === "current");
+    const named = !!(c.picked.patient || B.intOf(c.slots.serial, 1, 9999) || heardName(c));
+    const row = named ? queueRow(c, live, true) : live.find((r: Json) => r.status === "current") ?? live.find((r: Json) => r.patient.id === c.focus) ?? null;
     if (!row) return say("কোন রোগী আসেননি, নাম বা সিরিয়াল বলুন।", { ok: false });
     return confirm("mark_not_here", `${n(row.serial)} নম্বর, ${B.to(who(row.patient))} আসেননি বলে রাখব?`, { id: row.id, spoken: who(row.patient) });
   },
@@ -718,6 +725,97 @@ const HANDLERS: Record<string, Handler> = {
   async open_rx(c) {
     const p = c.slots.patient || c.picked.patient ? await findPatient(c) : (await focusOf(c)) ?? (await findPatient(c));
     return say(`${who(p)} এর প্রেসক্রিপশনের পাতা খুলছি।`, { patient: p, client: { type: "open_rx", patientId: p.id } });
+  },
+
+  async now_seeing(c) {
+    const now = inRoom((await board(c)).rows);
+    if (!now) return say("এখন ভেতরে কোনো রোগী নেই।", { client: { type: "open_page", path: "/queue" } });
+    return say(`এখন দেখছেন ${n(now.serial)} নম্বর, ${who(now.patient)}।`, { patient: now.patient, client: { type: "open_page", path: "/queue" } });
+  },
+
+  async call_again(c) {
+    const b = await board(c);
+    if (b.pause) return say("এখন বিরতি চলছে। আগে বিরতি শেষ করুন।", { ok: false });
+    const now = inRoom(b.rows);
+    if (!now) return say("এখন ভেতরে কোনো রোগী নেই।", { ok: false });
+    if (c.slots.patient || c.slots.serial || c.picked.patient) {
+      const row = queueRow(c, b.rows);
+      if (row && row.id !== now.id) return say(`${who(row.patient)} এখন ভেতরে নেই।`, { ok: false, patient: row.patient });
+    }
+    const r = await c.api("POST", "/queue/call", { chamberId: c.chamberId, id: now.id, currentId: now.id });
+    return say(`${n(r.serial)} নম্বর, ${B.to(who(r.patient))} আবার ডাকা হয়েছে।`, { changed: true, patient: r.patient });
+  },
+
+  async put_back(c) {
+    const past = (await board(c)).rows.filter((r: Json) => r.status === "done" || r.status === "skipped");
+    if (!past.length) return say("ফিরিয়ে আনার মতো কেউ নেই।", { ok: false });
+    const row = pickRow<Json>(c, past, (r) => r);
+    return confirm("put_back", `${n(row.serial)} নম্বর, ${B.to(who(row.patient))} আবার লাইনের সামনে আনব?`, { id: row.id, spoken: who(row.patient) }, row.patient);
+  },
+
+  async move_queue(c) {
+    const b = await board(c);
+    const wait = waiting(b.rows);
+    const row = queueRow(c, wait, true);
+    if (!row) return say("কাকে সামনে আনব, নাম বা সিরিয়াল বলুন।", { ok: false });
+    const booked = (b.booked ?? []) as Json[];
+    const items = [`q:${row.id}`, ...wait.filter((r: Json) => r.id !== row.id).map((r: Json) => `q:${r.id}`), ...booked.map((x: Json) => `a:${x.id}`)];
+    await c.api("POST", "/queue/order", { chamberId: await chamber(c), items });
+    return say(`${n(row.serial)} নম্বর, ${B.to(who(row.patient))} লাইনের সামনে এনেছি।`, { changed: true, patient: row.patient });
+  },
+
+  async set_visit_type(c) {
+    const kind = c.slots.kind || B.visitTypeIn(c.text);
+    if (!kind) ask("kind", "ভিজিট কি নতুন, ফলোআপ, না রিপোর্ট?");
+    const live = (await board(c)).rows.filter((r: Json) => r.status === "waiting" || r.status === "current");
+    const row = queueRow(c, live);
+    if (!row) return say("এই রোগী আজকের সিরিয়ালে নেই।", { ok: false });
+    await c.api("PATCH", `/queue/${row.id}`, { visitType: kind });
+    const label = kind === "followup" ? "ফলোআপ" : kind === "report" ? "রিপোর্ট" : "নতুন রোগী";
+    return say(`${who(row.patient)} এখন ${label}।`, { changed: true, patient: row.patient });
+  },
+
+  async set_pronunciation(c) {
+    const live = (await board(c)).rows.filter((r: Json) => r.status !== "skipped");
+    const row = queueRow(c, live);
+    if (!row) return say("এই রোগী আজকের সিরিয়ালে নেই।", { ok: false });
+    let nameBn = (c.slots.nameBn || B.spokenNameIn(c.text)).trim();
+    if (!nameBn) ask("nameBn", `${B.of(who(row.patient))} নাম বাংলায় কীভাবে ডাকব?`);
+    if (!isBangla(nameBn) || /[A-Za-z]/.test(nameBn)) {
+      const heard = await c.api("GET", `/queue/${row.id}/name?spell=${q(nameBn)}`);
+      nameBn = String(heard.suggested || "").trim();
+    }
+    if (!nameBn) return say("বাংলায় নামটা আরেকবার বলুন।", { ok: false });
+    await c.api("PUT", `/queue/${row.id}/name`, { nameBn });
+    return say(`${who(row.patient)} কে ${nameBn} বলে ডাকা হবে।`, { changed: true, patient: row.patient });
+  },
+
+  async open_live_screen(c) {
+    const setup = await c.api("GET", `/queue/setup?chamberId=${q(await chamber(c))}`);
+    if (!setup?.screenKey) return say("ওয়েটিং স্ক্রিনের লিংক পাইনি।", { ok: false });
+    return say("ওয়েটিং স্ক্রিন খুলছি।", { client: { type: "open_screen", screenKey: setup.screenKey } });
+  },
+
+  async add_queue_patient(c) {
+    const id = await chamber(c);
+    const desk = await c.api("GET", `/chambers/desk-status?chamberId=${q(id)}`);
+    if (!desk?.doctorDoesOwnIntake) return say("সহকারী আজ রোগী নিচ্ছেন। লাইনে যোগ করা সহকারীর কাজ।", { ok: false });
+    const kind = c.slots.kind || B.visitTypeIn(c.text) || undefined;
+    const name = heardName(c);
+    if (!name) ask("patient", "কাকে লাইনে যোগ করব? নাম বলুন।");
+    const known = B.matchNames(name!, await c.patients(), (p) => p);
+    const sure = known.length === 1 && B.nameScore(name!, known[0]) >= B.SURE_NAME ? known[0] : null;
+    if (sure) {
+      const there = (await board(c)).rows.find((r: Json) => r.patientId === sure.id && ["waiting", "current"].includes(r.status));
+      if (there) return say(`${who(sure)} আজকের সিরিয়ালে আছেন, নম্বর ${n(there.serial)}।`, { patient: sure });
+      return confirm("add_queue_patient", `${B.to(who(sure))} আজকের সিরিয়ালে যোগ করব?`, { chamberId: id, patientId: sure.id, spoken: who(sure), ...(kind ? { visitType: kind } : {}) }, sure);
+    }
+    if (known.length > 1) choosePerson(known);
+    const age = B.intOf(c.slots.age, 0, 120);
+    if (age === null) ask("age", `${B.of(name!)} বয়স কত?`);
+    const phone = B.phoneOf(c.slots.phone);
+    const data = { name: isBangla(name!) ? englishName(name!) : name!.replace(/\b\w/g, (x) => x.toUpperCase()), ...(isBangla(name!) ? { nameBn: name } : {}), ageYears: age, ...(phone ? { phone } : {}), chamberId: id };
+    return confirm("add_queue_patient", `${name}, বয়স ${n(age!)} বছর। নতুন রোগী হিসেবে লাইনে যোগ করব?`, { ...data, spoken: name, ...(kind ? { visitType: kind } : {}) });
   },
 
   async list_print_profiles(c) {
@@ -791,6 +889,15 @@ const RUN: Record<string, (c: Pick<Ctx, "api">, d: Record<string, Json>) => Prom
   async mark_not_here(c, d) {
     await c.api("PATCH", `/queue/${d.id}`, { status: "skipped" });
     return say(`${d.spoken} কে আসেননি বলে রাখা হয়েছে।`, { changed: true });
+  },
+  async put_back(c, d) {
+    await c.api("PATCH", `/queue/${d.id}`, { status: "waiting" });
+    return say(`${d.spoken} আবার লাইনের সামনে আছেন।`, { changed: true });
+  },
+  async add_queue_patient(c, { spoken, visitType, patientId, ...d }) {
+    const id = String(patientId || (await c.api("POST", "/patients", d)).id);
+    const r = await c.api("POST", "/queue", { chamberId: d.chamberId, patientId: id, ...(visitType ? { visitType } : {}) });
+    return say(`${B.of(spoken)} সিরিয়াল নম্বর ${n(r.serial)}।`, { changed: true, patient: r.patient });
   },
 };
 

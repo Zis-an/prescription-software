@@ -195,6 +195,15 @@ export function ground(code: string, fields: string[], text: string, model: Slot
   set("serial", serialIn(text));
   set("amount", amountIn(text));
   if (fields.includes("page")) set("page", B.pageIn(text)?.id ?? null);
+  if (fields.includes("kind") && !out.kind) set("kind", B.visitTypeIn(text) || null);
+  if (fields.includes("nameBn") && !out.nameBn) set("nameBn", B.spokenNameIn(text) || null);
+  if (code === "pause_queue") {
+    const note = B.announceIn(text);
+    if (note) {
+      set("kind", note.kind);
+      set("text", note.text);
+    }
+  }
   if (fields.includes("chamber") && !out.chamber) set("chamber", B.chamberNameIn(text) || null);
   if (fields.includes("query") && !out.query) {
     const drop = new Set("লাইব্রেরি লাইব্রেরিতে খোঁজো খুঁজে খুঁজো সার্চ করো দাও দেখাও".split(" ").map(B.fold));

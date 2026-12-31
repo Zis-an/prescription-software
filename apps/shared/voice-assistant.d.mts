@@ -13,7 +13,8 @@ export type VoiceClientAction =
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
   | { type: "switch_chamber"; chamberId: string }
-  | { type: "open_rx"; patientId: string };
+  | { type: "open_rx"; patientId: string }
+  | { type: "open_screen"; screenKey: string };
 
 export type VoiceActResult = { ok: boolean; reply?: string };
 export type VoicePadHint = { id: string; title: string };

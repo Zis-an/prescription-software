@@ -152,10 +152,14 @@ function world(answers: Record<string, { code: string; slots?: Record<string, st
     if (path === "/chambers" && m === "POST") return { id: "c2", name: (body as { name: string }).name };
     if (path.startsWith("/users?")) return { items: [{ id: "a1", fullName: "Nila" }] };
     if (path === "/print-profiles") return [{ id: "pr1", name: "A4 pad" }];
-    if (path.startsWith("/queue/board")) return { rows, pause: null };
+    if (path.startsWith("/chambers/desk-status")) return { doctorDoesOwnIntake: true };
+    if (path.startsWith("/queue/board")) return { rows, booked: [], pause: null };
+    if (path.startsWith("/queue/setup")) return { screenKey: "scr1" };
     if (path.startsWith("/queue?")) return rows;
-    if (path === "/queue/call") return rows[0];
+    if (path === "/queue/call") return rows.find((r) => r.id === (body as { id?: string })?.id) ?? rows[0];
+    if (path === "/queue/order") return {};
     if (path === "/queue") return { serial: 2, patient: P[1] };
+    if (path.includes("/name")) return { name: "Rahim Uddin", nameBn: "", suggested: "রহিম উদ্দিন" };
     if (path.startsWith("/queue/")) return {};
     if (path.startsWith("/visit-fees/desk")) return { canCollect: true, doctorId: "d1", queue: [{ queueItemId: "q1", serial: 1, status: "waiting", feeBdt: 500, paid: false, patient: P[0] }] };
     if (path === "/visit-fees/collect") return {};
@@ -286,6 +290,14 @@ test("doctor pages are read from the words", () => {
   assert.equal(B.repairBrands(B.hearFix("নপা পাঁচশো"), ["Napa"]), "নাপা পাঁচশো");
   assert.equal(B.repairBrands("ওটা সরাও", ["Sara", "Napa"]), "ওটা সরাও");
   assert.equal(B.repairBrands("চেম্বার ডিলিট করো", ["Dilyt"]), "চেম্বার ডিলিট করো");
+  assert.deepEqual(B.doctorPanel("এখন কাকে দেখছেন"), { code: "now_seeing", slots: {} });
+  assert.deepEqual(B.doctorPanel("আবার ডাকো"), { code: "call_again", slots: {} });
+  assert.deepEqual(B.doctorPanel("রহিমকে সামনে আনো"), { code: "move_queue", slots: { patient: "রহিমকে" } });
+  assert.equal((B.doctorPanel("রহিমের ভিজিট ফলোআপ বদলাও") as { code: string; slots: { kind: string } }).slots.kind, "followup");
+  assert.deepEqual(B.doctorPanel("লাইভ প্রিভিউ খোলো"), { code: "open_live_screen", slots: {} });
+  assert.deepEqual(B.doctorPanel("কিউ সেটআপ খোলো"), { code: "open_page", slots: { page: "queue_setup" } });
+  assert.equal((B.doctorPanel("নামাজের বিরতি দাও") as { code: string; slots: { kind: string } }).slots.kind, "prayer");
+  assert.equal(B.spokenNameIn("রহিমের উচ্চারণ রহিম"), "রহিম");
 });
 
 test("a doctor can open a tab and add a chamber", async () => {
@@ -328,6 +340,45 @@ test("a doctor can run the day's queue by voice", async () => {
   assert.equal(done.status, "confirm");
   await w.conv().handle({ text: "হ্যাঁ" });
   assert.deepEqual(w.writes().at(-1), { m: "PATCH", path: "/queue/q1", body: { status: "done" } });
+});
+
+test("a doctor can do the rest of the Queue tab by voice", async () => {
+  const w = world();
+  w.rows[0].status = "current";
+  const seeing = await w.conv().handle({ text: "এখন কাকে দেখছেন" });
+  assert.match(seeing.reply, /রহিম|Rahim/);
+  const again = await w.conv().handle({ text: "আবার ডাকো" });
+  assert.match(again.reply, /আবার ডাকা/);
+  assert.equal(w.writes().at(-1)?.path, "/queue/call");
+  const skip = await w.conv().handle({ text: "এই রোগী আসেনি" });
+  assert.equal(skip.status, "confirm");
+  await w.conv().handle({ text: "হ্যাঁ" });
+  assert.deepEqual(w.writes().at(-1), { m: "PATCH", path: "/queue/q1", body: { status: "skipped" } });
+  w.rows[0].status = "skipped";
+  const back = await w.conv().handle({ text: "রহিমকে আবার লাইনে আনো" });
+  assert.equal(back.status, "confirm");
+  await w.conv().handle({ text: "হ্যাঁ" });
+  assert.deepEqual(w.writes().at(-1), { m: "PATCH", path: "/queue/q1", body: { status: "waiting" } });
+  w.rows[0].status = "waiting";
+  w.rows.push({ id: "q2", patientId: "p2", serial: 2, status: "waiting", vitalsJson: {}, patient: P[1] });
+  const front = await w.conv().handle({ text: "সালমাকে সামনে আনো" });
+  assert.match(front.reply, /সামনে/);
+  assert.deepEqual(w.writes().at(-1)?.body, { chamberId: "c1", items: ["q:q2", "q:q1"] });
+  const typed = await w.conv().handle({ text: "রহিমের ভিজিট ফলোআপ বদলাও" });
+  assert.match(typed.reply, /ফলোআপ/);
+  assert.deepEqual(w.writes().at(-1), { m: "PATCH", path: "/queue/q1", body: { visitType: "followup" } });
+  const said = await w.conv().handle({ text: "রহিমের উচ্চারণ রহিম" });
+  assert.match(said.reply, /রহিম/);
+  assert.equal(w.writes().at(-1)?.path, "/queue/q1/name");
+  const prayer = await w.conv().handle({ text: "নামাজের বিরতি দাও" });
+  assert.match(prayer.reply, /নামাজ/);
+  assert.match(String((w.writes().at(-1)?.body as { textBn?: string })?.textBn), /নামাজ/);
+  const screen = await w.conv().handle({ text: "লাইভ প্রিভিউ খোলো" });
+  assert.deepEqual(screen.client, { type: "open_screen", screenKey: "scr1" });
+  const setup = await w.conv().handle({ text: "কিউ সেটআপ খোলো" });
+  assert.deepEqual(setup.client, { type: "open_page", path: "/queue/setup" });
+  const added = await w.conv().handle({ text: "করিম আহমেদকে লাইনে যোগ করো" });
+  assert.equal(added.status, "confirm");
 });
 
 test("medicines go to the editor, with or without a patient", async () => {

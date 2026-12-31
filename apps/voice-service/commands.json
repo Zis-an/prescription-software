@@ -77,7 +77,9 @@
    ],
    "desc": "Pause the queue / take a break, optionally for some minutes",
    "slots": [
-    "minutes"
+    "minutes",
+    "kind",
+    "text"
    ],
    "confirm": false,
    "examples": [
@@ -851,6 +853,86 @@
    "confirm": false,
    "examples": ["এই রোগীর প্রেসক্রিপশন খোলো", "রহিমের প্রেসক্রিপশন লিখো", "সালমার প্রেসক্রিপশন শুরু করো"],
    "tests": ["করিমের প্রেসক্রিপশন খুলে দাও"]
+  },
+  {
+   "code": "now_seeing",
+   "title": "এখন কাকে দেখছেন",
+   "roles": ["doctor"],
+   "desc": "Doctor: say who is in the room now",
+   "slots": [],
+   "confirm": false,
+   "examples": ["এখন কাকে দেখছেন", "ভেতরে কে আছেন", "এখন কোন রোগী ভেতরে"],
+   "tests": ["এখন কাকে দেখা হচ্ছে"]
+  },
+  {
+   "code": "call_again",
+   "title": "আবার ডাকা",
+   "roles": ["doctor"],
+   "desc": "Doctor: call the patient in the room again",
+   "slots": ["patient", "serial"],
+   "confirm": false,
+   "examples": ["আবার ডাকো", "এই রোগীকে আবার ডাকো", "কল এগেইন"],
+   "tests": ["ভেতরের রোগীকে আবার কল করো"]
+  },
+  {
+   "code": "put_back",
+   "title": "আবার লাইনে",
+   "roles": ["doctor"],
+   "desc": "Doctor: put a done or not-here patient back as next. Confirm first",
+   "slots": ["patient", "serial"],
+   "confirm": true,
+   "examples": ["রহিমকে আবার লাইনে আনো", "পাঁচ নম্বরকে ফিরিয়ে আনো", "পুট ব্যাক"],
+   "tests": ["সালমাকে আবার সিরিয়ালে রাখো"]
+  },
+  {
+   "code": "move_queue",
+   "title": "সামনে আনা",
+   "roles": ["doctor"],
+   "desc": "Doctor: move a waiting patient to the front of today's list",
+   "slots": ["patient", "serial"],
+   "confirm": false,
+   "examples": ["রহিমকে সামনে আনো", "পাঁচ নম্বরকে প্রথমে আনো", "সালমাকে লাইনের সামনে নাও"],
+   "tests": ["তিন নম্বরকে সামনে নিয়ে আসো"]
+  },
+  {
+   "code": "set_visit_type",
+   "title": "ভিজিটের ধরন",
+   "roles": ["doctor"],
+   "desc": "Doctor: change a queue visit to new, follow-up or report",
+   "slots": ["patient", "serial", "kind"],
+   "confirm": false,
+   "examples": ["রহিমকে ফলোআপ বদলাও", "পাঁচ নম্বরকে রিপোর্ট ধরন দাও", "এই রোগীকে নতুন ভিজিট টাইপ করো"],
+   "tests": ["সালমার ভিজিট ফলোআপ করে দাও"]
+  },
+  {
+   "code": "set_pronunciation",
+   "title": "বাংলা উচ্চারণ",
+   "roles": ["doctor"],
+   "desc": "Doctor: save how a queued patient's name is called in Bangla",
+   "slots": ["patient", "serial", "nameBn"],
+   "confirm": false,
+   "examples": ["রহিমের উচ্চারণ রহিম", "পাঁচ নম্বরের বাংলা নাম সালমা বেগম", "নাম বাংলায় করিম লিখো"],
+   "tests": ["রহিমের বাংলা উচ্চারণ ঠিক করো"]
+  },
+  {
+   "code": "open_live_screen",
+   "title": "লাইভ প্রিভিউ",
+   "roles": ["doctor"],
+   "desc": "Doctor: open the waiting-room screen",
+   "slots": [],
+   "confirm": false,
+   "examples": ["লাইভ প্রিভিউ খোলো", "ওয়েটিং স্ক্রিন দেখাও", "waiting room screen খোলো"],
+   "tests": ["লাইভ প্রিভিউ চালাও"]
+  },
+  {
+   "code": "add_queue_patient",
+   "title": "লাইনে যোগ করে সিরিয়াল",
+   "roles": ["doctor"],
+   "desc": "Doctor: when the assistant is away, add a patient to today's queue and give a serial. Confirm first",
+   "slots": ["patient", "age", "phone", "kind"],
+   "confirm": true,
+   "examples": ["রহিমকে লাইনে যোগ করো", "নতুন রোগী যোগ করে সিরিয়াল দাও, নাম করিম, বয়স চল্লিশ", "সালমাকে সিরিয়ালে তোলো"],
+   "tests": ["করিম নামে নতুন রোগী লাইনে যোগ করো বয়স পঞ্চাশ"]
   }
  ],
  "other": {

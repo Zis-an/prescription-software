@@ -5,6 +5,7 @@ import { activeChamberId, getPatient, request } from "../api/client";
 import { handOff } from "../editor/visit/handoff";
 import { voicePadHints } from "../editor/visit/voicePad";
 import { useAuth } from "../lib/auth";
+import { openLiveScreen } from "../queue/api";
 import { refreshQueue } from "../queue/store";
 
 type EditorLink = { context: () => VoiceContext; act: (a: VoiceClientAction) => Promise<VoiceActResult> };
@@ -67,6 +68,16 @@ export function VoiceAssistant() {
           auth.current.setChamber(a.chamberId);
           window.dispatchEvent(new CustomEvent("cos:chambers-changed"));
           return { ok: true };
+        }
+        if (a.type === "open_screen") {
+          const chamberId = activeChamberId();
+          if (!chamberId) return { ok: false, reply: "আগে একটা চেম্বার খুলুন।" };
+          try {
+            await openLiveScreen(chamberId, a.screenKey);
+            return { ok: true };
+          } catch {
+            return { ok: false, reply: "ওয়েটিং স্ক্রিন খোলা যায়নি। Queue থেকে Live preview চাপুন।" };
+          }
         }
         if (a.type === "open_rx") {
           if (editor?.context().patientId === a.patientId) return { ok: true };

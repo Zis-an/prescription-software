@@ -462,7 +462,7 @@ function speakLatin(word: string): string {
 }
 /** Pages the doctor can open by voice. Longer names are tried first. */
 export const DOCTOR_PAGES: { id: string; path: string; title: string; keys: string[] }[] = [
-  { id: "queue_setup", path: "/queue/setup", title: "ওয়েটিং স্ক্রিনের সেটআপ", keys: ["ওয়েটিং স্ক্রিন", "স্ক্রিন সেটআপ", "কিউ সেটআপ", "queue setup"] },
+  { id: "queue_setup", path: "/queue/setup", title: "ওয়েটিং স্ক্রিনের সেটআপ", keys: ["ওয়েটিং স্ক্রিনের সেটআপ", "ওয়েটিং স্ক্রিন", "স্ক্রিন সেটআপ", "কিউ সেটআপ", "সিরিয়াল সেটআপ", "queue setup"] },
   { id: "print_profiles", path: "/print-profiles", title: "প্রিন্ট প্রোফাইল", keys: ["প্রিন্ট প্রোফাইল", "প্রিন্ট সেটিং", "print profile"] },
   { id: "my_items", path: "/my-items", title: "আমার আইটেম", keys: ["আমার আইটেম", "মাই আইটেম", "my items"] },
   { id: "appointments", path: "/appointments", title: "অ্যাপয়েন্টমেন্ট", keys: ["অ্যাপয়েন্টমেন্ট", "অ্যাপয়েন্টমেন্টস", "appointment"] },
@@ -855,6 +855,8 @@ export function doctorPanel(text: string, pad?: PadHint): { refuse: string } | {
   }
 
   if (/কোন\s*চেম্বার|চালু\s*চেম্বার|এখনকার\s*চেম্বার/.test(t) && !ADD.test(t) && !/যাও|বদলা|সুইচ/.test(t)) return { code: "current_chamber", slots: {} };
+  const queue = queueTalk(text);
+  if (queue) return queue;
   if (/(কারা|কে\s*কে|নাম).*(অপেক্ষা|লাইনে|ওয়েটিং)|অপেক্ষা.*(কারা|নাম)|লাইনে\s*কারা/.test(t)) return { code: "list_waiting", slots: {} };
   if (/টাকা\s*দেয়নি|ফি\s*বাকি|বাকি\s*ফি|কে\s*টাকা\s*দেয়নি|কারা\s*বাকি/.test(t)) return { code: "unpaid_today", slots: {} };
   if (/ফলোআপ|ফলো\s*আপ/.test(t) && /আজ|কারা|তালিকা|আছে/.test(t)) return { code: "today_followups", slots: {} };
@@ -889,10 +891,106 @@ function serialWord(text: string): string {
   return hit && /নম্বর|নাম্বার|সিরিয়াল/.test(norm(text)) ? String(hit.n) : "";
 }
 
+const QUEUE_SKIP =
+  /^(প্রেসক্রিপশন|প্রেসক্রিপশনের|খোলো|খুলে|লিখো|শুরু|করো|ডাকো|ডাকুন|কল|ভেতরে|আসতে|বলো|আসেনি|আসে|নাই|স্কিপ|রোগী|রোগীকে|রোগীর|কে|এর|নম্বর|নাম্বার|সিরিয়াল|ভিজিট|শেষ|আবার|সামনে|প্রথমে|ফিরিয়ে|আনো|আনুন|উচ্চারণ|প্রোনাউন্স|বাংলায়|বাংলা|নাম|নামের|লিখে|দাও|দিন|করে|বদলাও|বদলে|ধরন|টাইপ|ফলোআপ|রিপোর্ট|নতুন|পেশেন্ট|যোগ|তোলো|লাইনে|কিউতে|বয়স|বছর|ফোন|মোবাইল|এখন|দেখছেন|দেখছি|আছেন|আছে|ভেতরের|পুট|ব্যাক|নেক্সট)$/;
+
 function patientWords(text: string): string {
   return words(text)
-    .filter((w) => !/^(প্রেসক্রিপশন|প্রেসক্রিপশনের|খোলো|খুলে|লিখো|শুরু|করো|ডাকো|ডাকুন|কল|ভেতরে|আসতে|বলো|আসেনি|আসে|নাই|স্কিপ|রোগী|রোগীকে|রোগীর|কে|এর|নম্বর|নাম্বার|সিরিয়াল|ভিজিট|শেষ)$/.test(w) && !/^[0-9০-৯]+$/.test(w))
+    .filter((w) => !QUEUE_SKIP.test(w) && !/^[0-9০-৯]+$/.test(w))
     .join(" ");
+}
+
+function queueWho(text: string): Record<string, string> {
+  const serial = serialWord(text);
+  const name = patientWords(text);
+  return { ...(serial ? { serial } : {}), ...(name ? { patient: name } : {}) };
+}
+
+/** New / follow-up / report, when the sentence names one. */
+export function visitTypeIn(text: string): string {
+  const t = norm(text);
+  if (/ফলো\s*আপ|ফলোআপ|follow\s*up/.test(t)) return "followup";
+  if (/রিপোর্ট|report/.test(t)) return "report";
+  if (/নতুন\s*(রোগী|পেশেন্ট)|ভিজিট\s*টাইপ.*নতুন|change to new/.test(t)) return "new";
+  return "";
+}
+
+const ANNOUNCE: { kind: string; re: RegExp; text: string; textBn: string }[] = [
+  { kind: "prayer", re: /নামাজ/, text: "Prayer break. Visits start again shortly. Please wait.", textBn: "নামাজের বিরতি চলছে। কিছুক্ষণ পর আবার দেখা শুরু হবে। অনুগ্রহ করে অপেক্ষা করুন।" },
+  { kind: "emergency", re: /জরুরি|ইমার্জেন্সি|emergency/, text: "The doctor is attending an emergency. Please wait.", textBn: "ডাক্তার একজন জরুরি রোগী দেখছেন। অনুগ্রহ করে অপেক্ষা করুন।" },
+  { kind: "late", re: /দেরি|লেট/, text: "The doctor will be a little late. Please wait.", textBn: "ডাক্তার আসতে একটু দেরি হবে। অনুগ্রহ করে অপেক্ষা করুন।" },
+  { kind: "break", re: /বিরতি|ব্রেক|বিশ্রাম/, text: "The doctor is on a short break. Please wait.", textBn: "ডাক্তার একটি ছোট বিরতিতে আছেন। অনুগ্রহ করে অপেক্ষা করুন।" },
+];
+
+/** Ready waiting-room announcements, or the doctor's own words after ঘোষণা. */
+export function announceIn(text: string): { kind: string; text: string; textBn: string } | null {
+  const t = norm(text);
+  const ready = ANNOUNCE.find((a) => a.kind !== "break" && a.re.test(t));
+  if (ready) return { kind: ready.kind, text: ready.text, textBn: ready.textBn };
+  if (/ছোট\s*বিরতি|শর্ট\s*ব্রেক|short\s*break/.test(t)) {
+    const br = ANNOUNCE.find((a) => a.kind === "break")!;
+    return { kind: br.kind, text: br.text, textBn: br.textBn };
+  }
+  const own = /(?:ঘোষণা|অ্যানাউন্সমেন্ট|announcement)\s*(?:দাও|দিন|করো|করুন)?\s*(.+)$/i.exec(text.trim());
+  const said = own?.[1]?.replace(/^(যে|এই|একটা)\s+/, "").trim() ?? "";
+  if (said && !/^(দাও|দিন|করো|করুন)$/.test(said)) return { kind: "own", text: said, textBn: isBangla(said) ? said : "" };
+  return null;
+}
+
+/** Bangla spelling said for a call, after উচ্চারণ or বাংলায়. */
+export function spokenNameIn(text: string): string {
+  const hit = /(?:উচ্চারণ|প্রোনাউন্সিয়েশন|বাংলায়|বাংলা\s*নাম)\s*(?:ঠিক\s*করো|লিখো|দাও|করো)?\s*[:\-]?\s*(.+)$/i.exec(text.trim());
+  const said = (hit?.[1] ?? "")
+    .replace(/^(যে|এই)\s+/, "")
+    .replace(/\s*(ঠিক\s*)?(করো|করুন|দাও|দিন|লিখো|লিখে\s*দাও)$/u, "")
+    .trim();
+  return said && isBangla(said) && !/^(ঠিক|করো|করুন|দাও|দিন|লিখো)$/.test(said) ? said : "";
+}
+
+/** Clear Queue-tab sentences, read without the model. */
+function queueTalk(text: string): { code: string; slots: Record<string, string> } | null {
+  const t = norm(text);
+  if (/লাইভ\s*প্রিভিউ|live\s*preview|ওয়েটিং\s*(রুম\s*)?স্ক্রিন\s*(খোল|দেখা|চালা)|waiting\s*room/.test(t) && !/সেটআপ|setup/.test(t)) {
+    return { code: "open_live_screen", slots: {} };
+  }
+  if (/(কিউ|সিরিয়াল|স্ক্রিন|ওয়েটিং).*(সেটআপ|setup)|সেটআপ\s*(খোল|দেখা)/.test(t)) return { code: "open_page", slots: { page: "queue_setup" } };
+  if (/(এখন|এইমাত্র).*(কাকে|কে).*দেখ|ভেতরে\s*কে|এখন\s*কে\s*(আছেন|ভেতরে)|কাকে\s*দেখছেন|now\s*seeing/.test(t)) return { code: "now_seeing", slots: {} };
+  if (/(আবার\s*(ডাক|কল)|কল\s*এগেইন|call\s*again|আবার\s*ভেতরে)/.test(t)) return { code: "call_again", slots: queueWho(text) };
+  if (/(ফিরিয়ে|পুট\s*ব্যাক|আবার\s*(লাইনে|সিরিয়ালে|সামনে)|put\s*back)/.test(t)) return { code: "put_back", slots: queueWho(text) };
+  if (/(সামনে\s*(আন|নিয়ে)|প্রথমে\s*(আন|রাখ)|move to (the )?front|সামনে\s*নিয়ে\s*আস)/.test(t)) return { code: "move_queue", slots: queueWho(text) };
+  if (/উচ্চারণ|প্রোনাউন্স|বাংলা\s*নাম|নাম\s*বাংলায়/.test(t)) {
+    const nameBn = spokenNameIn(text);
+    const who = queueWho(text);
+    if (nameBn && who.patient) {
+      const drop = new Set(words(nameBn));
+      who.patient = words(who.patient).filter((w) => !drop.has(w)).join(" ");
+      if (!who.patient) delete who.patient;
+    }
+    return { code: "set_pronunciation", slots: { ...who, ...(nameBn ? { nameBn } : {}) } };
+  }
+  if (/(বিরতি\s*শেষ|ব্রেক\s*শেষ|আবার\s*(দেখা|সিরিয়াল)\s*(শুরু|চালু)|সিরিয়াল\s*আবার\s*চালু)/.test(t)) return { code: "resume_queue", slots: {} };
+  const note = announceIn(text);
+  if (note || /বিরতি\s*(নাও|দাও)|ব্রেক\s*(নাও|দাও)|সিরিয়াল\s*(বন্ধ|থাম)|পজ\s*কর/.test(t)) {
+    const slots: Record<string, string> = {};
+    const min = numbersIn(text).find((x) => /মিনিট/.test(norm(text)));
+    if (min) slots.minutes = String(min.n);
+    if (note) {
+      slots.kind = note.kind;
+      slots.text = note.text;
+    }
+    return { code: "pause_queue", slots };
+  }
+  if (/(লাইনে|সিরিয়ালে|কিউতে).*(যোগ|তোলো|ঢোকা)|যোগ\s*করে\s*সিরিয়াল|নতুন\s*রোগী.*(লাইনে|সিরিয়াল)/.test(t)) {
+    const slots = queueWho(text);
+    const age = numbersIn(text).find((x) => x.n <= 120);
+    if (age && /বয়স|বছর/.test(t)) slots.age = String(age.n);
+    const kindAdd = visitTypeIn(text);
+    if (kindAdd) slots.kind = kindAdd;
+    return { code: "add_queue_patient", slots };
+  }
+  const kind = visitTypeIn(text);
+  if (kind && /(বদলা|ধরন|টাইপ|change)/.test(t)) return { code: "set_visit_type", slots: { ...queueWho(text), kind } };
+  return null;
 }
 
 /** What the voice should read for a reply shown on screen. */
