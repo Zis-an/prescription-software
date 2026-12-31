@@ -16,6 +16,7 @@ import {
   type VisitFeeReceipt,
 } from "../accounts/api";
 import { PrinterSetup } from "../accounts/PrinterSetup";
+import { ReceiptDesigner } from "../accounts/ReceiptDesigner";
 import { printVisitFeeReceipt } from "../accounts/printReceipt";
 import { readyPrinter } from "../../../shared/pos-printer.mjs";
 import { useAuth } from "../lib/auth";
@@ -23,7 +24,7 @@ import { useDialog } from "../lib/dialog";
 import { useToast } from "../lib/toast";
 import "../accounts/accounts.css";
 
-type Tab = "collect" | "income" | "invoices" | "day" | "settings";
+type Tab = "collect" | "income" | "invoices" | "day" | "design" | "settings";
 
 function money(n: number) {
   return `৳${Number(n || 0).toLocaleString("en-BD")}`;
@@ -191,9 +192,9 @@ export function AccountsPage() {
           <p className="muted">Visit-fee till, invoices, and income for {chamberName}.</p>
         </div>
         <div className="accounts-tabs">
-          {(["collect", "income", "invoices", "day", "settings"] as Tab[]).map((id) => (
+          {(["collect", "income", "invoices", "day", "design", "settings"] as Tab[]).map((id) => (
             <button key={id} type="button" className={tab === id ? "is-on" : ""} onClick={() => setTab(id)}>
-              {id === "collect" ? "Collect" : id === "income" ? "Income" : id === "invoices" ? "Invoices" : id === "day" ? "Day close" : "Who collects"}
+              {id === "collect" ? "Collect" : id === "income" ? "Income" : id === "invoices" ? "Invoices" : id === "day" ? "Day close" : id === "design" ? "Receipt design" : "Who collects"}
             </button>
           ))}
         </div>
@@ -381,6 +382,8 @@ export function AccountsPage() {
           </table>
         </section>
       ) : null}
+
+      {tab === "design" ? <ReceiptDesigner key={chamberId} chamberId={chamberId} /> : null}
 
       {tab === "settings" ? (
         <section className="accounts-card">

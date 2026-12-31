@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { drawSlip, getPrinter, printSlip, readyPrinter } from "../../../shared/pos-printer.mjs";
-import { receiptLines } from "../../../shared/receipt.mjs";
+import { drawSlip, getPrinter, printSlip, readyPrinter, slipText } from "../../../shared/pos-printer.mjs";
+import { receiptLines, type ReceiptDesign } from "../../../shared/receipt.mjs";
 import { collectFee, getDesk, getReceipt, type DeskQueueRow, type VisitFeeReceipt } from "../accounts/api";
 import { PrinterSetup } from "../accounts/PrinterSetup";
+import { receiptDesign } from "../accounts/printReceipt";
 import type { Appointment } from "../api/types";
 import { useAuth } from "../lib/auth";
 import { useToast } from "../lib/toast";
@@ -22,6 +23,7 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
   const at = a.queue?.chamberId ?? a.chamberId ?? chamberId;
   const chamber = session?.chambers.find((c) => c.id === at);
   const [receipt, setReceipt] = useState<VisitFeeReceipt | null>(null);
+  const [design, setDesign] = useState<ReceiptDesign | null>(null);
   const [row, setRow] = useState<DeskQueueRow | null>(null);
   /** Why the fee cannot be taken here; null = it can, undefined = still loading. */
   const [blocked, setBlocked] = useState<string | null | undefined>(undefined);
@@ -71,7 +73,15 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
     };
   }, [a]);
 
-  const ready = !!receipt || blocked !== undefined;
+  useEffect(() => {
+    let live = true;
+    void receiptDesign(at, a.doctor.id).then((d) => live && setDesign(d));
+    return () => {
+      live = false;
+    };
+  }, [at, a.doctor.id]);
+
+  const ready = !!design && (!!receipt || blocked !== undefined);
   const lines = useMemo(() => {
     if (!ready) return null;
     const booked = a.feeBdt != null ? Math.max(0, a.feeBdt - a.discountBdt) : null;
@@ -87,8 +97,8 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
       time: a.time ? clock(a.time) : null,
       ...whole,
       receipt,
-    });
-  }, [ready, receipt, row, a, chamber, session]);
+    }, design ?? {});
+  }, [ready, design, receipt, row, a, chamber, session]);
 
   // The preview is the picture a receipt printer gets.
   useEffect(() => {
@@ -137,7 +147,7 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
     toast(`Receipt ${paid.invoiceNo} saved`, "ok");
     try {
       const { chamber: c, doctor, serial } = paid;
-      await printSlip(receiptLines({ chamber: c, doctor, patient: a.patient, serial, visitDate: a.date, time: a.time ? clock(a.time) : null, feeBdt: a.feeBdt, discountBdt: a.discountBdt, receipt: paid }), paid.invoiceNo);
+      await printSlip(receiptLines({ chamber: c, doctor, patient: a.patient, serial, visitDate: a.date, time: a.time ? clock(a.time) : null, feeBdt: a.feeBdt, discountBdt: a.discountBdt, receipt: paid }, design ?? {}), paid.invoiceNo);
     } catch (ex) {
       setError(`The payment is saved, but the receipt did not print. ${reason(ex, "")}`);
     }
@@ -152,7 +162,7 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
         {!ready && <p className="q-muted">Loading…</p>}
         {ready && picture && (
           <div className="rc-paper" tabIndex={0} aria-label="Receipt preview">
-            <img className={paper === "58" ? "is-58" : ""} src={picture} alt={lines?.map((l) => l.text ?? (l.rule ? "" : `${l.left}: ${l.right}`)).filter(Boolean).join(". ")} />
+            <img className={paper === "58" ? "is-58" : ""} src={picture} alt={slipText(lines ?? [])} />
           </div>
         )}
         {taking && (

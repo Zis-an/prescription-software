@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { printSlip } from "../../../../shared/pos-printer.mjs";
+import { receiptDesign } from "../../accounts/printReceipt";
 import type { PatientChart } from "../../api/client";
 import { clinicToday } from "../../appointments/days";
 import { dentitionFor } from "../../editor/sections/specialties/dentistry/Odontogram";
@@ -84,7 +85,12 @@ export function DentalTab({ chart, doctorId, onCount }: { chart: PatientChart; d
     patient: { name: p.name, phone: p.phone, code: patientCode(p.patientNo), facts: patientFacts(p) },
     doctor: { fullName: session?.doctor?.name ?? "", bmdc: session?.doctor?.bmdc },
   };
-  const print = (lines: Parameters<typeof printSlip>[0], title: string) => void printSlip(lines, title).catch((e) => toast(why(e, "Could not print"), "err"));
+  /** With the receipt design of the chamber the paper is from. */
+  const print = (slip: (h: Heading) => Parameters<typeof printSlip>[0], title: string, from?: string | null) =>
+    void (async () => {
+      const at = from ?? chambers.find((c) => c.id === p.chamberId)?.id ?? chambers[0]?.id;
+      await printSlip(slip({ ...heading, design: at ? await receiptDesign(at, doctorId) : undefined }), title);
+    })().catch((e) => toast(why(e, "Could not print"), "err"));
 
   const remove = async (w: Work) => {
     if (await confirm(`Delete “${w.name}”? It was only planned, so nothing else changes.`, { title: "Delete dental work", confirmText: "Delete", danger: true, focusCancel: true })) await act(w.id, () => deleteWork(w.id), "Could not delete this work");
@@ -122,7 +128,7 @@ export function DentalTab({ chart, doctorId, onCount }: { chart: PatientChart; d
             Take payment
           </button>
         )}
-        <button type="button" className="btn btn-secondary" disabled={!data.work.some((w) => w.status !== "cancelled")} onClick={() => print(estimateSlip(data, heading, clinicToday()), "Treatment estimate")}>
+        <button type="button" className="btn btn-secondary" disabled={!data.work.some((w) => w.status !== "cancelled")} onClick={() => print((h) => estimateSlip(data, h, clinicToday()), "Treatment estimate")}>
           Print estimate
         </button>
       </div>
@@ -200,7 +206,7 @@ export function DentalTab({ chart, doctorId, onCount }: { chart: PatientChart; d
                   {x.kind === "refund" ? "−" : ""}
                   {taka(x.amountBdt)}
                 </span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => print(paymentSlip(x, heading), x.receiptNo)}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => print((h) => paymentSlip(x, h), x.receiptNo, x.chamberId)}>
                   Print
                 </button>
                 {money && x.status === "ISSUED" ? (
@@ -243,7 +249,7 @@ export function DentalTab({ chart, doctorId, onCount }: { chart: PatientChart; d
             setPaying(null);
             toast(`${taka(input.amountBdt)} ${input.kind === "refund" ? "given back" : "received"}`, "ok");
             const row = next.payments.find((x) => x.id === input.id);
-            if (receipt && row) print(paymentSlip(row, heading), row.receiptNo);
+            if (receipt && row) print((h) => paymentSlip(row, h), row.receiptNo, row.chamberId);
           }}
         />
       )}

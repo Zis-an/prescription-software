@@ -135,6 +135,7 @@ model User {
   patientSearches        PatientSearch[]
   treatments             PatientTreatment[]
   vaccines PatientVaccine[]
+  receiptDesigns ReceiptDesign[]
   testBaselines TestBaseline[]
   treatmentPayments      TreatmentPayment[]     @relation("TreatmentPaymentDoctor")
   treatmentCollected     TreatmentPayment[]     @relation("TreatmentPaymentCollector")
@@ -390,6 +391,7 @@ model Chamber {
   queuePause         QueuePause?
   certificates       PatientCertificate[]
   assistantPresence  AssistantPresence?
+  receiptDesigns ReceiptDesign[]
   treatmentPayments TreatmentPayment[]
 
   @@map("chambers")
@@ -684,6 +686,23 @@ model TestBaseline {
 
   @@unique([patientId, doctorId, test])
   @@map("test_baselines")
+}
+
+/// How a doctor's money receipts look in a chamber. Without a row they print the standard way.
+model ReceiptDesign {
+  id        String   @id @default(uuid())
+  chamberId String   @map("chamber_id")
+  doctorId  String   @map("doctor_id")
+  /// ReceiptDesign of apps/shared/receipt.d.mts
+  design    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  chamber Chamber @relation(fields: [chamberId], references: [id], onDelete: Cascade)
+  doctor  User    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([chamberId, doctorId])
+  @@map("receipt_designs")
 }
 
 /// One piece of dental work: planned, then done. What the patient owes is worked

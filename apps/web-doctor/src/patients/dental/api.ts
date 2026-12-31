@@ -15,6 +15,7 @@ export type Payment = {
   balanceBdt: number;
   status: "ISSUED" | "VOID";
   voidReason: string | null;
+  chamberId: string | null;
   chamber: { name: string; address: string | null; phone: string | null } | null;
   collectedBy: { fullName: string };
 };

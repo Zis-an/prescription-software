@@ -1,4 +1,5 @@
 import type { SlipLine } from "../../../../shared/pos-printer.mjs";
+import { receiptFoot, receiptTop, type ReceiptDesign, type ReceiptField } from "../../../../shared/receipt.mjs";
 import { cleanTeeth, withTeeth } from "../../editor/sections/specialties/dentistry/teeth.ts";
 import { fdi } from "../../editor/sections/specialties/dentistry/chart.ts";
 import type { Dental, Method, Payment, Usual, Work, WorkStatus } from "./api.ts";
@@ -51,25 +52,23 @@ export function notListed(plans: readonly Planned[], work: readonly Work[]): Pla
   });
 }
 
-export type Heading = { chamber: { name: string; address?: string | null; phone?: string | null }; patient: { name: string; phone?: string; code: string; facts: string }; doctor: { fullName: string; bmdc?: string } };
+export type Heading = { chamber: { name: string; address?: string | null; phone?: string | null }; patient: { name: string; phone?: string; code: string; facts: string }; doctor: { fullName: string; bmdc?: string }; design?: ReceiptDesign };
 
 const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const row = (left: string, right?: string | null, more?: { bold?: boolean; size?: number }): SlipLine[] => (right ? [{ left, right, ...more }] : []);
 
 function head(h: Heading, title: string, badge?: string): SlipLine[] {
+  const shown = (k: ReceiptField, value?: string | null) => (h.design?.hide?.includes(k) ? "" : value);
   return [
-    { text: h.chamber.name, bold: true, size: 1.3 },
-    ...(h.chamber.address ? [{ text: h.chamber.address, size: 0.9 }] : []),
-    ...(h.chamber.phone ? [{ text: h.chamber.phone, size: 0.9 }] : []),
-    { rule: true },
+    ...receiptTop(h.chamber, h.design),
     { text: title, bold: true, size: 1.1 },
     ...(badge ? [{ text: badge, bold: true, box: true }] : []),
     ...row("Patient", h.patient.name, { bold: true }),
     ...row("Patient ID", h.patient.code),
-    ...row("Age / sex", h.patient.facts),
-    ...row("Phone", h.patient.phone),
-    ...row("Doctor", h.doctor.fullName),
-    ...row("BMDC", h.doctor.bmdc),
+    ...row("Age / sex", shown("age", h.patient.facts)),
+    ...row("Phone", shown("phone", h.patient.phone)),
+    ...row("Doctor", shown("doctor", h.doctor.fullName)),
+    ...row("BMDC", shown("bmdc", h.doctor.bmdc)),
   ];
 }
 
@@ -81,7 +80,7 @@ export function paymentSlip(p: Payment, h: Heading): SlipLine[] {
   const refund = p.kind === "refund";
   const ok = p.status === "ISSUED";
   return [
-    ...head({ ...h, chamber: p.chamber ?? h.chamber }, refund ? "REFUND RECEIPT" : "MONEY RECEIPT", ok ? (refund ? "GIVEN BACK" : "PAID") : `VOID: ${p.voidReason ?? ""}`),
+    ...head({ ...h, chamber: p.chamber ?? h.chamber }, refund ? "REFUND RECEIPT" : h.design?.title || "MONEY RECEIPT", ok ? (refund ? "GIVEN BACK" : "PAID") : `VOID: ${p.voidReason ?? ""}`),
     { rule: true },
     ...row("Receipt no", p.receiptNo),
     ...row("Date", day(p.paidOn)),
@@ -91,8 +90,8 @@ export function paymentSlip(p: Payment, h: Heading): SlipLine[] {
     ...row("Note", p.note),
     ...(ok ? left(p.balanceBdt) : []),
     { rule: true },
-    ...row(refund ? "Given by" : "Received by", p.collectedBy.fullName),
-    { text: ok ? "Thank you. Please keep this receipt." : "This is not a receipt.", size: 0.9 },
+    ...(h.design?.hide?.includes("collectedBy") ? [] : row(refund ? "Given by" : "Received by", p.collectedBy.fullName)),
+    ...receiptFoot(ok, h.design),
   ];
 }
 

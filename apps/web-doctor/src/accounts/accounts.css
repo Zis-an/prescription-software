@@ -447,3 +447,119 @@
 .prn-err {
   color: var(--danger);
 }
+
+/* Receipt design */
+.rd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+
+.rd-form {
+  display: grid;
+  gap: 14px;
+}
+
+.rd-form p {
+  margin: 0;
+}
+
+.rd-field {
+  display: grid;
+  gap: 5px;
+}
+
+.rd-field > span:first-child,
+.rd-show legend {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.rd-form input:not([type="checkbox"]),
+.rd-form textarea,
+.rd-form .rd-line select {
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.rd-form textarea {
+  resize: vertical;
+}
+
+.rd-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.rd-logo {
+  max-width: 110px;
+  max-height: 48px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.rd-show {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 7px 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rd-show legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.rd-show label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rd-preview {
+  position: sticky;
+  top: 72px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 8px;
+  background: #e4e9e6;
+}
+
+.rd-preview img {
+  width: 270px;
+  max-width: 100%;
+  padding: 8px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+
+.rd-preview img.is-58 {
+  width: 200px;
+}
+
+.rd-preview figcaption {
+  color: #44524b;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 860px) {
+  .rd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rd-preview {
+    position: static;
+  }
+}
