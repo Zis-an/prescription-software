@@ -12,11 +12,11 @@ const RX_FIELDS = ["dx", "cc", "rx", "inv"] as const;
 /** On the patient record, looked for as text. */
 const PATIENT_FIELDS = ["allergy", "condition", "address", "ref"] as const;
 const PICK_FIELDS = ["sex", "blood", "chamber"] as const;
-const FIELDS = [...RX_FIELDS, ...PATIENT_FIELDS, ...PICK_FIELDS, "result", "age", "seen", "missed", "dues"] as const;
+const FIELDS = [...RX_FIELDS, ...PATIENT_FIELDS, ...PICK_FIELDS, "result", "age", "seen", "missed", "dues", "vaccine"] as const;
 
 type Field = (typeof FIELDS)[number];
-export type SuggestField = (typeof RX_FIELDS)[number] | (typeof PATIENT_FIELDS)[number] | "result";
-export const SUGGEST_FIELDS: SuggestField[] = [...RX_FIELDS, ...PATIENT_FIELDS, "result"];
+export type SuggestField = (typeof RX_FIELDS)[number] | (typeof PATIENT_FIELDS)[number] | "result" | "vaccine";
+export const SUGGEST_FIELDS: SuggestField[] = [...RX_FIELDS, ...PATIENT_FIELDS, "result", "vaccine"];
 
 export type FinderRule = {
   field: Field;
@@ -176,6 +176,9 @@ function ruleSql(r: FinderRule, doctorId: string, today: string): Prisma.Sql {
           SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
           WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
             AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')) ${recent(Prisma.sql`q.created_at`)}))`;
+    case "vaccine":
+      return Prisma.sql`EXISTS (SELECT 1 FROM patient_vaccines v WHERE v.patient_id = p.id
+        AND ${hasWord([Prisma.sql`v.name`, Prisma.sql`v.brand`], r.text)} ${recent(Prisma.sql`v.given_on`)})`;
     case "dues": {
       // The same sum as summary() in treatments/treatments-math.ts.
       const balance = Prisma.sql`(
@@ -223,6 +226,7 @@ export function suggestSql(field: SuggestField, q: string, doctorId: string, min
     allergy: () => listed(Prisma.sql`p.allergies`),
     condition: () => listed(Prisma.sql`p.conditions`),
     ref: () => listed(Prisma.sql`p.referred_by`),
+    vaccine: () => Prisma.sql`SELECT v.name, p.id AS pid FROM patient_vaccines v JOIN patients p ON p.id = v.patient_id WHERE ${mine}`,
     address: () => Prisma.sql`SELECT p.address AS name, p.id AS pid FROM patients p WHERE ${mine}`,
   };
   return Prisma.sql`SELECT min(s.name) AS name FROM (${from[field]()}) s

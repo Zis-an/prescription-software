@@ -25,7 +25,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | Done |
 | 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | Done |
 | 9 | Dental work & dues | Treatment payment | Linked to the tooth chart; planned/done; estimate, discount, instalments, balance, receipt | L | Done |
-| 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | To do |
+| 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | Built; a doctor must check the schedule |
 | 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |
 | 12 | Baseline tests | Baseline investigation chart | Marks a result as baseline and shows change from it in the present Summary grid | S | To do |
 | 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | To do |
@@ -54,6 +54,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 **8. Data export.** Doctor only, own patients only, and recorded in the audit log.
 
 **9. Dental work & dues.** The balance is always worked out, never stored. Payments are voided, not deleted, and have their own numbers (`DT-`). They show in Accounts > Income on their own line and are not part of the visit-fee day close. Only the doctor records them for now.
+
+**10. Immunisation record.** The schedule is one file, `apps/web-doctor/src/patients/vaccines/schedule.ts`, with its sources at the top. Points for the doctor to confirm: typhoid (TCV) at 15 months, not 9; the gaps for late doses; hepatitis B at 0, 1 and 6 months. No due date is made up when the date of birth or the last dose is not known.
 
 ## Open decisions (needed before the step, not now)
 

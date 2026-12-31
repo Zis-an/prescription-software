@@ -134,6 +134,7 @@ model User {
   rxDrafts               RxDraft[]
   patientSearches        PatientSearch[]
   treatments             PatientTreatment[]
+  vaccines PatientVaccine[]
   treatmentPayments      TreatmentPayment[]     @relation("TreatmentPaymentDoctor")
   treatmentCollected     TreatmentPayment[]     @relation("TreatmentPaymentCollector")
   appointments           Appointment[]       @relation("DoctorAppointments")
@@ -477,6 +478,7 @@ model Patient {
   certificates       PatientCertificate[]
   rxDrafts           RxDraft[]
   treatments        PatientTreatment[]
+  vaccines PatientVaccine[]
   treatmentPayments TreatmentPayment[]
 
   @@index([phone])
@@ -631,6 +633,36 @@ model PatientSearch {
 
   @@unique([doctorId, name])
   @@map("patient_searches")
+}
+
+/// One vaccine dose the patient had. The schedule and due dates are worked out in
+/// the doctor app (patients/vaccines/schedule.ts). Every doctor of the patient sees it.
+model PatientVaccine {
+  id        String    @id @default(uuid())
+  patientId String    @map("patient_id")
+  /// Who recorded it; only they change it
+  doctorId  String    @map("doctor_id")
+  /// A code of the schedule ("penta"); null for a vaccine typed by name
+  code      String?
+  name      String
+  dose      Int?
+  /// Null: given, but the date is not known
+  givenOn   DateTime? @map("given_on") @db.Date
+  brand     String?
+  batchNo   String?   @map("batch_no")
+  place     String?
+  note      String?
+  /// Next dose as the doctor set it, in place of the schedule's
+  nextOn    DateTime? @map("next_on") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+  doctor  User    @relation(fields: [doctorId], references: [id])
+
+  /// The same dose cannot be recorded twice (null codes and doses may repeat)
+  @@unique([patientId, code, dose])
+  @@map("patient_vaccines")
 }
 
 /// One piece of dental work: planned, then done. What the patient owes is worked

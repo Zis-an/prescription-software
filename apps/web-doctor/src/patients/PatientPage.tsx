@@ -16,10 +16,12 @@ import { PatientDetails } from "./PatientDetails";
 import { PatientEditDialog } from "./PatientEditDialog";
 import { RxTab } from "./RxTab";
 import { SummaryTab } from "./SummaryTab";
+import { listVaccines } from "./vaccines/api";
+import { VaccinesTab } from "./vaccines/VaccinesTab";
 import { labRows, timeline, vitalRows, type Entry, type LabRow } from "./timeline";
 import "./patients.css";
 
-const TABS = ["prescriptions", "summary", "dental", "attachments", "certificates", "labs", "visits"] as const;
+const TABS = ["prescriptions", "summary", "dental", "vaccines", "attachments", "certificates", "labs", "visits"] as const;
 type Tab = (typeof TABS)[number];
 
 /** One patient: who they are on the left, their papers and history in tabs on the right. */
@@ -42,6 +44,10 @@ function Chart({ id }: { id: string }) {
   const tab: Tab = TABS.find((t) => t === params.get("tab")) ?? "prescriptions";
   const [files, setFiles] = useState<number | null>(null);
   const [certs, setCerts] = useState<number | null>(null);
+  const [vaccines, setVaccines] = useState<number | null>(null);
+  useEffect(() => {
+    listVaccines(id).then((v) => setVaccines(v.length), () => {}); // The tab itself says what went wrong.
+  }, [id]);
   const [dental, setDental] = useState<number | null>(null);
   // Dentists always have the dental tab; others only when they recorded dental work before.
   const dentist = editorSpecialty(session?.doctor?.specialty) === "dental";
@@ -105,6 +111,7 @@ function Chart({ id }: { id: string }) {
     ["prescriptions", "Prescriptions", chart.prescriptions.length],
     ["summary", "Summary", null],
     ...(dentalOpen && (dentist || dental != null || tab === "dental") ? [["dental", "Dental work & dues", dental] as [Tab, string, number | null]] : []),
+    ["vaccines", "Immunisation", vaccines],
     ["attachments", "Attachments", files],
     ["certificates", "Certificates", certs],
     ["labs", "Lab results", labCount],
@@ -165,6 +172,7 @@ function Chart({ id }: { id: string }) {
           {tab === "prescriptions" && <RxTab chart={chart} doctorId={doctorId} onFollowUp={write} />}
           {tab === "summary" && <SummaryTab chart={chart} />}
           {tab === "dental" && dentalOpen && <DentalTab chart={chart} doctorId={doctorId} onCount={setDental} />}
+          {tab === "vaccines" && <VaccinesTab chart={chart} doctorId={doctorId} onCount={setVaccines} onEditPatient={() => setEditing(true)} />}
           {tab === "attachments" && <AttachmentsTab patientId={id} onCount={setFiles} />}
           {tab === "certificates" && <CertificatesTab chart={chart} doctorId={doctorId} onCount={setCerts} />}
           {(tab === "labs" || tab === "visits") && days.length === 0 && <p className="pt-empty">Nothing recorded yet.</p>}

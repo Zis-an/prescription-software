@@ -3,7 +3,7 @@
  * The server checks and runs them (apps/api/src/patients/finder.ts); keep the two in step.
  */
 
-export type FinderField = "dx" | "cc" | "rx" | "inv" | "result" | "allergy" | "condition" | "age" | "sex" | "blood" | "address" | "ref" | "chamber" | "seen" | "missed" | "dues";
+export type FinderField = "dx" | "cc" | "rx" | "inv" | "result" | "allergy" | "condition" | "age" | "sex" | "blood" | "address" | "ref" | "chamber" | "seen" | "missed" | "dues" | "vaccine";
 export type FinderRule = { field: FinderField; not?: true; text?: string; min?: number; max?: number; within?: number };
 export type Finder = { any?: true; rules: FinderRule[] };
 export type SavedSearch = { id: string; name: string; filter: Finder };
@@ -30,6 +30,7 @@ export const FIELDS: Record<FinderField, FieldInfo> = {
   result: { label: "Test result", group: "On your prescriptions", ask: ["is", "is not"], kind: "result", time: "any", hint: "HbA1c" },
   allergy: { label: "Allergy", group: "About the patient", ask: ["includes", "does not include"], kind: "text", hint: "Penicillin" },
   condition: { label: "Condition", group: "About the patient", ask: ["includes", "does not include"], kind: "text", hint: "Hypertension" },
+  vaccine: { label: "Vaccine given", group: "About the patient", ask: ["includes", "does not include"], kind: "text", time: "any", hint: "Hepatitis B" },
   age: { label: "Age", group: "About the patient", ask: ["is", "is not"], kind: "range" },
   sex: { label: "Sex", group: "About the patient", ask: ["is", "is not"], kind: "pick" },
   blood: { label: "Blood group", group: "About the patient", ask: ["is", "is not"], kind: "pick" },
