@@ -929,7 +929,7 @@ class SyncController {
         if (!featureOn(controls, "doctorItems")) {
           // Counting a use happens by itself; there is nothing to keep waiting.
           if (op.type === "doctorGroup.used") return {};
-          throw new HeldError("Templates, groups, and My items are locked by Super Admin or your clinic plan");
+          throw new HeldError("Templates and My items are locked by Super Admin or your clinic plan");
         }
         const r =
           op.type === "doctorGroup.upsert"

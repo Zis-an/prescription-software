@@ -147,7 +147,7 @@ export const SectionPanel = observer(function SectionPanel() {
             className="rxe-link"
             onClick={() => visit.openBuilder({ section: active.section, content: contentForGroup(doc.content, active.section) })}
           >
-            Save as group
+            Save as template
           </button>
         )}
         {last && pastCount > 0 && active.section !== "oe" && (

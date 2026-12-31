@@ -71,16 +71,16 @@ export const GroupsTab = observer(function GroupsTab({ section }: { section: Sec
     <div className="rxe-panel-stack rxe-groups">
       <div className="rxe-groups-top">
         {own.length + presets.length > 0 && (
-          <input className="rxe-input" type="search" value={q} placeholder={`Search ${lower} groups`} aria-label="Search groups" onChange={(e) => setQ(e.target.value)} />
+          <input className="rxe-input" type="search" value={q} placeholder={`Search ${lower} templates`} aria-label="Search templates" onChange={(e) => setQ(e.target.value)} />
         )}
         {getOrgPublicCached().features.doctorItems !== false ? (
           <>
             <button type="button" className="rxe-btn is-primary" onClick={() => create(false)}>
-              + New group
+              + New template
             </button>
             {written > 0 && (
-              <button type="button" className="rxe-btn" onClick={() => create(true)} title={`Make a group of the ${written} item(s) written in ${title}`}>
-                Save the {written} written as group
+              <button type="button" className="rxe-btn" onClick={() => create(true)} title={`Make a template of the ${written} item(s) written in ${title}`}>
+                Save the {written} written as template
               </button>
             )}
           </>
@@ -88,7 +88,7 @@ export const GroupsTab = observer(function GroupsTab({ section }: { section: Sec
       </div>
 
       {own.length > 0 && presets.length > 0 && (
-        <div className="rxe-chips" role="radiogroup" aria-label="Whose groups">
+        <div className="rxe-chips" role="radiogroup" aria-label="Whose templates">
           {(["all", "mine", "preset"] as const).map((o) => (
             <button key={o} type="button" role="radio" aria-checked={owner === o} className={`rxe-chip${owner === o ? " is-on" : ""}`} onClick={() => setOwner(o)}>
               {o === "all" ? `All ${own.length + presets.length}` : o === "mine" ? `Mine ${own.length}` : `Presets ${presets.length}`}
@@ -120,7 +120,7 @@ export const GroupsTab = observer(function GroupsTab({ section }: { section: Sec
               onRename={g.owner === "mine" && getOrgPublicCached().features.doctorItems !== false ? (name) => renameGroup(g.id, name) : undefined}
               onDelete={
                 g.owner === "mine" && getOrgPublicCached().features.doctorItems !== false
-                  ? () => window.confirm(`Delete the group “${g.name}”?`) && deleteGroup(g.id)
+                  ? () => window.confirm(`Delete the template “${g.name}”?`) && deleteGroup(g.id)
                   : undefined
               }
             />
@@ -130,27 +130,27 @@ export const GroupsTab = observer(function GroupsTab({ section }: { section: Sec
         <div className="rxe-empty-box rxe-groups-empty">
           {needle ? (
             <>
-              <p>No group matches “{q.trim()}”.</p>
+              <p>No template matches “{q.trim()}”.</p>
               {getOrgPublicCached().features.doctorItems !== false ? (
                 <button type="button" className="rxe-btn is-primary" onClick={() => create(false)}>
-                  + Create group “{q.trim()}”
+                  + Create template “{q.trim()}”
                 </button>
               ) : null}
             </>
           ) : (
             <>
-              <p>{ready ? `No ${lower} groups yet.` : "Loading groups…"}</p>
+              <p>{ready ? `No ${lower} templates yet.` : "Loading templates…"}</p>
               <p className="rxe-muted">
-                A group is a set of {lower} items you often write together, such as everything for viral fever. One click adds them all.
+                A template is a set of {lower} items you often write together, such as everything for viral fever. One click adds them all.
               </p>
               {getOrgPublicCached().features.doctorItems !== false ? (
               <div className="rxe-groups-empty-actions">
                 <button type="button" className="rxe-btn is-primary" onClick={() => create(false)}>
-                  + Create {lower} group
+                  + Create {lower} template
                 </button>
                 {written > 0 && (
                   <button type="button" className="rxe-btn" onClick={() => create(true)}>
-                    Make a group of the {written} written
+                    Make a template of the {written} written
                   </button>
                 )}
               </div>
