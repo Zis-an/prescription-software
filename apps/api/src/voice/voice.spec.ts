@@ -134,6 +134,7 @@ function world(answers: Record<string, { code: string; slots?: Record<string, st
   let talk: Talk | null = null;
   const used = new Set<string>();
   const rows = [{ id: "q1", patientId: "p1", serial: 1, status: "waiting", vitalsJson: { temp: "99" }, patient: P[0] }];
+  let pause: { text: string; textBn: string } | null = null;
   let asked = 0;
   const memory: Memory = {
     list: async () => store,
@@ -153,10 +154,18 @@ function world(answers: Record<string, { code: string; slots?: Record<string, st
     if (path.startsWith("/users?")) return { items: [{ id: "a1", fullName: "Nila" }] };
     if (path === "/print-profiles") return [{ id: "pr1", name: "A4 pad" }];
     if (path.startsWith("/chambers/desk-status")) return { doctorDoesOwnIntake: true };
-    if (path.startsWith("/queue/board")) return { rows, booked: [], pause: null };
+    if (path.startsWith("/queue/board")) return { rows, booked: [], pause };
     if (path.startsWith("/queue/setup")) return { screenKey: "scr1" };
     if (path.startsWith("/queue?")) return rows;
     if (path === "/queue/call") return rows.find((r) => r.id === (body as { id?: string })?.id) ?? rows[0];
+    if (path === "/queue/pause") {
+      pause = { text: (body as { text?: string }).text ?? "", textBn: (body as { textBn?: string }).textBn ?? "" };
+      return pause;
+    }
+    if (path === "/queue/resume") {
+      pause = null;
+      return null;
+    }
     if (path === "/queue/order") return {};
     if (path === "/queue") return { serial: 2, patient: P[1] };
     if (path.includes("/name")) return { name: "Rahim Uddin", nameBn: "", suggested: "রহিম উদ্দিন" };
@@ -290,6 +299,7 @@ test("doctor pages are read from the words", () => {
   assert.equal(B.repairBrands(B.hearFix("নপা পাঁচশো"), ["Napa"]), "নাপা পাঁচশো");
   assert.equal(B.repairBrands("ওটা সরাও", ["Sara", "Napa"]), "ওটা সরাও");
   assert.equal(B.repairBrands("চেম্বার ডিলিট করো", ["Dilyt"]), "চেম্বার ডিলিট করো");
+  assert.equal(B.repairBrands("নামাজের বিরতি বন্ধ করো", ["Burat", "Benda"]), "নামাজের বিরতি বন্ধ করো");
   assert.deepEqual(B.doctorPanel("এখন কাকে দেখছেন"), { code: "now_seeing", slots: {} });
   assert.deepEqual(B.doctorPanel("আবার ডাকো"), { code: "call_again", slots: {} });
   assert.deepEqual(B.doctorPanel("রহিমকে সামনে আনো"), { code: "move_queue", slots: { patient: "রহিমকে" } });
@@ -297,6 +307,10 @@ test("doctor pages are read from the words", () => {
   assert.deepEqual(B.doctorPanel("লাইভ প্রিভিউ খোলো"), { code: "open_live_screen", slots: {} });
   assert.deepEqual(B.doctorPanel("কিউ সেটআপ খোলো"), { code: "open_page", slots: { page: "queue_setup" } });
   assert.equal((B.doctorPanel("নামাজের বিরতি দাও") as { code: string; slots: { kind: string } }).slots.kind, "prayer");
+  assert.deepEqual(B.doctorPanel("নামাজের বিরতি বন্ধ করো"), { code: "resume_queue", slots: {} });
+  assert.deepEqual(B.doctorPanel("বিরতি বন্ধ করো"), { code: "resume_queue", slots: {} });
+  assert.deepEqual(B.doctorPanel("নামাজ শেষ"), { code: "resume_queue", slots: {} });
+  assert.equal((B.doctorPanel("সিরিয়াল বন্ধ করো") as { code: string }).code, "pause_queue");
   assert.equal(B.hearFix("স্ক্রিনে দেখাও যে নামাজের burat চলছে"), "স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে");
   assert.equal(B.hearFix("নামাজের বাত দাও"), "নামাজের বিরতি দাও");
   assert.equal((B.doctorPanel(B.hearFix("স্ক্রিনে দেখাও যে নামাজের burat চলছে")) as { code: string; slots: { kind: string; show?: string } }).slots.kind, "prayer");
@@ -384,6 +398,10 @@ test("a doctor can do the rest of the Queue tab by voice", async () => {
   assert.match(shown.reply, /নামাজের বিরতি/);
   assert.match(String((w.writes().filter((c) => c.path === "/queue/pause").at(-1)?.body as { textBn?: string })?.textBn), /নামাজ/);
   assert.deepEqual(shown.client, { type: "open_screen", screenKey: "scr1" });
+  const stopped = await w.conv().handle({ text: "নামাজের বিরতি বন্ধ করো" });
+  assert.equal(stopped.code, "resume_queue");
+  assert.match(stopped.reply, /নামাজের বিরতি বন্ধ/);
+  assert.equal(w.writes().at(-1)?.path, "/queue/resume");
   assert.equal(w.asked(), 0);
   const screen = await w.conv().handle({ text: "লাইভ প্রিভিউ খোলো" });
   assert.deepEqual(screen.client, { type: "open_screen", screenKey: "scr1" });

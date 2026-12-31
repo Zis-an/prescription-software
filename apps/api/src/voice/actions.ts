@@ -315,8 +315,9 @@ const HANDLERS: Record<string, Handler> = {
   async resume_queue(c) {
     const b = await board(c);
     if (!b.pause) return say("এখন কোনো বিরতি চলছে না। সিরিয়াল চালু আছে।");
-    await c.api("POST", "/queue/resume", { chamberId: c.chamberId });
-    return say("বিরতি শেষ। সিরিয়াল আবার চলছে।", { changed: true });
+    await c.api("POST", "/queue/resume", { chamberId: await chamber(c) });
+    const prayer = /নামাজ|Prayer break/i.test(`${b.pause.textBn ?? ""} ${b.pause.text ?? ""}`);
+    return say(prayer ? "নামাজের বিরতি বন্ধ। সিরিয়াল আবার চলছে।" : "বিরতি শেষ। সিরিয়াল আবার চলছে।", { changed: true });
   },
 
   async find_patient(c) {

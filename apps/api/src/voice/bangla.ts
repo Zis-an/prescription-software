@@ -553,7 +553,7 @@ export function hearFix(text: string): string {
 }
 
 const BRAND_HOLD = set(
-  "স্পন্দন add এড অ্যাড যোগ করো করুন দাও দিন লিখো section সেকশন সেকশনে advice অ্যাডভাইস চিফ কমপ্লেইন হিস্টরি ওষুধ ওষুধটি ট্যাবলেট ক্যাপসুল সিরাপ দিনে বার রাতে সকালে দুপুরে খাবার পরে আগে খালি পেটে সরাও সরিয়ে বাদ মুছে মুছো delete remove ডিলিট ডিলেট বদলাও বদলে ওটা শেষের চেম্বার কানের পর্দা লাল pictures পিকচার",
+  "স্পন্দন add এড অ্যাড যোগ করো করুন দাও দিন লিখো section সেকশন সেকশনে advice অ্যাডভাইস চিফ কমপ্লেইন হিস্টরি ওষুধ ওষুধটি ট্যাবলেট ক্যাপসুল সিরাপ দিনে বার রাতে সকালে দুপুরে খাবার পরে আগে খালি পেটে সরাও সরিয়ে বাদ মুছে মুছো delete remove ডিলিট ডিলেট বদলাও বদলে ওটা শেষ শেষের বন্ধ থামাও থামান নামাজ নামাজের নামায বিরতি ব্রেক স্ক্রিন স্ক্রিনে দেখাও দেখাও সিরিয়াল কিউ চেম্বার কানের পর্দা লাল pictures পিকচার",
 );
 
 /** Pull a heard medicine name toward a known brand when only one brand is close. Quoted pad lines stay as spoken. */
@@ -956,6 +956,12 @@ export function clinicOrder(text: string): boolean {
   return /স্ক্রিন|দেখাও|বিরতি|নামাজ|নামায|কিউ|সিরিয়াল|ওয়েটিং|লাইভ\s*প্রিভিউ|burat|birati/.test(norm(text));
 }
 
+/** Ending a break: শেষ, বন্ধ, থামাও. Starting one stays with pause. */
+function stopBreak(t: string): boolean {
+  if (/সিরিয়াল\s*(বন্ধ|থাম)|কিউ\s*(বন্ধ|থাম)/.test(t) && !/বিরতি|ব্রেক|নামাজ|নামায/.test(t)) return false;
+  return /(?:বিরতি|ব্রেক|burat|birati|নামাজ|নামায).{0,16}(?:শেষ|বন্ধ|থামা|সরা|বাতিল)|(?:শেষ|বন্ধ|থামা).{0,12}(?:বিরতি|ব্রেক|নামাজ|নামায)|আবার\s*(?:দেখা|সিরিয়াল)\s*(?:শুরু|চালু)|সিরিয়াল\s*আবার\s*চালু/.test(t);
+}
+
 /** Clear Queue-tab sentences, read without the model. */
 function queueTalk(text: string): { code: string; slots: Record<string, string> } | null {
   const t = norm(text);
@@ -977,7 +983,7 @@ function queueTalk(text: string): { code: string; slots: Record<string, string> 
     }
     return { code: "set_pronunciation", slots: { ...who, ...(nameBn ? { nameBn } : {}) } };
   }
-  if (/((?:বিরতি|ব্রেক|burat|birati)\s*শেষ|আবার\s*(দেখা|সিরিয়াল)\s*(শুরু|চালু)|সিরিয়াল\s*আবার\s*চালু)/.test(t)) return { code: "resume_queue", slots: {} };
+  if (stopBreak(t)) return { code: "resume_queue", slots: {} };
   const note = announceIn(text);
   if (note || /বিরতি\s*(নাও|দাও)|ব্রেক\s*(নাও|দাও)|সিরিয়াল\s*(বন্ধ|থাম)|পজ\s*কর/.test(t)) {
     const slots: Record<string, string> = {};
