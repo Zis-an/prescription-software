@@ -85,7 +85,7 @@ export type BookedPatient = {
   /** "HH:MM", when the appointment has one. */
   time: string | null;
   visitType: VisitType;
-  patient: { id: string; name: string; nameBn?: string | null; phone?: string | null; ageYears?: number | null; sex?: string | null };
+  patient: { id: string; name: string; nameBn?: string | null; phone?: string | null; ageYears?: number | null; birthDate?: string | null; birthPrecision?: string | null; sex?: string | null };
 };
 
 /** An announcement pausing visits; `until` null = until the doctor resumes. */

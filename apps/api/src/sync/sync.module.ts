@@ -25,6 +25,7 @@ import { assertChamberAccess } from "../common/clinic-scope";
 import { conflictScopeFor } from "../common/conflict-scope";
 import { asDate, clinicDay } from "../appointments/follow-up";
 import { todayVisitDateCandidates, visitDateFromClient } from "../common/visit-date";
+import { birthFields } from "../patients/birth";
 import { CLINICAL_FIELDS, offlineRxAccess, patientAccess, patientFor, patientWhereFor } from "../patients/patient-access";
 import { callNextIfAutomatic, frontPosition, lockQueue, markLeftRoom, markRoomIn } from "../queue/queue-flow";
 import { pullCursor, pullPage } from "./pull-page";
@@ -87,6 +88,8 @@ const PULL_QUEUE_INCLUDE = {
       nameBn: true,
       phone: true,
       ageYears: true,
+      birthDate: true,
+      birthPrecision: true,
       sex: true,
       weightKg: true,
       heightCm: true,
@@ -589,13 +592,14 @@ class SyncController {
           name: String(p.name || "Unknown"),
           nameBn: p.nameBn ? String(p.nameBn) : undefined,
           phone: p.phone ? String(p.phone) : undefined,
-          ageYears: typeof p.ageYears === "number" ? p.ageYears : undefined,
           sex: p.sex ? String(p.sex) : undefined,
           weightKg: typeof p.weightKg === "number" ? p.weightKg : undefined,
           heightCm: typeof p.heightCm === "number" ? p.heightCm : undefined,
           bloodGroup: p.bloodGroup ? String(p.bloodGroup) : undefined,
           address: p.address ? String(p.address) : undefined,
         };
+        // Empty means "not known here", not "clear it": a partial copy must not wipe the age.
+        const aged = { ageYears: p.ageYears ?? undefined, birthDate: p.birthDate || undefined, birthPrecision: p.birthPrecision };
         const createData = {
           ...base,
           ownerDoctorId,
@@ -647,12 +651,12 @@ class SyncController {
           }
           await this.prisma.patient.upsert({
             where: { id },
-            create: { id, ...createData },
-            update: updateData,
+            create: { id, ...createData, ...birthFields(aged) },
+            update: { ...updateData, ...birthFields(aged, existing) },
           });
           return { patientId: id };
         }
-        const created = await this.prisma.patient.create({ data: createData });
+        const created = await this.prisma.patient.create({ data: { ...createData, ...birthFields(aged) } });
         return { patientId: created.id };
       }
       case "queue.upsert": {

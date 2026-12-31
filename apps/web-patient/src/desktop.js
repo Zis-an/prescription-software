@@ -145,7 +145,7 @@ function renderSheet(rx) {
   const conditions = listText(rx.patient?.conditions);
 
   const demo = [
-    rx.patient?.ageYears != null ? `${rx.patient.ageYears} yrs` : "",
+    rx.patient?.ageText || rx.patient?.ageYears != null ? rx.patient.ageText || `${rx.patient.ageYears} yrs` : "",
     text(rx.patient?.sex),
     rx.patient?.weightKg != null ? `${rx.patient.weightKg} kg` : "",
     rx.patient?.heightCm != null ? `${rx.patient.heightCm} cm` : "",

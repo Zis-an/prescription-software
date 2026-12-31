@@ -1,3 +1,4 @@
+import { AGE_HELP, AgeInput, ageFields } from "../../patients/AgeInput";
 import { onSignal, poll } from "../../lib/realtime";
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -598,9 +599,9 @@ function NewPatient() {
       setError("Write the patient's name.");
       return;
     }
-    const ageN = age.trim() ? Number(age) : undefined;
-    if (ageN != null && (!Number.isFinite(ageN) || ageN < 0 || ageN > 130)) {
-      setError("Age should be a number of years.");
+    const born = ageFields(age);
+    if (!born) {
+      setError(AGE_HELP);
       return;
     }
     if (phone.trim() && !/^\+?[0-9 -]{6,16}$/.test(phone.trim())) {
@@ -610,7 +611,7 @@ function NewPatient() {
     setBusy(true);
     setError("");
     try {
-      let p = await api.createPatient({ name, phone, ageYears: ageN, sex, chamberId });
+      let p = await api.createPatient({ name, phone, ...born, sex, chamberId });
       const kg = Number(weight);
       if (weight.trim() && Number.isFinite(kg) && kg > 0) p = (await api.updatePatient(p.id, { weightKg: kg }).catch(() => null)) ?? p;
       const feeN = fee.trim() ? Number(fee) : undefined;
@@ -641,8 +642,8 @@ function NewPatient() {
       </label>
       <div className="rxe-field-row">
         <label className="rxe-field">
-          <span>Age (years)</span>
-          <input className="rxe-input" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value)} />
+          <span>Age or date of birth</span>
+          <AgeInput className="rxe-input" value={age} onChange={setAge} />
         </label>
         <label className="rxe-field">
           <span>Weight (kg)</span>

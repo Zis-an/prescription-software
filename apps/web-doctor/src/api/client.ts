@@ -1,3 +1,4 @@
+import { ageYearsOf } from "../../../shared/age.mjs";
 import type {
   Appointment,
   Chamber,
@@ -219,7 +220,9 @@ export function mapPatient(p: Record<string, unknown> | null): Patient | null {
     patientNo: p.patientNo ? Number(p.patientNo) : null,
     name: String(p.name || ""),
     nameBn: String(p.nameBn || ""),
-    ageYears: (p.ageYears as number | null) ?? null,
+    ageYears: ageYearsOf(p),
+    birthDate: p.birthDate ? String(p.birthDate).slice(0, 10) : null,
+    birthPrecision: (p.birthPrecision as string | null) ?? null,
     sex: String(p.sex || ""),
     phone: String(p.phone || ""),
     allergies: (p.allergies as string[]) || [],
@@ -659,7 +662,9 @@ export type PatientUpdateFields = Partial<{
   name: string;
   nameBn: string;
   phone: string;
-  ageYears: number | null;
+  /** An age is sent as a birth date (patients/AgeInput.tsx); null clears it. */
+  birthDate: string | null;
+  birthPrecision: string;
   sex: string;
   weightKg: number | null;
   heightCm: number | null;
@@ -676,7 +681,8 @@ export type PatientUpdateFields = Partial<{
 export async function createPatient(body: {
   name: string;
   phone?: string;
-  ageYears?: number;
+  birthDate?: string;
+  birthPrecision?: string;
   sex?: string;
   chamberId?: string;
   referredBy?: string[];
@@ -685,7 +691,7 @@ export async function createPatient(body: {
     name: String(body.name || "").trim(),
   };
   if (body.phone?.trim()) payload.phone = body.phone.trim();
-  if (body.ageYears != null && Number.isFinite(body.ageYears)) payload.ageYears = body.ageYears;
+  if (body.birthDate) Object.assign(payload, { birthDate: body.birthDate, birthPrecision: body.birthPrecision });
   if (body.sex?.trim()) payload.sex = body.sex.trim();
   if (body.chamberId) payload.chamberId = body.chamberId;
   if (body.referredBy?.length) payload.referredBy = body.referredBy;

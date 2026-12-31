@@ -1,3 +1,4 @@
+import { ageText } from "../../../../shared/age.mjs";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { PatientChart } from "../../api/client";
 import type { Chamber } from "../../api/types";
@@ -29,7 +30,7 @@ function factsOf(chart: PatientChart, doctorId: string, today: string): Facts {
   const t = rx ? legacyText(contentAsWritten(rx), dayOf(rx.authoredOn)) : null;
   return {
     name: p.name,
-    age: p.ageYears,
+    age: ageText(p, today, "long"),
     sex: p.sex,
     address: p.address,
     phone: p.phone,

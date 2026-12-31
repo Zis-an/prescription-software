@@ -4,7 +4,7 @@ import { BLANK, CERTIFICATE_TYPES, fillWording, PLACES, STANDARD, type Facts } f
 
 const facts: Facts = {
   name: "Rina <Akter>",
-  age: 34,
+  age: "34 years",
   sex: "female",
   address: "",
   code: "P000012",

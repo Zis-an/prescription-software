@@ -13,7 +13,7 @@ type Payment = {
 export type Visit = {
   chamber: { name: string; address?: string | null; phone?: string | null };
   doctor: { fullName: string; bmdcNumber?: string | null };
-  patient: { name: string; phone?: string | null; ageYears?: number | null; sex?: string | null };
+  patient: { name: string; phone?: string | null; ageYears?: number | null; birthDate?: string | null; birthPrecision?: string | null; sex?: string | null };
   serial?: number | null;
   /** YYYY-MM-DD */
   visitDate: string;

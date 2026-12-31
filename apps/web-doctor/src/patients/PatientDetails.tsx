@@ -10,6 +10,7 @@ export function PatientDetails({ chart }: { chart: PatientChart }) {
   const vitals = lastVitals(chart);
   const next = nextFollowUp(chart.followUps, dayOf(new Date().toISOString()));
   const facts: Array<[string, string]> = [
+    ["Date of birth", p.birthDate && p.birthPrecision === "exact" ? shortDate(`${p.birthDate}T00:00:00`) : ""],
     ["Blood group", p.bloodGroup],
     ["Height", p.heightCm ? `${p.heightCm} cm` : ""],
     ["Weight", p.weightKg ? `${p.weightKg} kg` : ""],

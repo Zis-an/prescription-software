@@ -44,7 +44,7 @@ function renderResult(data, enteredCode) {
   const allergies = listText(data.patient?.allergies);
   const conditions = listText(data.patient?.conditions);
   const demo = [
-    data.patient?.ageYears != null ? `${data.patient.ageYears} yrs` : "",
+    data.patient?.ageText || data.patient?.ageYears != null ? data.patient.ageText || `${data.patient.ageYears} yrs` : "",
     text(data.patient?.sex),
     data.patient?.weightKg != null ? `${data.patient.weightKg} kg` : "",
     text(data.patient?.bloodGroup),

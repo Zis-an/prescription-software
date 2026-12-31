@@ -3,6 +3,7 @@ import { createPatient, getPatientByCode, searchPatients } from "../api/client";
 import type { Patient } from "../api/types";
 import { patientFacts } from "../editor/visit/pastVisit";
 import { useAuth } from "../lib/auth";
+import { AGE_HELP, AgeInput, ageFields } from "../patients/AgeInput";
 import { isPatientBarcode, patientCode } from "../patients/patientCode";
 import { ReferrerInput, rememberReferrers } from "../patients/ReferrerInput";
 import { ScanButton } from "../scan/ScanButton";
@@ -50,15 +51,15 @@ export function PatientPicker({
   const register = async (e: FormEvent) => {
     e.preventDefault();
     if (!form || saving) return;
-    const age = form.age.trim() ? Number(form.age) : undefined;
+    const age = ageFields(form.age);
     if (!form.name.trim()) return setError("Write the patient's name.");
     if (requireContact && !form.phone.trim()) return setError("Write the patient's mobile number.");
-    if (requireContact && age == null) return setError("Write the patient's age.");
-    if (age != null && !(age >= 0 && age <= 130)) return setError("Age should be a number of years.");
+    if (requireContact && !form.age.trim()) return setError("Write the patient's age.");
+    if (!age) return setError(AGE_HELP);
     if (form.phone.trim() && !/^\+?[0-9 -]{6,16}$/.test(form.phone.trim())) return setError("Mobile number should be digits only, e.g. 01711000000.");
     setSaving(true);
     try {
-      const p = await createPatient({ name: form.name, phone: form.phone, ageYears: age, sex: form.sex, chamberId: form.chamberId || chamberId, referredBy: form.referredBy });
+      const p = await createPatient({ name: form.name, phone: form.phone, ...age, sex: form.sex, chamberId: form.chamberId || chamberId, referredBy: form.referredBy });
       rememberReferrers(form.referredBy);
       await onRegistered(p);
     } catch (ex) {
@@ -81,8 +82,8 @@ export function PatientPicker({
         </label>
         <div className="qd-two">
           <label>
-            {requireContact ? "Age (years)" : "Age (years, optional)"}
-            <input className="q-input" inputMode="numeric" required={requireContact} value={form.age} onChange={(e) => setForm({ ...form, age: e.target.value })} />
+            {requireContact ? "Age or date of birth" : "Age or date of birth (optional)"}
+            <AgeInput className="q-input" required={requireContact} value={form.age} onChange={(age) => setForm({ ...form, age })} />
           </label>
           <label>
             Sex

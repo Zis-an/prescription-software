@@ -1,3 +1,4 @@
+import { AGE_HELP, AgeInput, ageFields } from "../patients/AgeInput";
 import { useEffect, useState, type FormEvent } from "react";
 import { listAppointments, updatePatient } from "../api/client";
 import type { Appointment, Patient } from "../api/types";
@@ -88,9 +89,9 @@ export function BookDialog({
     e.preventDefault();
     if (!patient || saving) return;
     if (!date) return setError("Choose a date.");
-    const years = age.trim() ? Number(age) : undefined;
+    const born = ageFields(age);
     if (needs.phone && !PHONE.test(phone.trim())) return setError("Write the patient's mobile number, e.g. 01711000000.");
-    if (needs.age && !(years != null && Number.isInteger(years) && years >= 0 && years <= 130)) return setError("Write the patient's age in years.");
+    if (needs.age && !born?.birthDate) return setError(AGE_HELP);
     const feeBdt = fee.trim() ? Number(fee) : undefined;
     if (feeBdt != null && !(Number.isInteger(feeBdt) && feeBdt >= 0)) return setError("Visit fee should be whole taka.");
     const discountBdt = discount.trim() ? Number(discount) : 0;
@@ -99,7 +100,7 @@ export function BookDialog({
     setError("");
     try {
       if (needs.phone || needs.age) {
-        await updatePatient(patient.id, { ...(needs.phone ? { phone: phone.trim() } : {}), ...(needs.age ? { ageYears: years } : {}) });
+        await updatePatient(patient.id, { ...(needs.phone ? { phone: phone.trim() } : {}), ...(needs.age ? born : {}) });
         setNeeds({ phone: false, age: false });
       }
       const b = { date, time, visitType: type, feeBdt, discountBdt, note };
@@ -166,8 +167,8 @@ export function BookDialog({
             )}
             {needs.age && (
               <label>
-                Age (years)
-                <input className="q-input" inputMode="numeric" required autoFocus={!needs.phone} value={age} onChange={(e) => setAge(e.target.value)} />
+                Age or date of birth
+                <AgeInput className="q-input" required autoFocus={!needs.phone} value={age} onChange={setAge} />
               </label>
             )}
           </div>

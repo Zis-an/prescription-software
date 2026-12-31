@@ -1,3 +1,4 @@
+import { ageText } from "../../../shared/age.mjs";
 import { onSignal, poll } from "../lib/realtime";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "../api/client";
@@ -1263,7 +1264,7 @@ export function WorkbenchPage() {
               <span className="patient-section-summary-meta">
                 <strong>{patient.name}</strong>
                 <span className="muted">
-                  {patient.ageYears != null ? `${patient.ageYears}y` : "—"} · {patient.sex || "—"}
+                  {ageText(patient) || "—"} · {patient.sex || "—"}
                   {patient.weightKg != null ? ` · ${patient.weightKg} kg` : ""}
                   {patient.phone ? ` · ${patient.phone}` : ""}
                 </span>
@@ -1289,7 +1290,7 @@ export function WorkbenchPage() {
               <div className="patient-chip patient-chip-compact">
                 <strong>{patient.name}</strong>
                 <span>
-                  {patient.ageYears != null ? `${patient.ageYears}y` : "—"} · {patient.sex || "—"}
+                  {ageText(patient) || "—"} · {patient.sex || "—"}
                   {patient.weightKg != null ? ` · ${patient.weightKg} kg` : ""}
                 </span>
                 <span>{patient.phone || tr("noPhone")}</span>

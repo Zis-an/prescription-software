@@ -1,3 +1,4 @@
+import { ageText } from "../../../shared/age.mjs";
 import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -322,7 +323,7 @@ function BookedBody({ b, grip }: { b: BookedPatient; grip?: ReactNode }) {
       </span>
       <span className="q-who">
         <strong>{p.name}</strong>
-        <small>{[p.ageYears != null ? `${p.ageYears}y` : "", p.sex, p.phone].filter(Boolean).join(" · ")}</small>
+        <small>{[ageText(p), p.sex, p.phone].filter(Boolean).join(" · ")}</small>
       </span>
       <span className={`q-type is-${b.visitType}`}>{typeLabel(b.visitType)}</span>
       <span className="q-booked">Booked</span>

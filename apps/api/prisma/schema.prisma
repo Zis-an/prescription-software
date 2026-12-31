@@ -427,7 +427,12 @@ model Patient {
   name            String
   nameBn          String?  @map("name_bn")
   phone           String?
+  /// Kept in step with birthDate when there is one (patients/birth.ts); older apps and reports read it
   ageYears        Int?     @map("age_years")
+  /// The date of birth, or one worked out from a typed age
+  birthDate       DateTime? @map("birth_date") @db.Date
+  /// How exact birthDate is: exact | day | month | year
+  birthPrecision  String?  @map("birth_precision")
   sex             String?
   weightKg        Float?   @map("weight_kg")
   heightCm        Float?   @map("height_cm")

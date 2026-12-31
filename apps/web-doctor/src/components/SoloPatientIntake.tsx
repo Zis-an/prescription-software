@@ -1,3 +1,5 @@
+import { AGE_HELP, AgeInput, ageFields } from "../patients/AgeInput";
+import { ageText } from "../../../shared/age.mjs";
 import { useEffect, useState } from "react";
 import * as api from "../api/client";
 import type { Patient, QueueRow } from "../api/types";
@@ -128,13 +130,17 @@ export function SoloPatientIntake({
       toast(tr("soloNeedName"), "err");
       return;
     }
+    const born = ageFields(ageYears);
+    if (!born) {
+      toast(AGE_HELP, "err");
+      return;
+    }
     setBusy(true);
     try {
-      const ageN = ageYears.trim() ? Number(ageYears) : undefined;
       const created = await api.createPatient({
         name: n,
         phone: phone.trim() || undefined,
-        ageYears: ageN != null && Number.isFinite(ageN) ? ageN : undefined,
+        ...born,
         sex: sex || undefined,
         chamberId,
       });
@@ -286,12 +292,7 @@ export function SoloPatientIntake({
                   preferLang={micLang}
                 />
               </div>
-              <input
-                value={ageYears}
-                onChange={(e) => setAgeYears(e.target.value)}
-                placeholder="e.g. 35"
-                inputMode="numeric"
-              />
+              <AgeInput value={ageYears} onChange={setAgeYears} />
             </label>
             <label className="field solo-field">
               <div className="field-head solo-field-head">
@@ -346,7 +347,7 @@ export function SoloPatientIntake({
                     <option key={p.id} value={p.id}>
                       {p.name}
                       {p.phone ? ` · ${p.phone}` : ""}
-                      {p.ageYears != null ? ` · ${p.ageYears}y` : ""}
+                      {p.ageYears != null ? ` · ${ageText(p)}` : ""}
                     </option>
                   ))}
                 </select>

@@ -123,7 +123,7 @@ export function formatWhen(iso) {
 
 export function patientMeta(patient) {
   return [
-    patient?.ageYears != null ? `${patient.ageYears} yrs` : "",
+    patient?.ageText || patient?.ageYears != null ? patient.ageText || `${patient.ageYears} yrs` : "",
     sexLabel(patient?.sex),
     patient?.phone || "",
   ]

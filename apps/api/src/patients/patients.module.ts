@@ -16,7 +16,7 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
-import { ArrayMaxSize, IsArray, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from "class-validator";
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from "class-validator";
 import { Prisma, Role, User } from "@prisma/client";
 import { asDate, clinicDay, isoDay } from "../appointments/follow-up";
 import { OPEN_STATUSES, shownStatus } from "../appointments/status";
@@ -29,6 +29,8 @@ import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { syncBookedSerials } from "../queue/booked-serial";
+import { BIRTH_PRECISIONS, birthFields } from "./birth";
+import { BirthService } from "./birth.service";
 import { CLINICAL_FIELDS, ownPatients, patientSearchWhere, patientWhereFor } from "./patient-access";
 import { patientNoFrom } from "./patient-number";
 
@@ -67,6 +69,9 @@ class CreatePatientDto {
   @IsOptional() @IsString() nameBn?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsInt() ageYears?: number;
+  /** YYYY-MM-DD: the date of birth, or one worked out from a typed age. It sets ageYears too. */
+  @IsOptional() @IsString() birthDate?: string | null;
+  @IsOptional() @IsIn(BIRTH_PRECISIONS) birthPrecision?: string;
   @IsOptional() @IsString() sex?: string;
   @IsOptional() @IsNumber() weightKg?: number;
   @IsOptional() @IsNumber() heightCm?: number;
@@ -85,6 +90,9 @@ class UpdatePatientDto {
   @IsOptional() @IsString() nameBn?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsInt() ageYears?: number;
+  /** YYYY-MM-DD: the date of birth, or one worked out from a typed age. It sets ageYears too. */
+  @IsOptional() @IsString() birthDate?: string | null;
+  @IsOptional() @IsIn(BIRTH_PRECISIONS) birthPrecision?: string;
   @IsOptional() @IsString() sex?: string;
   @IsOptional() @IsNumber() weightKg?: number;
   @IsOptional() @IsNumber() heightCm?: number;
@@ -138,6 +146,8 @@ class PatientsController {
           nameBn: true,
           phone: true,
           ageYears: true,
+          birthDate: true,
+          birthPrecision: true,
           sex: true,
           weightKg: true,
           heightCm: true,
@@ -157,6 +167,8 @@ class PatientsController {
           nameBn: true,
           phone: true,
           ageYears: true,
+          birthDate: true,
+          birthPrecision: true,
           sex: true,
           address: true,
           referredBy: true,
@@ -474,6 +486,7 @@ class PatientsController {
     const patient = await this.prisma.patient.create({
       data: {
         ...fields,
+        ...birthFields(fields),
         referredBy: tidyList(fields.referredBy),
         chamberId: chamberId || null,
         ownerDoctorId,
@@ -526,7 +539,7 @@ class PatientsController {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.nameBn !== undefined ? { nameBn: dto.nameBn } : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-        ...(dto.ageYears !== undefined ? { ageYears: dto.ageYears } : {}),
+        ...birthFields(dto, existing),
         ...(dto.sex !== undefined ? { sex: dto.sex } : {}),
         ...(dto.weightKg !== undefined ? { weightKg: dto.weightKg } : {}),
         ...(dto.heightCm !== undefined ? { heightCm: dto.heightCm } : {}),
@@ -588,5 +601,5 @@ function tidyList(list: string[] | undefined): string[] {
     .filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
 }
 
-@Module({ controllers: [PatientsController] })
+@Module({ controllers: [PatientsController], providers: [BirthService] })
 export class PatientsModule {}

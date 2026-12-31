@@ -1,3 +1,4 @@
+import { ageText } from "../../../shared/age.mjs";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { deletePatient, getPatientByCode, listMyPatients, type MyPatient } from "../api/client";
@@ -15,7 +16,7 @@ import "./patients.css";
 const TAKE = 25;
 
 /** "9 y · F · 18 kg", beside the name. */
-const facts = (p: MyPatient) => [p.ageYears != null && `${p.ageYears} y`, p.sex && p.sex[0].toUpperCase(), p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(" · ");
+const facts = (p: MyPatient) => [ageText(p), p.sex && p.sex[0].toUpperCase(), p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(" · ");
 
 /** A Bangladesh mobile without its country code, as it is dialled. */
 const localPhone = (phone: string) => phone.replace(/^\+?88(?=01\d{9}$)/, "");

@@ -4,6 +4,7 @@ import type { Patient } from "../api/types";
 import { Modal } from "../editor/visit/Modal";
 import { useAuth } from "../lib/auth";
 import { useToast } from "../lib/toast";
+import { AGE_HELP, AgeInput, ageFields, ageInput } from "./AgeInput";
 import { ReferrerInput, rememberReferrers } from "./ReferrerInput";
 import { splitList } from "./timeline";
 
@@ -19,7 +20,7 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
     chamberId: p.chamberId ?? "",
     name: p.name,
     phone: p.phone,
-    ageYears: p.ageYears != null ? String(p.ageYears) : "",
+    age: ageInput(p),
     sex: p.sex.toLowerCase(),
     weightKg: p.weightKg ? String(p.weightKg) : "",
     heightCm: p.heightCm ? String(p.heightCm) : "",
@@ -36,25 +37,24 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const num = (k: Key, max: number, whole: boolean) => {
+    const num = (k: Key, max: number) => {
       const v = f[k].trim();
       if (!v) return null;
       const n = Number(v);
-      return Number.isFinite(n) && n >= 0 && n <= max && (!whole || Number.isInteger(n)) ? n : undefined;
+      return Number.isFinite(n) && n >= 0 && n <= max ? n : undefined;
     };
-    const age = num("ageYears", 130, true);
-    const weight = num("weightKg", 400, false);
-    const height = num("heightCm", 260, false);
+    const age = ageFields(f.age);
+    const weight = num("weightKg", 400);
+    const height = num("heightCm", 260);
     if (!f.name.trim()) return setError("Write the patient's name.");
     if (f.phone.trim() && !/^\+?[0-9 -]{6,16}$/.test(f.phone.trim())) return setError("Mobile number should be digits only, e.g. 01711000000.");
-    if (age === undefined) return setError("Age should be a whole number of years.");
+    if (!age) return setError(AGE_HELP);
     if (weight === undefined) return setError("Weight should be a number in kg.");
     if (height === undefined) return setError("Height should be a number in cm.");
 
     const all = {
       name: f.name.trim(),
       phone: f.phone.trim(),
-      ageYears: age,
       sex: f.sex,
       weightKg: weight,
       heightCm: height,
@@ -65,6 +65,7 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
       chronicMeds: splitList(f.chronicMeds),
     };
     const changed: Record<string, unknown> = Object.fromEntries(Object.entries(all).filter(([k]) => f[k as Key] !== start[k as Key]));
+    if (f.age !== start.age) Object.assign(changed, age.birthDate ? age : { birthDate: null });
     if (f.chamberId !== start.chamberId) changed.chamberId = f.chamberId || null;
     if (referredBy.join("\n") !== (p.referredBy ?? []).join("\n")) changed.referredBy = referredBy;
     if (!Object.keys(changed).length) return onClose();
@@ -121,7 +122,10 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
       <form id="pt-edit" className="pt-form" onSubmit={(e) => void submit(e)}>
         <div className="is-wide">{text("name", "Name *", { autoFocus: true })}</div>
         {text("phone", "Mobile", { inputMode: "tel" })}
-        {text("ageYears", "Age (years)", { inputMode: "numeric" })}
+        <label className="field">
+          <span>Age or date of birth</span>
+          <AgeInput value={f.age} onChange={(age) => setF({ ...f, age })} />
+        </label>
         {select("sex", "Sex", ["male", "female", "other"])}
         {select("bloodGroup", "Blood group", BLOOD)}
         {text("weightKg", "Weight (kg)", { inputMode: "decimal" })}

@@ -48,7 +48,7 @@ const paid = { invoiceNo: "VF-1", status: "ISSUED", feeBdt: 800, tenderedBdt: 10
 test("an unpaid visit never prints as a receipt", () => {
   const t = text(visit);
   assert.ok(t.includes("VISIT FEE SLIP") && t.includes("NOT PAID") && t.includes("This is not a receipt."));
-  assert.ok(t.includes("Discount: -200 Tk") && t.includes("To pay: 800 Tk") && t.includes("Age / sex: 0y / F"));
+  assert.ok(t.includes("Discount: -200 Tk") && t.includes("To pay: 800 Tk") && t.includes("Age / sex: 0 y / F"));
   assert.ok(!t.some((x) => /^PAID|MONEY RECEIPT|Received by/.test(x)));
 });
 

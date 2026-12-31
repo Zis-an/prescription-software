@@ -8,6 +8,7 @@
  * Only doctor medicine search uses Whisper; assistant intake does not.
  */
 
+import { parseAge } from "../../shared/age.mjs";
 import {
   dictateModeForControl,
   repairSpeechTranscript,
@@ -235,9 +236,18 @@ export function applyTranscriptToControl(el, transcript) {
     return false;
   }
 
+  if (el.name === "age") {
+    // "five months" keeps its unit; a bare number is years.
+    const age = parseAge(raw.replace(/[.,!?;:।]+$/g, "")) ? raw.replace(/[.,!?;:।]+$/g, "") : extractNumber(raw);
+    if (!age) return false;
+    el.value = age;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
   if (
     el.type === "number" ||
-    el.name === "ageYears" ||
     el.name === "feeBdt" ||
     el.name === "pulse"
   ) {

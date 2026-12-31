@@ -224,7 +224,7 @@ function patientValue(key: PatientFieldKey, d: SheetData): string {
     case "id":
       return p.displayId;
     case "age":
-      return p.ageYears != null && p.ageYears !== "" ? `${p.ageYears} Y` : "";
+      return p.ageText.toUpperCase();
     case "sex":
       return p.sex ? p.sex[0].toUpperCase() : "";
     case "dob":

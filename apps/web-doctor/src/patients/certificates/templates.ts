@@ -87,7 +87,8 @@ export const PLACES: { key: string; label: string }[] = [
 
 export type Facts = {
   name: string;
-  age?: number | null;
+  /** "35 years", "5 months" */
+  age?: string;
   sex?: string;
   address?: string;
   phone?: string;
@@ -112,7 +113,7 @@ export function fillWording(w: Wording, f: Facts): Wording {
   const by = (male: string, female: string, other: string) => (sex.startsWith("m") ? male : sex.startsWith("f") ? female : other);
   const values: Record<string, string> = {
     "patient.name": f.name,
-    "patient.age": f.age != null ? `${f.age} years` : "",
+    "patient.age": f.age ?? "",
     "patient.sex": sex,
     "patient.address": f.address ?? "",
     "patient.phone": f.phone ?? "",

@@ -1,3 +1,5 @@
+import { ageText } from "./age.mjs";
+
 /** The money receipt of a visit, as slip lines (pos-printer.mjs). */
 
 const taka = (n) => `${Number(n || 0).toLocaleString("en-US")} Tk`;
@@ -26,7 +28,7 @@ export function receiptLines(v) {
     ...row("Receipt no", r?.invoiceNo),
     ...row("Visit", [day(v.visitDate), v.time].filter(Boolean).join(", ")),
     ...row("Patient", p.name, { bold: true }),
-    ...row("Age / sex", [p.ageYears != null ? `${p.ageYears}y` : "", p.sex].filter(Boolean).join(" / ")),
+    ...row("Age / sex", [ageText(p), p.sex].filter(Boolean).join(" / ")),
     ...row("Phone", p.phone),
     ...row("Doctor", v.doctor.fullName),
     ...row("BMDC", v.doctor.bmdcNumber),

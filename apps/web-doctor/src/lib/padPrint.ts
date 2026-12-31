@@ -1,5 +1,6 @@
 /** PadRender print bridge — same contract as clinical-os-doctor/pad-print.js */
 
+import { ageText, todayBd, type Aged } from "../../../shared/age.mjs";
 import { loadDoctorSignature } from "./doctorSignature";
 import {
   formatDurationDays,
@@ -256,13 +257,16 @@ export function buildPayload(ctx: PadCtx) {
       displayId: patientCode(Number(patient?.patientNo) || null) || shortPatientDisplayId(patient?.id),
       name: String(patient?.name || ""),
       ageYears: patient?.ageYears,
+      /** The age on the day of the prescription: "35 y", "5 m". */
+      ageText: ageText(patient as Aged | null, todayBd(Date.parse(authoredOn) || undefined)),
       sex: String(patient?.sex || ""),
       weightKg: patient?.weightKg,
       heightCm: patient?.heightCm,
       phone: String(patient?.phone || ""),
       address: String(patient?.address || ""),
       bloodGroup: String(patient?.bloodGroup || ""),
-      dob: String(patient?.dateOfBirth || patient?.dob || ""),
+      // Only a real date of birth: one worked out from an age is not printed as a fact.
+      dob: patient?.birthDate && patient.birthPrecision === "exact" ? String(patient.birthDate) : "",
       allergies: Array.isArray(patient?.allergies)
         ? (patient!.allergies as string[]).join(", ")
         : String(patient?.allergies || ""),
