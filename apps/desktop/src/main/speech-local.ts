@@ -32,6 +32,7 @@ type HealthPayload = {
   engine?: string;
   ready?: boolean;
   model_error?: string | null;
+  llm?: string | null;
 };
 
 let sidecarProc: ChildProcess | null = null;
@@ -169,12 +170,21 @@ function sttStateDir(): string {
   return dir;
 }
 
+/** Bundled embeddable Python must not load packages from the user profile. */
+function sttPythonEnv(py: string): NodeJS.ProcessEnv {
+  const bundled = resolveBundledPython();
+  if (bundled && path.resolve(py) === path.resolve(bundled)) {
+    return { ...process.env, PYTHONNOUSERSITE: "1" };
+  }
+  return { ...process.env };
+}
+
 function pythonHasSttDeps(py: string): boolean {
   try {
     execFileSync(
       py,
-      ["-c", "import faster_whisper, fastapi, sounddevice, uvicorn"],
-      { encoding: "utf8", windowsHide: true, timeout: 30_000, stdio: "ignore" }
+      ["-c", "import faster_whisper, fastapi, sounddevice, uvicorn, av; from importlib.metadata import version; raise SystemExit(0 if int(version('av').split('.')[0]) < 19 else 1)"],
+      { encoding: "utf8", windowsHide: true, timeout: 30_000, stdio: "ignore", env: sttPythonEnv(py) }
     );
     return true;
   } catch {
@@ -213,6 +223,7 @@ async function ensureSttPythonDeps(py: string, sidecarDir: string): Promise<bool
           cwd: sidecarDir,
           windowsHide: true,
           stdio: "ignore",
+          env: sttPythonEnv(py),
         });
         const timer = setTimeout(() => {
           try {
@@ -336,9 +347,53 @@ export async function localSttHealthy(): Promise<boolean> {
   return !!(await fetchHealth());
 }
 
+function wantedLlm(): string {
+  return String(process.env.CLINICAL_OS_LLM_MODEL || localLlmModel()).trim().toLowerCase();
+}
+
+function sidecarLlmStale(h: HealthPayload | null): boolean {
+  if (!h) return false;
+  // An older sidecar has no llm field and may still be asking Qwen.
+  if (h.llm === undefined) return true;
+  const got = String(h.llm || "").trim().toLowerCase();
+  if (!got) return false;
+  const want = wantedLlm();
+  return got !== want && !got.startsWith(want);
+}
+
+async function stopStaleSidecar(): Promise<void> {
+  if (process.env.CLINICAL_OS_STT_URL || process.platform !== "win32") return;
+  const h = await fetchHealth();
+  if (!sidecarLlmStale(h)) return;
+  const port = new URL(sttBaseUrl()).port;
+  try {
+    const root = process.env.SystemRoot || "C:\\Windows";
+    const out = execFileSync(
+      path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      [
+        "-NoProfile",
+        "-Command",
+        `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess)`,
+      ],
+      { windowsHide: true, encoding: "utf8" }
+    ).trim();
+    const pid = Number(out);
+    if (pid > 0) {
+      execFileSync(path.join(root, "System32", "taskkill.exe"), ["/PID", String(pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+    }
+  } catch {
+    /* The next spawn reports the failure if the port stays busy. */
+  }
+  sidecarProc = null;
+  await new Promise((r) => setTimeout(r, 400));
+}
+
 export async function localSttReady(): Promise<boolean> {
   const h = await fetchHealth();
-  return !!(h && h.ready);
+  return !!(h && h.ready && !sidecarLlmStale(h));
 }
 
 async function waitUntilReady(timeoutMs: number): Promise<boolean> {
@@ -374,7 +429,7 @@ async function spawnSidecar(): Promise<boolean> {
   if (!(await ensureSttPythonDeps(py, dir))) return false;
 
   if (sidecarProc && !sidecarProc.killed) {
-    if (await localSttHealthy()) {
+    if ((await localSttHealthy()) && !sidecarLlmStale(await fetchHealth())) {
       setSttStatus({ phase: "warming", ready: false, message: "Downloading Whisper model if needed…" });
       const ready = await waitUntilReady(300_000);
       setSttStatus(
@@ -398,7 +453,7 @@ async function spawnSidecar(): Promise<boolean> {
       stdio: ["ignore", out, out],
       detached: false,
       env: {
-        ...process.env,
+        ...sttPythonEnv(py),
         CLINICAL_OS_STT_HOST: "127.0.0.1",
         CLINICAL_OS_STT_PORT: sttPort(),
         CLINICAL_OS_STT_MODEL: process.env.CLINICAL_OS_STT_MODEL || "small",
@@ -468,6 +523,7 @@ export async function ensureLocalStt(): Promise<boolean> {
     setSttStatus({ enabled: false, phase: "idle", ready: false, message: "Local STT disabled" });
     return false;
   }
+  await stopStaleSidecar();
   if (await localSttReady()) {
     setSttStatus({ phase: "ready", ready: true, message: "Local Whisper ready" });
     return true;

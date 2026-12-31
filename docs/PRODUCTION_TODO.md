@@ -1,6 +1,6 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-31. Desktop medicine Mic and Helper now use `gemma4:e4b`, and reuse that model if it is already on the PC.
+Last updated: 2026-12-31. Desktop medicine Mic and Helper now use `gemma4:e4b`, and reuse that model if it is already on the PC. A desktop release also needs the current medicine sidecar, which maps known misheard brands and replaces an older sidecar still left running. Bundled Python must carry the Whisper packages itself, with user-profile packages ignored.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
@@ -10,7 +10,7 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 No database migration. Older desktop builds keep using Qwen until they are updated.
 
-- [ ] Publish a new Windows desktop release so medicine Mic and Helper use `gemma4:e4b`. Store builds that bundle a model should ship Gemma, not Qwen. A PC that already has Gemma must reuse that copy.
+- [ ] Publish a new Windows desktop release so medicine Mic and Helper use `gemma4:e4b`. Store builds that bundle a model should ship Gemma, not Qwen. A PC that already has Gemma must reuse that copy. The same release must carry the current medicine sidecar, so an older sidecar still choosing Qwen is replaced. Prepare the runtime with `scripts/prepare-desktop-runtime.ps1` so Whisper packages are installed into `runtime/python` and the desktop starts that Python with user-profile packages ignored.
 
 ### Natural Bangla queue voice
 

@@ -89,7 +89,13 @@ MISHEARS = {
     "acetaminophen": "Paracetamol", "amoxycillin": "Amoxicillin",
     "cefthree": "Cef-3", "sef3": "Cef-3", "sefthree": "Cef-3", "ceph3": "Cef-3",
     "neurobee": "Neuro-B", "calbodee": "Calbo-D", "deerise": "D-Rise",
-    "losec": "Losectil", "lowsec": "Losectil",
+    "losec": "Losectil", "lowsec": "Losectil", "losek": "Losectil",
+    "sirgel": "Sergel", "serjel": "Sergel", "surgel": "Sergel",
+    "syklo": "Seclo", "siklo": "Seclo",
+    "fixo": "Fexo", "fixxo": "Fexo", "fizzo": "Fexo",
+    "ciprocn": "Ciprocin", "ciprosin": "Ciprocin", "ciprocin": "Ciprocin",
+    "omej": "Omez", "omez": "Omez",
+    "thyroxin": "Thyrox", "thyroxine": "Thyrox",
 }
 
 FILLER = {
@@ -194,6 +200,10 @@ class MedicineIndex:
             return self.entries[norm(MISHEARS[k])]["name"]
         e = self.entries.get(k)
         if not e:
+            # "losec 20" is still Losectil: the strength is not part of the brand.
+            stem = re.sub(r"\d+$", "", k)
+            if stem and stem != k and len(stem) >= 3:
+                return self.exact(stem)
             return None
         # A rare spelling variant ("Domperidon") yields to the common name that sounds the same.
         if e["prior"] < 0.03:

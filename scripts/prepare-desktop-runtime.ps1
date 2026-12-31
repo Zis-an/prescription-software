@@ -62,6 +62,8 @@ if (-not $SkipPython) {
   $getPip = Join-Path $Staging "get-pip.py"
   Get-File "https://bootstrap.pypa.io/get-pip.py" $getPip
   $pyExe = Join-Path $PyDir "python.exe"
+  # Embeddable Python otherwise installs into, and imports from, the user profile.
+  $env:PYTHONNOUSERSITE = "1"
   Write-Host "  ensuring pip…"
   & $pyExe $getPip --no-warn-script-location 2>$null | Out-Null
   Write-Host "  pip install STT requirements…"
@@ -70,7 +72,7 @@ if (-not $SkipPython) {
   if ($LASTEXITCODE -ne 0) { throw "pip install STT requirements failed" }
 
   # sounddevice needs PortAudio DLL — pip wheel usually bundles; verify import.
-  & $pyExe -c "import faster_whisper, fastapi, sounddevice; print('python-stt-ok')"
+  & $pyExe -c "import faster_whisper, fastapi, sounddevice, av; from importlib.metadata import version; assert int(version('av').split('.')[0]) < 19; print('python-stt-ok')"
   if ($LASTEXITCODE -ne 0) { throw "bundled Python STT imports failed" }
   Write-Host "  Python runtime OK: $pyExe"
 }
