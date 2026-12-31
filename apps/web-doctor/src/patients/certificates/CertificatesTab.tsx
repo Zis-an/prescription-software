@@ -4,7 +4,7 @@ import type { PatientChart } from "../../api/client";
 import type { Chamber } from "../../api/types";
 import { emptyContent } from "../../editor/content";
 import { legacyText, printData } from "../../editor/visit/output";
-import { contentAsWritten, shortDate } from "../../editor/visit/pastVisit";
+import { contentAsWritten, guardianText, shortDate } from "../../editor/visit/pastVisit";
 import { useAuth } from "../../lib/auth";
 import { useDialog } from "../../lib/dialog";
 import { useLocale } from "../../lib/i18n";
@@ -34,6 +34,9 @@ function factsOf(chart: PatientChart, doctorId: string, today: string): Facts {
     sex: p.sex,
     address: p.address,
     phone: p.phone,
+    guardian: guardianText(p),
+    occupation: p.occupation,
+    nationalId: p.nationalId,
     code: patientCode(p.patientNo),
     date: dmy(today),
     diagnosis: list(t?.diagnosis ?? ""),

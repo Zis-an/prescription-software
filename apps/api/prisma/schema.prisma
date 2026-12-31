@@ -438,6 +438,15 @@ model Patient {
   heightCm        Float?   @map("height_cm")
   bloodGroup      String?  @map("blood_group")
   address         String?
+  /// The contact person: a parent, spouse or guardian
+  kinName         String?  @map("kin_name")
+  /// "Father", "Wife"… or as typed
+  kinRelation     String?  @map("kin_relation")
+  kinPhone        String?  @map("kin_phone")
+  occupation      String?
+  email           String?
+  /// Left out of every query unless asked for by name (prisma.service.ts)
+  nationalId      String?  @map("national_id")
   /// Doctor-maintained chronic / ongoing meds (chip strip); GET also merges recent Rx brands.
   chronicMeds     String[] @default([]) @map("chronic_meds")
   allergies       String[] @default([])

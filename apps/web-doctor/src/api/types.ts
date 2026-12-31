@@ -67,6 +67,14 @@ export interface Patient {
   chronicMeds: string[];
   /** Who sent the patient; several allowed. */
   referredBy?: string[];
+  /** The contact person: a parent, spouse or guardian. */
+  kinName?: string;
+  kinRelation?: string;
+  kinPhone?: string;
+  occupation?: string;
+  email?: string;
+  /** Only on the patient's own page: lists and prescriptions never carry it. */
+  nationalId?: string;
   /** Home chamber; staff can move the patient. */
   chamberId?: string | null;
 }

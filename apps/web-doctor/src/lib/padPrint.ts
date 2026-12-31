@@ -264,6 +264,8 @@ export function buildPayload(ctx: PadCtx) {
       heightCm: patient?.heightCm,
       phone: String(patient?.phone || ""),
       address: String(patient?.address || ""),
+      guardian: patient?.kinName ? [patient.kinRelation, patient.kinName].filter(Boolean).join(": ") : "",
+      occupation: String(patient?.occupation || ""),
       bloodGroup: String(patient?.bloodGroup || ""),
       // Only a real date of birth: one worked out from an age is not printed as a fact.
       dob: patient?.birthDate && patient.birthPrecision === "exact" ? String(patient.birthDate) : "",

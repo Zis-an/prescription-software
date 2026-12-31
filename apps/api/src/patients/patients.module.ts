@@ -64,6 +64,8 @@ const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
 /** The moment a clinic (Bangladesh) day starts, for the UTC timestamps in the database. */
 const dayStart = (day: string, plusDays = 0) => Prisma.sql`(${asDate(day)}::date + ${plusDays}::int - interval '6 hours')`;
 
+const CONTACT_FIELDS = ["kinName", "kinRelation", "kinPhone", "occupation", "email", "nationalId"] as const;
+
 class CreatePatientDto {
   @IsString() name!: string;
   @IsOptional() @IsString() nameBn?: string;
@@ -77,6 +79,12 @@ class CreatePatientDto {
   @IsOptional() @IsNumber() heightCm?: number;
   @IsOptional() @IsString() bloodGroup?: string;
   @IsOptional() @IsString() address?: string;
+  @IsOptional() @IsString() @MaxLength(120) kinName?: string;
+  @IsOptional() @IsString() @MaxLength(40) kinRelation?: string;
+  @IsOptional() @IsString() @MaxLength(20) kinPhone?: string;
+  @IsOptional() @IsString() @MaxLength(120) occupation?: string;
+  @IsOptional() @IsString() @MaxLength(160) email?: string;
+  @IsOptional() @IsString() @MaxLength(40) nationalId?: string;
   @IsOptional() @IsArray() chronicMeds?: string[];
   @IsOptional() @IsArray() allergies?: string[];
   @IsOptional() @IsArray() conditions?: string[];
@@ -98,6 +106,12 @@ class UpdatePatientDto {
   @IsOptional() @IsNumber() heightCm?: number;
   @IsOptional() @IsString() bloodGroup?: string;
   @IsOptional() @IsString() address?: string;
+  @IsOptional() @IsString() @MaxLength(120) kinName?: string;
+  @IsOptional() @IsString() @MaxLength(40) kinRelation?: string;
+  @IsOptional() @IsString() @MaxLength(20) kinPhone?: string;
+  @IsOptional() @IsString() @MaxLength(120) occupation?: string;
+  @IsOptional() @IsString() @MaxLength(160) email?: string;
+  @IsOptional() @IsString() @MaxLength(40) nationalId?: string;
   @IsOptional() @IsArray() chronicMeds?: string[];
   @IsOptional() @IsArray() allergies?: string[];
   @IsOptional() @IsArray() conditions?: string[];
@@ -343,7 +357,7 @@ class PatientsController {
     if (!own) throw new NotFoundException("Patient not found");
 
     const [patient, prescriptions, visits, labs, followUps] = await Promise.all([
-      this.prisma.patient.findUniqueOrThrow({ where: { id } }),
+      this.prisma.patient.findUniqueOrThrow({ where: { id }, omit: { nationalId: false } }),
       this.prisma.prescription.findMany({
         where: { patientId: id, status: { in: [...SIGNED] } },
         orderBy: { signedAt: "desc" },
@@ -545,6 +559,8 @@ class PatientsController {
         ...(dto.heightCm !== undefined ? { heightCm: dto.heightCm } : {}),
         ...(dto.bloodGroup !== undefined ? { bloodGroup: dto.bloodGroup } : {}),
         ...(dto.address !== undefined ? { address: dto.address } : {}),
+        // An emptied box clears the detail.
+        ...Object.fromEntries(CONTACT_FIELDS.filter((k) => dto[k] !== undefined).map((k) => [k, dto[k]?.trim() || null])),
         ...(clinicalOk && dto.chronicMeds !== undefined ? { chronicMeds: dto.chronicMeds } : {}),
         ...(clinicalOk && dto.allergies !== undefined ? { allergies: dto.allergies } : {}),
         ...(clinicalOk && dto.conditions !== undefined ? { conditions: dto.conditions } : {}),

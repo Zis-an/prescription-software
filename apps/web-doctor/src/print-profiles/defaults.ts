@@ -75,6 +75,8 @@ export const PATIENT_FIELD_LABELS: Record<PatientFieldKey, string> = {
   height: "Height",
   bloodGroup: "Blood group",
   address: "Address",
+  guardian: "Guardian",
+  occupation: "Occupation",
   date: "Date",
   serial: "Serial",
 };

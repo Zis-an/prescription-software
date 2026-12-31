@@ -8,6 +8,9 @@ import { AGE_HELP, AgeInput, ageFields, ageInput } from "./AgeInput";
 import { ReferrerInput, rememberReferrers } from "./ReferrerInput";
 import { splitList } from "./timeline";
 
+const RELATIONS = ["Father", "Mother", "Husband", "Wife", "Son", "Daughter", "Brother", "Sister", "Guardian"];
+const CONTACT = ["kinName", "kinRelation", "kinPhone", "occupation", "email", "nationalId"] as const;
+const PHONE = /^\+?[0-9 -]{6,16}$/;
 const BLOOD = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 /** Edits the patient's record. Only fields that were changed are sent. */
@@ -26,6 +29,12 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
     heightCm: p.heightCm ? String(p.heightCm) : "",
     bloodGroup: p.bloodGroup,
     address: p.address,
+    kinName: p.kinName ?? "",
+    kinRelation: p.kinRelation ?? "",
+    kinPhone: p.kinPhone ?? "",
+    occupation: p.occupation ?? "",
+    email: p.email ?? "",
+    nationalId: p.nationalId ?? "",
     allergies: p.allergies.join(", "),
     conditions: p.conditions.join(", "),
     chronicMeds: p.chronicMeds.join(", "),
@@ -47,7 +56,11 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
     const weight = num("weightKg", 400);
     const height = num("heightCm", 260);
     if (!f.name.trim()) return setError("Write the patient's name.");
-    if (f.phone.trim() && !/^\+?[0-9 -]{6,16}$/.test(f.phone.trim())) return setError("Mobile number should be digits only, e.g. 01711000000.");
+    if (f.phone.trim() && !PHONE.test(f.phone.trim())) return setError("Mobile number should be digits only, e.g. 01711000000.");
+    if (f.kinPhone.trim() && !PHONE.test(f.kinPhone.trim())) return setError("The contact's mobile number should be digits only, e.g. 01711000000.");
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError("The email address is not complete.");
+    // A card number is 10 or 17 digits, an old one 13; other papers (birth certificate) have 17.
+    if (f.nationalId !== start.nationalId && f.nationalId.trim() && !/^(\d{10}|\d{13}|\d{17})$/.test(f.nationalId.replace(/[\s-]/g, ""))) return setError("A national ID or birth certificate number has 10, 13 or 17 digits.");
     if (!age) return setError(AGE_HELP);
     if (weight === undefined) return setError("Weight should be a number in kg.");
     if (height === undefined) return setError("Height should be a number in cm.");
@@ -60,6 +73,7 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
       heightCm: height,
       bloodGroup: f.bloodGroup,
       address: f.address.trim(),
+      ...Object.fromEntries(CONTACT.map((k) => [k, k === "nationalId" ? f[k].replace(/[\s-]/g, "") : f[k].trim()])),
       allergies: splitList(f.allergies),
       conditions: splitList(f.conditions),
       chronicMeds: splitList(f.chronicMeds),
@@ -131,6 +145,27 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
         {text("weightKg", "Weight (kg)", { inputMode: "decimal" })}
         {text("heightCm", "Height (cm)", { inputMode: "decimal" })}
         <div className="is-wide">{text("address", "Address")}</div>
+        <details className="is-wide pt-identity" open={CONTACT.some((k) => start[k])}>
+          <summary>
+            Contact person &amp; identity <small>Guardian, occupation, email, national ID. Optional.</small>
+          </summary>
+          <div className="pt-form">
+            {text("kinName", "Contact person")}
+            <label className="field">
+              <span>Relation to the patient</span>
+              <input value={f.kinRelation} autoComplete="off" list="pt-relations" placeholder="Father, wife, guardian…" onChange={(e) => setF({ ...f, kinRelation: e.target.value })} />
+              <datalist id="pt-relations">
+                {RELATIONS.map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+            </label>
+            {text("kinPhone", "Contact's mobile", { inputMode: "tel" })}
+            {text("occupation", "Occupation")}
+            {text("email", "Email")}
+            {text("nationalId", "National ID or birth certificate", { inputMode: "numeric" })}
+          </div>
+        </details>
         <div className="is-wide field">
           <label htmlFor="pt-ref">
             <span>Referred by</span>

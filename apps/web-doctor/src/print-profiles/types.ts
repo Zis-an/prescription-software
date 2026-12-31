@@ -126,6 +126,8 @@ export type PatientFieldKey =
   | "height"
   | "bloodGroup"
   | "address"
+  | "guardian"
+  | "occupation"
   | "date"
   | "serial";
 

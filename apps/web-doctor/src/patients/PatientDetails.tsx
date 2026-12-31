@@ -15,6 +15,13 @@ export function PatientDetails({ chart }: { chart: PatientChart }) {
     ["Height", p.heightCm ? `${p.heightCm} cm` : ""],
     ["Weight", p.weightKg ? `${p.weightKg} kg` : ""],
     ["Address", p.address],
+    // Only what was written: most patients have none of these.
+    ...([
+      [p.kinRelation || "Contact person", [p.kinName, p.kinPhone].filter(Boolean).join(", ")],
+      ["Occupation", p.occupation],
+      ["Email", p.email],
+      ["National ID", p.nationalId],
+    ] as Array<[string, string | undefined]>).flatMap(([label, value]): Array<[string, string]> => (value ? [[label, value]] : [])),
     ["Registered", chart.registeredAt ? shortDate(chart.registeredAt) : ""],
   ];
   return (

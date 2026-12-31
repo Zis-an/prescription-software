@@ -235,6 +235,12 @@ export function mapPatient(p: Record<string, unknown> | null): Patient | null {
     chronicMeds: (p.chronicMeds as string[]) || [],
     referredBy: (p.referredBy as string[]) || [],
     chamberId: p.chamberId ? String(p.chamberId) : null,
+    kinName: String(p.kinName || ""),
+    kinRelation: String(p.kinRelation || ""),
+    kinPhone: String(p.kinPhone || ""),
+    occupation: String(p.occupation || ""),
+    email: String(p.email || ""),
+    nationalId: String(p.nationalId || ""),
   };
 }
 
@@ -670,6 +676,12 @@ export type PatientUpdateFields = Partial<{
   heightCm: number | null;
   bloodGroup: string;
   address: string;
+  kinName: string;
+  kinRelation: string;
+  kinPhone: string;
+  occupation: string;
+  email: string;
+  nationalId: string;
   chronicMeds: string[];
   allergies: string[];
   conditions: string[];

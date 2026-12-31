@@ -108,6 +108,9 @@ export function patientFacts(p: Pick<Patient, "ageYears" | "birthDate" | "birthP
   return [ageText(p), p.sex, p.weightKg ? `${p.weightKg} kg` : ""].filter(Boolean).join(", ");
 }
 
+/** The contact person as printed: "Father: Abdul Karim". */
+export const guardianText = (p: Pick<Patient, "kinName" | "kinRelation">): string => (p.kinName ? [p.kinRelation, p.kinName].filter(Boolean).join(": ") : "");
+
 /** "16 Dec 2026" */
 export function shortDate(iso: string): string {
   const d = new Date(iso);

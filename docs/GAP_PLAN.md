@@ -20,7 +20,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 2 | Treatment plan heading | Plan of treatment | Prints under its own heading, also when Advice is hidden | S | Done |
 | 3 | Age & birth record | Age, DOB | One box takes `5m`, `2y 3m`, `12d`, `35` or a date of birth; the age then grows by itself | M | Done |
 | 4 | Route & supply | Route, total quantity | Route on every medicine, not only injections; quantity worked out from dose and days, and can be changed | M | Done |
-| 5 | Contact & identity | Father/spouse, NID, email | One contact person with relation and phone; NID hidden from lists and shared pages | S | To do |
+| 5 | Contact & identity | Father/spouse, NID, email | One contact person with relation and phone; NID hidden from lists and shared pages | S | Done |
 | 6 | Patient messages | SMS settings, reminder, report | Bangla/English templates with live preview and SMS count; booking, reminder and follow-up; a log with status | L | To do |
 | 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | To do |
 | 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | To do |

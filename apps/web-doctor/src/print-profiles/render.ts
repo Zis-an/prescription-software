@@ -239,6 +239,10 @@ function patientValue(key: PatientFieldKey, d: SheetData): string {
       return p.bloodGroup ?? "";
     case "address":
       return p.address;
+    case "guardian":
+      return p.guardian;
+    case "occupation":
+      return p.occupation;
     case "date":
       return dmy(d.rx.authoredOn);
     case "serial":
