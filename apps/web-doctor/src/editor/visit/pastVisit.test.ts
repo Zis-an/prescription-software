@@ -10,6 +10,11 @@ test("repeat keeps a follow-up that was only written as words", () => {
   assert.equal(out?.date, "2026-12-27");
 });
 
+test("repeat keeps the tests before the next visit", () => {
+  assert.deepEqual(followUpFromPast(rx(""), { days: 30, texts: [], tests: ["HbA1c"] }, "2026-12-20"), { days: 30, date: "2027-01-19", texts: [], tests: ["HbA1c"] });
+  assert.deepEqual(followUpFromPast(rx(""), { texts: [], tests: ["HbA1c"] }, "2026-12-20"), { texts: [], tests: ["HbA1c"] });
+});
+
 test("repeat keeps a v2 follow-up that has texts and no day count", () => {
   const out = followUpFromPast(rx(""), { texts: ["report সহ আসবেন"] }, "2026-12-20");
   assert.deepEqual(out?.texts, ["report সহ আসবেন"]);

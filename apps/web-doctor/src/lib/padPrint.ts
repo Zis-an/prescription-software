@@ -42,6 +42,8 @@ type PadCtx = {
     flag?: string | null;
   }>;
   followUp?: string;
+  /** Tests to bring to the follow-up; also the last line of `adviceBn`, for readers without this. */
+  nextTests?: string;
   /** Print profiles: lines of the doctor's own list sections by section id ("Item, note"). */
   custom?: Record<string, string[]>;
   chamber?: Record<string, unknown> | null;
@@ -214,6 +216,7 @@ export function buildPayload(ctx: PadCtx) {
       status: "signed",
       authoredOn,
       followUpDate: followUp || "",
+      nextTests: ctx.nextTests ?? "",
       diagnosis: diagnosis || "",
       chiefComplaint: complaint || "",
       clinicalHistory: clinicalHistory || "",

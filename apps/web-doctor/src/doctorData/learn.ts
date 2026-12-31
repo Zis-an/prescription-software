@@ -71,6 +71,7 @@ export function usesIn(c: RxContentV2, { patient, knownNotes }: LearnFrom = {}):
   c.diet?.forEach((i) => term("diet", i.label, i.labelBn ? { labelBn: i.labelBn } : {}));
   c.adv.forEach((i) => term("adv", i.label, i.labelBn ? { labelBn: i.labelBn } : {}));
   c.fu?.texts.forEach((t) => term("fu", t));
+  c.fu?.tests?.forEach((t) => term("inv", t));
   c.cc.forEach((i) => notes("cc", i.label, i.note));
   c.hx.forEach((i) => notes(`hx.${i.subType}`, i.label, i.note));
   c.oe.findings.forEach((i) => notes("oe", i.label, i.note));

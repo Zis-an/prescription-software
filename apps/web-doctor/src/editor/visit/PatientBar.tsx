@@ -13,6 +13,7 @@ import {
   isAyeshaRahmanDoctor,
   loadDoctorSignature,
 } from "../../lib/doctorSignature";
+import { askedLastTime } from "../sections/investigation/Editor/AskedLastTime";
 import { useEditor } from "../store/context";
 import { useVisitActions } from "./actions";
 import { patientFacts, shortDate } from "./pastVisit";
@@ -23,7 +24,7 @@ import { patientFacts, shortDate } from "./pastVisit";
  * and last visit.
  */
 export const PatientBar = observer(function PatientBar() {
-  const { visit } = useEditor();
+  const { visit, doc, ui } = useEditor();
   const { session } = useAuth();
   const p = visit.patient;
   const [, setDeskTick] = useState(0);
@@ -78,6 +79,7 @@ export const PatientBar = observer(function PatientBar() {
   }
 
   const last = visit.lastVisit;
+  const asked = askedLastTime(visit, doc.content);
   return (
     <div className="rxe-patientbar">
       <div className="rxe-patientbar-main">
@@ -105,6 +107,11 @@ export const PatientBar = observer(function PatientBar() {
             </span>
           ) : (
             <span className="rxe-muted">First visit</span>
+          )}
+          {asked && (
+            <button type="button" className="rxe-link" title="Open Investigation" onClick={() => ui.open("inv", "list")}>
+              Tests asked for: {asked.tests.join(", ")}
+            </button>
           )}
         </div>
       </div>

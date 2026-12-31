@@ -28,7 +28,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | Built; a doctor must check the schedule |
 | 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |
 | 12 | Baseline tests | Baseline investigation chart | Marks a result as baseline and shows change from it in the present Summary grid | S | Done |
-| 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | To do |
+| 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | Done |
 | 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | To do |
 | 15 | Receipt design | Money receipt settings | Logo, header, footer and shown fields, with a live preview | S | To do |
 | 16 | Snap a report | Camera capture | Take several pages, retake, then save to Attachments | S | To do |
@@ -58,6 +58,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 **10. Immunisation record.** The schedule is one file, `apps/web-doctor/src/patients/vaccines/schedule.ts`, with its sources at the top. Points for the doctor to confirm: typhoid (TCV) at 15 months, not 9; the gaps for late doses; hepatitis B at 0, 1 and 6 months. No due date is made up when the date of birth or the last dose is not known.
 
 **12. Baseline tests.** Each doctor marks their own baseline, one day per test. Only the mark is saved, so a corrected result also corrects the change. Results in words, in another unit or like "< 0.5" are shown side by side, not subtracted.
+
+**13. Tests before next visit.** Kept in the follow-up (`fu.tests`), so no database change. The line is also part of the Bangla advice text, for the patient app and older readers. At the next visit the doctor adds the tests as advised again, or as reports the patient brought.
 
 ## Open decisions (needed before the step, not now)
 

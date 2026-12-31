@@ -162,7 +162,7 @@ export function sectionParts(s: Pick<BodySection, "kind"> & { builtin?: BuiltinS
       { key: "remarks", label: "Remarks", hint: "Instruction, e.g. after food", example: "খাবার পরে" },
     ];
   }
-  if (s.builtin === "followUp") return [box, title, { key: "entity", label: "Date", example: "15/01/2027" }];
+  if (s.builtin === "followUp") return [box, title, { key: "entity", label: "Date", hint: "And the tests to do before it", example: "15/01/2027" }];
   const [entity, entityEx, note, noteEx] = LIST_NOTE_LABELS[s.builtin] ?? ["Item", "", "Note", ""];
   return [
     box,

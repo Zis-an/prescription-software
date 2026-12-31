@@ -12,6 +12,7 @@ import { FU_TEXTS } from "../suggestions";
 const CATALOG = { sections: ["fu"] as TermSection[] };
 const FU_COMMON = FU_TEXTS.map((label) => ({ label }));
 import { DayChips } from "./DayChips";
+import { NextTests } from "./NextTests";
 
 /** Follow-up: day chips or a date, and phrases such as “রিপোর্ট সহ আসবেন”. */
 export const FollowUpEditor = observer(function FollowUpEditor(props: SectionEditorProps) {
@@ -63,9 +64,10 @@ export const FollowUpEditor = observer(function FollowUpEditor(props: SectionEdi
           </SortableList>
         )}
       </div>
+      <NextTests {...props} />
       <ItemRows format={formatFollowUp} {...props} empty="No follow-up yet." />
       {fu && (
-        <button type="button" className="rxe-link" onClick={() => doc.setFollowUp({ date: undefined, days: undefined, texts: [] })}>
+        <button type="button" className="rxe-link" onClick={() => doc.setFollowUp({ date: undefined, days: undefined, texts: [], tests: undefined })}>
           Clear follow-up
         </button>
       )}

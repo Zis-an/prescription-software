@@ -72,6 +72,6 @@ export const SAMPLE_CONTENT: RxContentV2 = {
     { label: "Walk 30 minutes daily", labelBn: "নিয়মিত ৩০ মিনিট হাঁটবেন" },
     { label: "Stop smoking", labelBn: "ধূমপান পরিহার করুন" },
   ],
-  fu: { date: "2027-01-15", days: 30, texts: ["রিপোর্ট সহ আসবেন", "খালি পেটে আসবেন"] },
+  fu: { date: "2027-01-15", days: 30, texts: ["রিপোর্ট সহ আসবেন", "খালি পেটে আসবেন"], tests: ["HbA1c"] },
   groupsApplied: [],
 };

@@ -1,4 +1,4 @@
-type FuContent = { date?: string; days?: number; texts: string[] };
+type FuContent = { date?: string; days?: number; texts: string[]; tests?: string[] };
 
 /** Date `days` after `fromIso`, as yyyy-mm-dd. */
 function addDays(fromIso: string, days: number): string {
@@ -29,17 +29,18 @@ function daysBetween(fromIso: string, toIso: string): number | null {
 
 /**
  * Follow-up for a repeated visit: keep the day count from today, and keep
- * texts when there is no day count (including a same-day follow-up).
+ * texts and tests when there is no day count (including a same-day follow-up).
  */
 export function followUpFromPast(rx: PastFollowUpRx, fu: FuContent | null | undefined, today: string): FuContent | null {
-  if (fu && (fu.days != null || fu.date || (fu.texts && fu.texts.length))) {
-    if (fu.days != null) return { days: fu.days, date: addDays(today, fu.days), texts: fu.texts ?? [] };
+  if (fu && (fu.days != null || fu.date || fu.texts?.length || fu.tests?.length)) {
+    const words = { texts: fu.texts ?? [], ...(fu.tests?.length ? { tests: fu.tests } : {}) };
+    if (fu.days != null) return { days: fu.days, date: addDays(today, fu.days), ...words };
     if (fu.date) {
       const from = clinicDayOf(rx.authoredOn || today, today);
       const interval = daysBetween(from, fu.date);
-      if (interval != null && interval >= 0) return { days: interval, date: addDays(today, interval), texts: fu.texts ?? [] };
+      if (interval != null && interval >= 0) return { days: interval, date: addDays(today, interval), ...words };
     }
-    if (fu.texts?.length) return { texts: fu.texts };
+    if (words.texts.length || words.tests) return words;
   }
   const raw = (rx.followUpDate || "").trim();
   if (!raw) return null;

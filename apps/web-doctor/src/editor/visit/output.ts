@@ -15,6 +15,7 @@ import { physioText } from "../sections/physiotherapy/format";
 import { eyeGlassForm, glassTable } from "../sections/specialties/eye/glass";
 import { figures, formSheet, sectionFormLines } from "../sections/specialties/forms";
 import { VITALS_LINE_INDEX } from "../sections/onExamination/model";
+import { nextTestsLine } from "../sections/followUp/format";
 import { addDays } from "../sections/followUp/model";
 import { formLabel, medName, rxSigPartsBn, rxStepRowsBn } from "../sections/medicine/format";
 import { supplyBn } from "../sections/medicine/supply";
@@ -167,7 +168,7 @@ export function legacyText(c: RxContentV2, today = todayIso()): LegacyText {
     const t = a.labelBn || a.label;
     return a.note ? `${t} (${a.note})` : t;
   });
-  const fuTexts = c.fu?.texts ?? [];
+  const fuTexts = [...(c.fu?.texts ?? []), nextTestsLine(c.fu)].filter(Boolean);
   return {
     chiefComplaint: sectionLines("cc", c, today).join("\n"),
     history: [...sectionLines("hx", c, today), ...customLines(c)].join("\n"),
@@ -283,6 +284,7 @@ export function printData(opts: {
     diagrams: figures(c),
     investigations: t.investigations,
     followUp: t.followUpDate,
+    nextTests: nextTestsLine(c.fu),
     // The doctor's own list sections: "Item, note", split again by the print profile.
     custom: Object.fromEntries(
       Object.entries(c.custom ?? {}).map(([id, items]) => [id, items.map((it) => (it.note?.trim() ? `${it.label}, ${it.note.trim()}` : it.label))]),

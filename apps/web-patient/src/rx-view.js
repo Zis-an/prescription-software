@@ -103,6 +103,7 @@ export function followUpText(rx) {
     if (content.fu.date) bits.push(content.fu.date);
     else if (content.fu.days) bits.push(`${content.fu.days} days`);
     if (content.fu.texts?.length) bits.push(...content.fu.texts);
+    if (content.fu.tests?.length) bits.push(`পরীক্ষা করে আনবেন: ${content.fu.tests.join(", ")}`);
     if (bits.length) return bits.join(" · ");
   }
   return rx.followUpDate || "";

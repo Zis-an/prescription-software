@@ -69,6 +69,17 @@ describe("applyGroup", () => {
     assert.deepEqual(r.content.fu, { date: "2027-01-05", texts: ["a", "b"] });
   });
 
+  it("adds, counts and removes the tests before the next visit", () => {
+    const base = { ...empty(), fu: { texts: [], tests: ["CBC"] } };
+    const add = { fu: { texts: [], tests: ["cbc", "HbA1c"] } };
+    assert.deepEqual(groupStatus(base, add), { written: 1, total: 2 });
+    const { content, added } = applyGroup(base, add);
+    assert.equal(added, 1);
+    assert.deepEqual(content.fu, { texts: [], tests: ["CBC", "HbA1c"] });
+    assert.deepEqual(contentForGroup(content, "fu"), { fu: { texts: [], tests: ["CBC", "HbA1c"] } });
+    assert.equal(removeGroup(content, add).content.fu, null);
+  });
+
   it("does not record a group that added nothing", () => {
     const base = { ...empty(), dx: [{ label: "Asthma", status: "confirmed" as const }] };
     const r = applyGroup(base, { dx: [{ label: "asthma", status: "confirmed" }] }, { groupId: "g1" });

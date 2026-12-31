@@ -29,6 +29,7 @@ export function samplePayload(doctor: DoctorProfile | undefined, chamber: Chambe
     advice: "Low salt diet\nWalk 30 minutes daily",
     adviceBn: "লবণ কম খাবেন\nনিয়মিত ৩০ মিনিট হাঁটবেন",
     followUp: "2027-01-15",
+    nextTests: "পরীক্ষা করে আনবেন: HbA1c, Lipid profile",
     chamber: chamber as unknown as Record<string, unknown>,
     doctor: doctor as unknown as Record<string, unknown>,
     queueRow: { serial: 2, vitals: { bp: "150/90", pulse: 84 } },

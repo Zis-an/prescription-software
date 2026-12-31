@@ -158,7 +158,13 @@ describe("parseContentV2", () => {
     const out = parseContentV2({ ...empty(), oe: { vitals: { bp: "130/90", mood: "ok" } }, fu: { days: 99999, texts: ["", "come back"] } });
     assert.deepEqual(out.oe.vitals, { bp: "130/90" });
     assert.deepEqual(out.fu, { texts: ["come back"] });
-    assert.equal(parseContentV2({ ...empty(), fu: { texts: [] } }).fu, null);
+    assert.equal(parseContentV2({ ...empty(), fu: { texts: [], tests: [] } }).fu, null);
+  });
+
+  it("keeps the tests for the next visit and writes them for older readers", () => {
+    const out = parseContentV2({ ...empty(), fu: { tests: ["CBC", " ", "HbA1c"] } });
+    assert.deepEqual(out.fu, { texts: [], tests: ["CBC", "HbA1c"] });
+    assert.equal(toLegacy(out, "2026-12-23").adviceBn, "পরীক্ষা করে আনবেন: CBC, HbA1c");
   });
 });
 
