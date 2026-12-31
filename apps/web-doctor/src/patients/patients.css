@@ -918,6 +918,51 @@ h1 .pt-muted {
   color: var(--danger);
 }
 
+.pt-grid td small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.pt-grid .is-base {
+  background: var(--brand-soft);
+}
+
+.pt-grid-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pt-hint {
+  margin: 0;
+}
+
+.pt-day-mark {
+  display: block;
+  font-size: 0.76rem;
+}
+
+.pt-mark {
+  min-width: 44px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pt-mark[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
 .pt-grid abbr {
   margin-left: 5px;
   padding: 0 4px;

@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PatientChart } from "../api/client";
 import { legacyText } from "../editor/visit/output";
 import { contentAsWritten, shortDate } from "../editor/visit/pastVisit";
-import { summaryDays, testGrid, type TestRow } from "./summary";
+import { useToast } from "../lib/toast";
+import { getBaselines, markBaseline } from "./baselines";
+import { baselineDay, changeFrom, sinceBaseline, summaryDays, testGrid, type Baselines, type TestRow } from "./summary";
 import { dayOf, labRows } from "./timeline";
 
 const day = (d: string) => shortDate(`${d}T00:00:00`);
@@ -23,6 +25,32 @@ export function SummaryTab({ chart }: { chart: PatientChart }) {
     [chart],
   );
   const grid = useMemo(() => testGrid(labRows(chart), dayOf), [chart]);
+  const { toast } = useToast();
+  const patientId = chart.patient.id;
+  /** Null until loaded, and when it cannot be: the grid works without. */
+  const [marks, setMarks] = useState<Baselines | null>(null);
+  const [marking, setMarking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getBaselines(patientId).then((m) => live && setMarks(m), () => {});
+    return () => {
+      live = false;
+    };
+  }, [patientId]);
+
+  const mark = async (tests: TestRow[], on: string | null) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setMarks(await markBaseline(patientId, tests.map((t) => t.name), on));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save the baseline", "err");
+    }
+    setBusy(false);
+  };
+  const base = new Map(grid.tests.map((t) => [t, baselineDay(t, marks ?? {})]));
+  const compared = [...base.values()].some(Boolean);
 
   return (
     <div className="pt-pane">
@@ -53,7 +81,15 @@ export function SummaryTab({ chart }: { chart: PatientChart }) {
         </div>
       )}
 
-      <h2 className="pt-sub">Investigation results</h2>
+      <div className="pt-grid-head">
+        <h2 className="pt-sub">Investigation results</h2>
+        {marks && grid.tests.length > 0 && (
+          <button type="button" className="btn btn-secondary btn-sm" aria-pressed={marking} title="Baseline investigation chart: compare later results with this one" onClick={() => setMarking(!marking)}>
+            {marking ? "Done" : compared ? "Change baseline" : "Set baseline"}
+          </button>
+        )}
+      </div>
+      {marking && <p className="pt-muted pt-hint">Press a result to compare later ones with it, or take all results of one day. Press it again to take the mark off.</p>}
       {grid.tests.length === 0 ? (
         <p className="pt-empty">No test results recorded yet.</p>
       ) : (
@@ -63,41 +99,64 @@ export function SummaryTab({ chart }: { chart: PatientChart }) {
               <tr>
                 <th>Test</th>
                 <th>Trend</th>
+                {compared && <th>From baseline</th>}
                 {grid.days.map((d) => (
-                  <th key={d}>{day(d)}</th>
+                  <th key={d}>
+                    {day(d)}
+                    {marking && (
+                      <button type="button" className="pt-link pt-day-mark" disabled={busy} aria-label={`Use all results of ${day(d)} as baseline`} onClick={() => void mark(grid.tests.filter((t) => t.cells[d]), d)}>
+                        Use this day
+                      </button>
+                    )}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {grid.tests.map((t) => (
-                <tr key={t.name}>
-                  <th scope="row">
-                    {t.name}
-                    {t.unit && <small>{t.unit}</small>}
-                  </th>
-                  <td>
-                    <Trend t={t} />
-                  </td>
-                  {grid.days.map((d) => {
-                    const c = t.cells[d];
-                    return (
-                      <td key={d} className={c?.flag ? `is-flag is-${c.flag}` : ""}>
-                        {c && (
-                          <>
-                            {c.value}
-                            {c.unit !== t.unit && c.unit && ` ${c.unit}`}
-                            {c.flag && (
-                              <abbr title={FLAG_WORD[c.flag]} aria-label={FLAG_WORD[c.flag]}>
-                                {FLAG[c.flag]}
-                              </abbr>
-                            )}
-                          </>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {grid.tests.map((t) => {
+                const from = base.get(t) ?? null;
+                const since = from ? sinceBaseline(t, from) : null;
+                return (
+                  <tr key={t.name}>
+                    <th scope="row">
+                      {t.name}
+                      {t.unit && <small>{t.unit}</small>}
+                    </th>
+                    <td>
+                      <Trend t={t} />
+                    </td>
+                    {compared && <td className="pt-since">{since ? <strong title={`${day(from!)} to ${day(since.day)}`}>{since.text}</strong> : from && <span className="pt-muted">no later result</span>}</td>}
+                    {grid.days.map((d) => {
+                      const c = t.cells[d];
+                      const shown = c && (
+                        <>
+                          {c.value}
+                          {c.unit !== t.unit && c.unit && ` ${c.unit}`}
+                          {c.flag && (
+                            <abbr title={FLAG_WORD[c.flag]} aria-label={FLAG_WORD[c.flag]}>
+                              {FLAG[c.flag]}
+                            </abbr>
+                          )}
+                        </>
+                      );
+                      const moved = c && from && d > from && d !== since?.day ? changeFrom(t.cells[from], c) : null;
+                      return (
+                        <td key={d} className={`${c?.flag ? `is-flag is-${c.flag}` : ""}${d === from ? " is-base" : ""}`}>
+                          {marking && c ? (
+                            <button type="button" className="pt-mark" disabled={busy} aria-pressed={d === from} aria-label={`${t.name} ${c.value} on ${day(d)}: baseline`} onClick={() => void mark([t], d === from ? null : d)}>
+                              {shown}
+                            </button>
+                          ) : (
+                            shown
+                          )}
+                          {d === from && <small>Baseline</small>}
+                          {moved && <small>{moved.text}</small>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

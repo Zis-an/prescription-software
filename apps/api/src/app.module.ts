@@ -38,6 +38,7 @@ import { ReleasesModule } from "./releases/releases.module";
 import { SyncModule } from "./sync/sync.module";
 import { UsersModule } from "./users/users.module";
 import { TreatmentsModule } from "./treatments/treatments.module";
+import { BaselinesModule } from "./baselines/baselines.module";
 import { VaccinesModule } from "./vaccines/vaccines.module";
 import { VisitFeesModule } from "./visit-fees/visit-fees.module";
 
@@ -56,6 +57,7 @@ import { VisitFeesModule } from "./visit-fees/visit-fees.module";
     AppointmentsModule,
     TreatmentsModule,
     VaccinesModule,
+    BaselinesModule,
     AnatomyModule,
     PrintProfilesModule,
     PrintModule,

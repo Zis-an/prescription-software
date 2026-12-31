@@ -135,6 +135,7 @@ model User {
   patientSearches        PatientSearch[]
   treatments             PatientTreatment[]
   vaccines PatientVaccine[]
+  testBaselines TestBaseline[]
   treatmentPayments      TreatmentPayment[]     @relation("TreatmentPaymentDoctor")
   treatmentCollected     TreatmentPayment[]     @relation("TreatmentPaymentCollector")
   appointments           Appointment[]       @relation("DoctorAppointments")
@@ -479,6 +480,7 @@ model Patient {
   rxDrafts           RxDraft[]
   treatments        PatientTreatment[]
   vaccines PatientVaccine[]
+  testBaselines TestBaseline[]
   treatmentPayments TreatmentPayment[]
 
   @@index([phone])
@@ -663,6 +665,25 @@ model PatientVaccine {
   /// The same dose cannot be recorded twice (null codes and doses may repeat)
   @@unique([patientId, code, dose])
   @@map("patient_vaccines")
+}
+
+/// The result a doctor compares later ones of the same test with, in the
+/// patient's Summary. Each doctor marks their own; the result itself stays where it is.
+model TestBaseline {
+  id        String   @id @default(uuid())
+  patientId String   @map("patient_id")
+  doctorId  String   @map("doctor_id")
+  /// Test name in lower case, as the Summary groups results
+  test      String
+  day       DateTime @db.Date
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+  doctor  User    @relation(fields: [doctorId], references: [id])
+
+  @@unique([patientId, doctorId, test])
+  @@map("test_baselines")
 }
 
 /// One piece of dental work: planned, then done. What the patient owes is worked
