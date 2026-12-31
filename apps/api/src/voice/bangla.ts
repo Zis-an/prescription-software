@@ -427,6 +427,99 @@ const SPOKEN: [RegExp, string][] = [
   [/\bCap\.?\s/g, ""],
   [/[·•|]/g, ", "],
 ];
+/** Pages the doctor can open by voice. Longer names are tried first. */
+export const DOCTOR_PAGES: { id: string; path: string; title: string; keys: string[] }[] = [
+  { id: "queue_setup", path: "/queue/setup", title: "ওয়েটিং স্ক্রিনের সেটআপ", keys: ["ওয়েটিং স্ক্রিন", "স্ক্রিন সেটআপ", "কিউ সেটআপ", "queue setup"] },
+  { id: "print_profiles", path: "/print-profiles", title: "প্রিন্ট প্রোফাইল", keys: ["প্রিন্ট প্রোফাইল", "প্রিন্ট সেটিং", "print profile"] },
+  { id: "my_items", path: "/my-items", title: "আমার আইটেম", keys: ["আমার আইটেম", "মাই আইটেম", "my items"] },
+  { id: "appointments", path: "/appointments", title: "অ্যাপয়েন্টমেন্ট", keys: ["অ্যাপয়েন্টমেন্ট", "অ্যাপয়েন্টমেন্টস", "appointment"] },
+  { id: "assistants", path: "/assistants", title: "সহকারী", keys: ["সহকারী", "অ্যাসিস্ট্যান্ট", "এসিস্ট্যান্ট", "assistant"] },
+  { id: "chambers", path: "/chambers", title: "চেম্বার", keys: ["চেম্বার", "chamber"] },
+  { id: "accounts", path: "/accounts", title: "অ্যাকাউন্ট", keys: ["অ্যাকাউন্ট", "একাউন্ট", "আকাউন্ট", "অাকাউন্ট", "হিসাব", "account"] },
+  { id: "patients", path: "/patients", title: "রোগী", keys: ["রোগী তালিকা", "রোগীদের তালিকা", "পেশেন্ট তালিকা", "পেশেন্টস", "patients"] },
+  { id: "reports", path: "/reports", title: "রিপোর্ট", keys: ["রিপোর্ট", "report"] },
+  { id: "library", path: "/library", title: "লাইব্রেরি", keys: ["লাইব্রেরি", "library"] },
+  { id: "profile", path: "/profile", title: "প্রোফাইল", keys: ["প্রোফাইল", "profile"] },
+  { id: "billing", path: "/billing", title: "বিলিং", keys: ["বিলিং", "সাবস্ক্রিপশন", "billing"] },
+  { id: "queue", path: "/queue", title: "সিরিয়াল", keys: ["কিউ", "সিরিয়াল ট্যাব", "সিরিয়াল পাতা", "queue"] },
+  { id: "rx", path: "/rx-editor", title: "প্রেসক্রিপশন", keys: ["প্রেসক্রিপশন", "এডিটর", "আরএক্স", "rx editor"] },
+];
+
+const hasKey = (text: string, key: string) => {
+  const t = fold(norm(text));
+  const k = fold(norm(key));
+  return k.length > 0 && (t === k || t.includes(k));
+};
+
+/** Which doctor page a sentence names, if any. */
+export function pageIn(text: string): { id: string; path: string; title: string } | null {
+  let best: { id: string; path: string; title: string; n: number } | null = null;
+  for (const p of DOCTOR_PAGES) {
+    for (const key of p.keys) {
+      if (!hasKey(text, key)) continue;
+      if (!best || key.length > best.n) best = { id: p.id, path: p.path, title: p.title, n: key.length };
+    }
+  }
+  return best ? { id: best.id, path: best.path, title: best.title } : null;
+}
+
+export const pageById = (id: string) => DOCTOR_PAGES.find((p) => p.id === id) ?? null;
+
+const NAV = /খোল|যাও|যাই|দেখাও|ওপেন|\bopen\b|ট্যাব|পাতা|পেজ|স্ক্রিন/;
+const ADD = /এড|অ্যাড|\badd\b|যোগ|তৈরি|নতুন|বানাও|বানাই/;
+const CHAMBER_SKIP = new Set(
+  "চেম্বার চেম্বারের চেম্বারে চেম্বারটা চেম্বারটি chamber এড অ্যাড add যোগ করো করুন কর দাও দিন নতুন একটি একটা তৈরি বানাও বানাই করে নামে নাম ট্যাব টা টি টো পাতা পেজ যাও খোলো খুলে দেখাও ওপেন open আমার একটা চেম্বার".split(" ").map(fold),
+);
+
+/** The chamber name left after the command words are taken out. */
+export function chamberNameIn(text: string): string {
+  return words(text)
+    .filter((w) => !CHAMBER_SKIP.has(fold(w)) && !/^চেম্বার/.test(w))
+    .join(" ");
+}
+
+/**
+ * A clear doctor-panel request, read without the model.
+ * Sensitive work is refused here so it is never routed as an ordinary page action.
+ */
+export function doctorPanel(text: string): { refuse: string } | { code: string; slots: Record<string, string> } | null {
+  const t = norm(text);
+  if (!t) return null;
+  if (/ডিলিট|ডিলেট|\bdelete\b|মুছে\s*ফেল|মুছে\s*দাও|মুছো/.test(t)) return { refuse: "মুছে ফেলা কথায় করা যায় না। পর্দা থেকে করুন।" };
+  if (/লগ\s*আউট|লগআউট|\blogout\b|সাইন\s*আউট/.test(t)) return { refuse: "লগআউট কথায় করা যায় না। পর্দা থেকে করুন।" };
+  if (/পাসওয়ার্ড|পাসওয়ার্ড|\bpassword\b/.test(t)) return { refuse: "পাসওয়ার্ড কথায় বদলানো যায় না। পর্দা থেকে করুন।" };
+  if (/\bvoid\b|ভয়েড/.test(t) || (/রসিদ/.test(t) && /বাতিল|কাটো|মুছ/.test(t))) return { refuse: "রসিদ বাতিল কথায় করা যায় না। পর্দা থেকে করুন।" };
+  if (/ডে\s*ক্লোজ|দিন\s*বন্ধ|হিসাব\s*বন্ধ|day\s*close/.test(t)) return { refuse: "দিনের হিসাব বন্ধ কথায় করা যায় না। পর্দা থেকে করুন।" };
+  if (/চেকআউট|পেমেন্ট\s*কর|বিল\s*পরিশোধ|সাবস্ক্রিপশন\s*(কিন|নাও|আপগ্রেড)/.test(t)) return { refuse: "পেমেন্ট কথায় করা যায় না। পর্দা থেকে করুন।" };
+  if (/(এসএমএস|\bsms\b|হোয়াটসঅ্যাপ|whatsapp).*(পাঠা|সেন্ড|\bsend\b)/.test(t) || /(পাঠা|সেন্ড).*(এসএমএস|\bsms\b|হোয়াটসঅ্যাপ)/.test(t)) {
+    return { refuse: "মেসেজ পাঠানো কথায় করা যায় না। পর্দা থেকে করুন।" };
+  }
+  if (/(সহকারী|অ্যাসিস্ট্যান্ট|এসিস্ট্যান্ট|assistant).*(তৈরি|যোগ|নতুন|লক|বন্ধ|নিষ্ক্রিয়|খুলে)/.test(t)) {
+    return { refuse: "সহকারী তৈরি বা বন্ধ করা কথায় করা যায় না। পর্দা থেকে করুন।" };
+  }
+
+  const chamber = /চেম্বার|\bchamber\b/.test(t);
+  if (chamber && ADD.test(t)) return { code: "add_chamber", slots: chamberNameIn(text) ? { chamber: chamberNameIn(text) } : {} };
+  if (chamber && /বদলা|সুইচ|অ্যাকটিভ|চালু\s*কর|সিলেক্ট|বেছে\s*নাও|এ\s*যাও/.test(t) && !NAV.test(t.replace(/যাও/g, ""))) {
+    const name = chamberNameIn(text);
+    if (name) return { code: "switch_chamber", slots: { chamber: name } };
+  }
+  if (chamber && /বদলা|সুইচ|অ্যাকটিভ|সিলেক্ট/.test(t)) return { code: "switch_chamber", slots: chamberNameIn(text) ? { chamber: chamberNameIn(text) } : {} };
+  if (chamber && /কোন\s*কোন|তালিকা|লিস্ট|কয়টা|কতগুলো|কয়টি/.test(t)) return { code: "list_chambers", slots: {} };
+  if (/(সহকারী|অ্যাসিস্ট্যান্ট).*(কে|কারা|তালিকা|কয়জন|কতজন)/.test(t) || /(কে|কারা|তালিকা).*(সহকারী|অ্যাসিস্ট্যান্ট)/.test(t)) {
+    return { code: "list_my_assistants", slots: {} };
+  }
+  if (/প্রিন্ট\s*প্রোফাইল/.test(t) && /তালিকা|কয়টা|কোন\s*কোন|লিস্ট/.test(t)) return { code: "list_print_profiles", slots: {} };
+  if (/(চার্ট|খাতা).*(খোল|দেখাও|যাও)/.test(t) || /(খোল|দেখাও).*(চার্ট|খাতা)/.test(t)) {
+    const name = words(text).filter((w) => !/^(চার্ট|খাতা|খোলো|খুলে|দেখাও|যাও|রোগীর|রোগী|এর|র)$/.test(w)).join(" ");
+    return { code: "open_patient", slots: name ? { patient: name } : {} };
+  }
+
+  const page = pageIn(text);
+  if (page && (NAV.test(t) || /ট্যাব|পেজ|পাতা/.test(t))) return { code: "open_page", slots: { page: page.id } };
+  return null;
+}
+
 /** What the voice should read for a reply shown on screen. */
 export function speakable(text: string): string {
   let t = toAscii(text).replace(/(\d),(\d{3})/g, "$1$2");

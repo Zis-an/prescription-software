@@ -40,6 +40,8 @@ FIELDS = {
     "strength": "strength number in English digits only, like 500 or 20",
     "role": "one of doctor, assistant, or all",
     "person": "name of the staff member asked about, without suffixes. Empty if none",
+    "page": "doctor page id: rx, queue, appointments, patients, reports, library, print_profiles, assistants, chambers, accounts, profile, billing, my_items, queue_setup",
+    "chamber": "chamber name as spoken, without the word চেম্বার. Empty if no name was said",
 }
 ENUMS = {
     "role": ["doctor", "assistant", "all"],

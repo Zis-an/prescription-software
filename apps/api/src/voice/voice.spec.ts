@@ -135,7 +135,10 @@ function world(answers: Record<string, { code: string; slots?: Record<string, st
   };
   const api: Api = async (m, path, body) => {
     calls.push({ m, path, body });
-    if (path === "/chambers") return [{ id: "c1", name: "Main" }];
+    if (path === "/chambers" && m === "GET") return [{ id: "c1", name: "Main" }];
+    if (path === "/chambers" && m === "POST") return { id: "c2", name: (body as { name: string }).name };
+    if (path.startsWith("/users?")) return { items: [{ id: "a1", fullName: "Nila" }] };
+    if (path === "/print-profiles") return [{ id: "pr1", name: "A4 pad" }];
     if (path.startsWith("/queue/board")) return { rows, pause: null };
     if (path.startsWith("/queue?")) return rows;
     if (path === "/queue/call") return rows[0];
@@ -226,10 +229,38 @@ test("roles and locks hold", async () => {
   assert.equal((await w.conv("doctor").handle({ text: t })).reply, "এই কাজের অনুমতি আপনার নেই।");
 });
 
+test("doctor pages are read from the words", () => {
+  assert.equal(B.pageIn("একাউন্ট ট্যাব টা খোলো")?.id, "accounts");
+  assert.equal(B.pageIn("চেম্বার ট্যাব এ যাও")?.id, "chambers");
+  assert.deepEqual(B.doctorPanel("একাউন্ট ট্যাব টা খোলো"), { code: "open_page", slots: { page: "accounts" } });
+  assert.deepEqual(B.doctorPanel("চেম্বার ট্যাব এ যাও"), { code: "open_page", slots: { page: "chambers" } });
+  assert.deepEqual(B.doctorPanel("চেম্বার এড করো"), { code: "add_chamber", slots: {} });
+  assert.equal(B.chamberNameIn("উত্তরা নামে নতুন চেম্বার যোগ করো"), "উত্তরা");
+  assert.match(String((B.doctorPanel("চেম্বার ডিলিট করো") as { refuse: string }).refuse), /মুছে/);
+});
+
+test("a doctor can open a tab and add a chamber", async () => {
+  const w = world();
+  const open = await w.conv().handle({ text: "একাউন্ট ট্যাব টা খোলো" });
+  assert.equal(open.code, "open_page");
+  assert.deepEqual(open.client, { type: "open_page", path: "/accounts" });
+  assert.equal(w.asked(), 0);
+  const ask = await w.conv().handle({ text: "চেম্বার এড করো" });
+  assert.equal(ask.status, "ask");
+  const named = await w.conv().handle({ text: "উত্তরা" });
+  assert.equal(named.status, "confirm");
+  assert.equal(w.writes().length, 0);
+  const done = await w.conv().handle({ text: "হ্যাঁ" });
+  assert.match(done.reply, /উত্তরা/);
+  assert.deepEqual(w.writes()[0], { m: "POST", path: "/chambers", body: { name: "উত্তরা" } });
+  assert.equal(done.client?.type, "open_page");
+  assert.equal((await w.conv().handle({ text: "লগআউট করো" })).reply.includes("লগআউট"), true);
+});
+
 test("medicines go to the open editor only", async () => {
   const t = "নাপা পাঁচশো দিনে তিনবার পাঁচ দিন";
   const w = world({ [t]: { code: "add_medicine", slots: { medicine: "Napa", strength: "500", dose: "1+1+1", duration: "5d" } } });
-  assert.equal((await w.conv().handle({ text: t })).client, undefined);
+  assert.deepEqual((await w.conv().handle({ text: t })).client, { type: "open_page", path: "/rx-editor" });
   const r = await w.conv().handle({ text: t, editor: true, patientId: "p1" });
   assert.deepEqual(r.client, { type: "add_medicine", med: { id: "m1", brand: "Napa", generic: "Paracetamol", strength: "500 mg", form: "Tablet" }, dose: "1+1+1", timing: "", duration: "5d" });
   assert.equal(w.store.length, 0);

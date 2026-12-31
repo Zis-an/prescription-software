@@ -118,7 +118,7 @@ export function doseFor(form: string, text: string, dose: string): { dose: strin
 }
 
 /** Fields the rules above settle, so the model is asked only for the rest. */
-export const RULED = new Set(["strength", "form", "dose", "timing", "duration", "period", "minutes", "serial", "bp", "pulse", "amount", "age", "unassigned"]);
+export const RULED = new Set(["strength", "form", "dose", "timing", "duration", "period", "minutes", "serial", "bp", "pulse", "amount", "age", "unassigned", "page"]);
 
 const said = (text: string) => B.numbersIn(text).map((x) => x.n);
 
@@ -166,6 +166,8 @@ export function ground(code: string, fields: string[], text: string, model: Slot
   set("period", B.periodIn(text));
   set("serial", serialIn(text));
   set("amount", amountIn(text));
+  if (fields.includes("page")) set("page", B.pageIn(text)?.id ?? null);
+  if (fields.includes("chamber") && !out.chamber) set("chamber", B.chamberNameIn(text) || null);
   set("unassigned", has(t, "চেম্বার") && has(t, "নেই", "নাই", "হয়নি", "হয় নি") ? "yes" : null);
   if (fields.includes("age")) {
     const ws = B.words(text);

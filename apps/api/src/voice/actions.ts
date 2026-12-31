@@ -12,7 +12,9 @@ export type Plan = { code: string; data: Record<string, Json> };
 export type ClientAction =
   /** `blank`: a dose was said that could not be written faithfully, so the doctor fills it in. */
   | { type: "add_medicine"; med: Med; dose: string; timing: string; duration: string; blank?: boolean }
-  | { type: "sign_print"; patientId: string };
+  | { type: "sign_print"; patientId: string }
+  | { type: "open_page"; path: string; chamberId?: string }
+  | { type: "switch_chamber"; chamberId: string };
 
 export type Outcome =
   | { kind: "say"; reply: string; items?: string[]; patient?: Person; changed?: boolean; client?: ClientAction; ok?: boolean }
@@ -382,7 +384,7 @@ const HANDLERS: Record<string, Handler> = {
   },
 
   async add_medicine(c) {
-    if (!c.editor) return say("আগে রোগীর প্রেসক্রিপশনটি খুলুন।", { ok: false });
+    if (!c.editor) return say("প্রেসক্রিপশনের পাতা খুলছি। রোগী খুলে আবার ওষুধের কথা বলুন।", { ok: false, client: { type: "open_page", path: "/rx-editor" } });
     if (c.slots.medicine) c.picked.usual = (await c.habit(`med:${c.slots.medicine.toLowerCase()}`)) ?? "";
     const med = await findMedicine(c);
     const { dose, blank } = doseFor(med.form, c.text, B.doseOf(c.slots.dose) ?? "");
@@ -518,6 +520,74 @@ const HANDLERS: Record<string, Handler> = {
     });
   },
 
+  async open_page(c) {
+    const page = B.pageById(c.slots.page) ?? B.pageIn(c.text);
+    if (!page) ask("page", "কোন পাতা খুলব? যেমন অ্যাকাউন্ট, চেম্বার, সিরিয়াল।");
+    return say(`${page!.title} খুলছি।`, { client: { type: "open_page", path: page!.path } });
+  },
+
+  async list_chambers(c) {
+    const list: Json[] = await c.api("GET", "/chambers");
+    if (!list.length) return say("আপনার কোনো চেম্বার নেই।");
+    return say(list.length === 1 ? `একটি চেম্বার আছে: ${list[0].name}।` : `${n(list.length)}টি চেম্বার আছে: ${list.map((x) => x.name).join(", ")}।`, {
+      items: list.map((x) => x.name),
+      client: { type: "open_page", path: "/chambers" },
+    });
+  },
+
+  async switch_chamber(c) {
+    const list: Json[] = (await c.api("GET", "/chambers")).filter((x: Json) => x.isActive !== false);
+    if (!list.length) fail("আপনার কোনো চেম্বার নেই।");
+    const want = c.picked.chamber || B.cleanName(c.slots.chamber) || B.chamberNameIn(c.text);
+    let hit = c.picked.chamber ? list.find((x) => x.id === c.picked.chamber) : undefined;
+    if (!hit && want) {
+      const found = B.matchNames(want, list, (x) => ({ name: String(x.name) }), 1);
+      hit = found[0];
+      if (!hit) {
+        const loose = list.filter((x) => B.fold(B.norm(String(x.name))).includes(B.fold(B.norm(want))) || B.likeness(B.fold(B.norm(want)), B.fold(B.norm(String(x.name)))) >= 0.7);
+        if (loose.length === 1) hit = loose[0];
+        else if (loose.length > 1) choose("chamber", "কোন চেম্বার?", loose.map((x) => ({ label: x.name, value: x.id, name: x.name })));
+      }
+    }
+    if (!hit && list.length === 1) hit = list[0];
+    if (!hit) choose("chamber", "কোন চেম্বারে যাব?", list.map((x) => ({ label: x.name, value: x.id, name: x.name })));
+    if (c.chamberId === hit!.id) return say(`এখন ${hit!.name} চেম্বারই খোলা আছে।`, { client: { type: "switch_chamber", chamberId: hit!.id } });
+    return say(`${hit!.name} চেম্বারে যাচ্ছি।`, { client: { type: "switch_chamber", chamberId: hit!.id }, changed: true });
+  },
+
+  async add_chamber(c) {
+    const name = B.cleanName(c.slots.chamber) || B.chamberNameIn(c.text);
+    if (!name) ask("chamber", "নতুন চেম্বারের নাম কী?");
+    const fee = B.intOf(c.slots.amount, 0, 1_000_000);
+    const data = { name, ...(fee != null ? { feeBdt: fee } : {}) };
+    return confirm("add_chamber", `${name} নামে${fee != null ? `, ফি ${n(fee)} টাকা` : ""} নতুন চেম্বার যোগ করব?`, data);
+  },
+
+  async open_patient(c) {
+    const p = await findPatient(c, { useFocus: false });
+    return say(`${who(p)} এর পাতা খুলছি।`, { patient: p, client: { type: "open_page", path: `/patients/${p.id}` } });
+  },
+
+  async list_my_assistants(c) {
+    const list: Json[] = (await c.api("GET", "/users?role=ASSISTANT&status=all&take=50")).items ?? [];
+    if (!list.length) return say("আপনার কোনো সহকারী নেই।", { client: { type: "open_page", path: "/assistants" } });
+    const names = list.slice(0, 8).map((u) => u.fullName);
+    return say(`${n(list.length)} জন সহকারী আছেন: ${names.join(", ")}${list.length > 8 ? " এবং আরও" : ""}।`, {
+      items: list.map((u) => u.fullName),
+      client: { type: "open_page", path: "/assistants" },
+    });
+  },
+
+  async list_print_profiles(c) {
+    const raw = await c.api("GET", "/print-profiles");
+    const list: Json[] = Array.isArray(raw) ? raw : raw.items ?? [];
+    if (!list.length) return say("কোনো প্রিন্ট প্রোফাইল নেই।", { client: { type: "open_page", path: "/print-profiles" } });
+    return say(`${n(list.length)}টি প্রিন্ট প্রোফাইল আছে: ${list.slice(0, 6).map((x) => x.name).join(", ")}।`, {
+      items: list.map((x) => x.name),
+      client: { type: "open_page", path: "/print-profiles" },
+    });
+  },
+
   async subscription_status(c) {
     if (!c.user.clinicId) return say("এই অ্যাকাউন্টের সাথে কোনো ক্লিনিক যুক্ত নেই।", { ok: false });
     const s = (await c.api("GET", "/billing/me")).subscription;
@@ -563,6 +633,10 @@ const RUN: Record<string, (c: Pick<Ctx, "api">, d: Record<string, Json>) => Prom
   async book_appointment(c, { when, ...d }) {
     await c.api("POST", "/appointments", d);
     return say(`${when} অ্যাপয়েন্টমেন্ট দেওয়া হয়েছে।`, { changed: true });
+  },
+  async add_chamber(c, d) {
+    const created = await c.api("POST", "/chambers", d);
+    return say(`${created.name} চেম্বার যোগ হয়েছে।`, { changed: true, client: { type: "open_page", path: "/chambers", chamberId: created.id } });
   },
 };
 

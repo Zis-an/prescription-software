@@ -43,6 +43,7 @@ export function useVoiceEditor(chamberId: string) {
       if (visit.busy || visit.dialog) return no("পর্দায় অন্য একটি কাজ খোলা আছে। আগে সেটা শেষ করুন।");
       const patientId = visit.patient?.id;
 
+      if (a.type !== "add_medicine" && a.type !== "sign_print") return no("এই কাজটি প্রেসক্রিপশন থেকে করা হয়নি।");
       if (a.type === "sign_print") {
         if (!patientId || patientId !== a.patientId) return no("পর্দায় এখন অন্য রোগী খোলা। সাইন করা হয়নি।");
         if (!getOrgPublicCached().features.print) return no("প্রিন্ট করা বন্ধ রাখা আছে। সাইন করা হয়নি।");

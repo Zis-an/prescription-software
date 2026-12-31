@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { mountVoiceAssistant, type VoiceActResult, type VoiceClientAction, type VoiceContext } from "../../../shared/voice-assistant.mjs";
 import { activeChamberId, request } from "../api/client";
+import { useAuth } from "../lib/auth";
 import { refreshQueue } from "../queue/store";
 
 type EditorLink = { context: () => VoiceContext; act: (a: VoiceClientAction) => Promise<VoiceActResult> };
@@ -19,17 +21,47 @@ function context(): VoiceContext {
   return { chamberId: activeChamberId(), patientId: /\/patients\/([^/?#]+)/.exec(window.location.pathname + window.location.hash)?.[1] };
 }
 
+const SAFE_PATH = /^\/(rx-editor|patients(?:\/[^/?#]+)?|queue(?:\/setup)?|appointments|reports|library|assistants|chambers|profile|my-items|billing|accounts|print-profiles)$/;
+
 /** The Bangla voice assistant's button in the header. */
 export function VoiceAssistant() {
   const slot = useRef<HTMLSpanElement>(null);
+  const navigate = useNavigate();
+  const { refresh, setChamber } = useAuth();
+  const nav = useRef(navigate);
+  const auth = useRef({ refresh, setChamber });
+  nav.current = navigate;
+  auth.current = { refresh, setChamber };
+
   useEffect(() => {
     const v = mountVoiceAssistant({
       api: (path, init) => request(path, init),
       mount: slot.current,
       compact: true,
       context,
-      act: async (a) => (editor ? editor.act(a) : { ok: false, reply: "প্রেসক্রিপশনটি আর খোলা নেই। কাজটি করা হয়নি।" }),
-      changed: () => void refreshQueue(),
+      act: async (a) => {
+        if (a.type === "open_page") {
+          if (!SAFE_PATH.test(a.path)) return { ok: false, reply: "এই পাতা খোলা যায়নি।" };
+          if (a.chamberId) {
+            await auth.current.refresh();
+            auth.current.setChamber(a.chamberId);
+            window.dispatchEvent(new CustomEvent("cos:chambers-changed"));
+          }
+          nav.current(a.path);
+          return { ok: true };
+        }
+        if (a.type === "switch_chamber") {
+          auth.current.setChamber(a.chamberId);
+          window.dispatchEvent(new CustomEvent("cos:chambers-changed"));
+          return { ok: true };
+        }
+        if (editor) return editor.act(a);
+        return { ok: false, reply: "প্রেসক্রিপশনটি আর খোলা নেই। কাজটি করা হয়নি।" };
+      },
+      changed: () => {
+        void refreshQueue();
+        void auth.current.refresh();
+      },
     });
     return () => v.destroy();
   }, []);

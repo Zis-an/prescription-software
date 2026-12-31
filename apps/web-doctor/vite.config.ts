@@ -6,6 +6,9 @@ import react from "@vitejs/plugin-react";
 
 /** Dev only: another local API, e.g. COS_DEV_API=http://127.0.0.1:3201. */
 const devApi = process.env.COS_DEV_API || "http://127.0.0.1:3001";
+/** Another PC on this network: HTTPS so the browser will allow the microphone. */
+const lan = process.env.COS_LAN === "1";
+const lanDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".lan");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const printKitRoot = path.resolve(__dirname, "../../templates");
@@ -54,7 +57,15 @@ export default defineConfig({
   plugins: [react(), printKitPlugin()],
   base: "./",
   server: {
-    port: 5177,
+    port: lan ? Number(process.env.COS_LAN_PORT || 5178) : 5177,
+    host: lan ? "0.0.0.0" : undefined,
+    allowedHosts: lan ? true : undefined,
+    https: lan
+      ? {
+          key: fs.readFileSync(path.join(lanDir, "key.pem")),
+          cert: fs.readFileSync(path.join(lanDir, "cert.pem")),
+        }
+      : undefined,
     fs: {
       allow: [path.resolve(__dirname, "../..")],
     },

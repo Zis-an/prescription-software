@@ -25,4 +25,11 @@ export const COMMANDS: VoiceCommand[] = [
   {"code": "staff_list", "title": "ডাক্তার ও সহকারীর তালিকা", "roles": ["admin"], "slots": ["role", "unassigned"], "confirm": false, "examples": ["আমাদের কয়জন ডাক্তার আছে?", "সহকারীদের তালিকা দাও", "কোন ডাক্তারের চেম্বার ঠিক করা নেই?", "স্টাফ লিস্ট দেখাও"]},
   {"code": "recent_activity", "title": "সাম্প্রতিক কাজের খোঁজ", "roles": ["admin"], "slots": ["person"], "confirm": false, "examples": ["আজ কে কী পরিবর্তন করেছে?", "অডিট লগ দেখাও", "শেষ কে কী কাজ করেছে?", "সাম্প্রতিক কার্যকলাপ বলো"]},
   {"code": "subscription_status", "title": "সাবস্ক্রিপশনের অবস্থা", "roles": ["admin"], "slots": [], "confirm": false, "examples": ["আমাদের সাবস্ক্রিপশনের মেয়াদ কতদিন?", "কোন প্যাকেজ চলছে?", "বিল কি বাকি আছে?", "প্ল্যান কবে রিনিউ করতে হবে?"]},
+  {"code": "open_page", "title": "পাতা খোলা", "roles": ["doctor"], "slots": ["page"], "confirm": false, "examples": ["একাউন্ট ট্যাব টা খোলো", "চেম্বার ট্যাব এ যাও", "সিরিয়ালের পাতা দেখাও", "রোগীদের তালিকা খোলো"]},
+  {"code": "list_chambers", "title": "চেম্বারের তালিকা", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["কোন কোন চেম্বার আছে", "চেম্বারের তালিকা বলো", "কয়টা চেম্বার আছে"]},
+  {"code": "switch_chamber", "title": "চেম্বার বদলানো", "roles": ["doctor"], "slots": ["chamber"], "confirm": false, "examples": ["উত্তরা চেম্বারে যাও", "মিরপুর চেম্বার চালু করো", "অন্য চেম্বারে সুইচ করো"]},
+  {"code": "add_chamber", "title": "চেম্বার যোগ", "roles": ["doctor"], "slots": ["chamber", "amount"], "confirm": true, "examples": ["চেম্বার এড করো", "নতুন চেম্বার যোগ করো", "উত্তরা নামে চেম্বার বানাও"]},
+  {"code": "open_patient", "title": "রোগীর পাতা", "roles": ["doctor"], "slots": ["patient"], "confirm": false, "examples": ["রহিমের চার্ট খোলো", "সালমার খাতা দেখাও"]},
+  {"code": "list_my_assistants", "title": "সহকারীর তালিকা", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["আমার সহকারী কারা", "সহকারীদের তালিকা দেখাও"]},
+  {"code": "list_print_profiles", "title": "প্রিন্ট প্রোফাইলের তালিকা", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["প্রিন্ট প্রোফাইলগুলো বলো", "কয়টা প্রিন্ট প্রোফাইল আছে"]},
 ];

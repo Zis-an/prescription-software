@@ -203,6 +203,14 @@ export class Conversation {
       const got = await this.extract(["medicine"], text);
       return got.medicine ? { slots: ground("add_medicine", ["medicine", "strength"], text, got) } : null;
     }
+    if (field === "chamber") {
+      const name = B.chamberNameIn(text) || B.cleanName(text);
+      return name ? { slots: { chamber: name } } : null;
+    }
+    if (field === "page") {
+      const page = B.pageIn(text);
+      return page ? { slots: { page: page.id } } : null;
+    }
     return null;
   }
 
@@ -240,8 +248,14 @@ export class Conversation {
     let source: Reply["source"] = "model";
     let shape: string | undefined;
 
+    const panel = this.who.role === "doctor" ? B.doctorPanel(text) : null;
+    if (panel && "refuse" in panel) return reply("done", heard, panel.refuse);
     const example = commandsFor(this.who.role).find((c) => c.examples.some((e) => B.fold(B.norm(e)) === B.fold(B.norm(text))));
-    if (known.sure || example) {
+    if (panel && "code" in panel && this.cmd(panel.code)) {
+      cmd = this.cmd(panel.code);
+      slots = panel.slots;
+      source = "example";
+    } else if (known.sure || example) {
       cmd = this.cmd(known.sure?.code) ?? example!;
       source = known.sure ? "memory" : "example";
       shape = known.sure?.key;
@@ -292,7 +306,7 @@ export class Conversation {
 
   /** The sentence without names and numbers, or null when something private may be left in it. */
   private async shape(cmd: VoiceCommand | null, text: string, slots: Slots): Promise<string | null> {
-    const names = [slots.patient, slots.person].map((s) => B.fullName(B.cleanName(s), text)).filter(Boolean);
+    const names = [slots.patient, slots.person, slots.chamber].map((s) => B.fullName(B.cleanName(s), text)).filter(Boolean);
     const things = [slots.test].filter(Boolean) as string[];
     if (cmd?.code === "add_medicine") return null; // medicine names and doses: nothing safe or useful to keep
     let shape = shapeOf(text, { names, things });

@@ -16,6 +16,7 @@ out/
 .env.local
 .env.*.local
 *.pem
+apps/web-doctor/.lan/
 
 # Logs / debug
 logs/
