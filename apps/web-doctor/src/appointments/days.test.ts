@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { addDays, clinicToday, clock, dayText, monthOf, rangeOf } from "./days.ts";
+import { MAX_SPAN, addDays, clinicToday, clock, dayText, monthGrid, monthOf, pickDay, rangeOf } from "./days.ts";
 
 test("clinic day turns at midnight in Bangladesh", () => {
   assert.equal(clinicToday(Date.parse("2026-12-20T17:59:00Z")), "2026-12-20");
@@ -27,4 +27,19 @@ test("the range starts on today, keeps to after from, and stops at 92 days", () 
 test("a month runs from its first to its last day", () => {
   assert.deepEqual(monthOf("2026-12-23"), ["2026-12-01", "2026-12-31"]);
   assert.deepEqual(monthOf("2028-02-10"), ["2028-02-01", "2028-02-29"]);
+});
+
+test("the calendar shows whole weeks from Sunday", () => {
+  const dec = monthGrid("2026-12-23");
+  assert.deepEqual([dec[0], dec[dec.length - 1], dec.length], ["2026-11-29", "2027-01-02", 35]);
+  assert.equal(monthGrid("2026-02-10").length, 28);
+});
+
+test("one click is a day, a second click makes a range in either order", () => {
+  assert.deepEqual(pickDay(null, "2026-12-10"), { from: "2026-12-10", to: "2026-12-10", start: "2026-12-10" });
+  assert.deepEqual(pickDay("2026-12-10", "2026-12-15"), { from: "2026-12-10", to: "2026-12-15", start: null });
+  assert.deepEqual(pickDay("2026-12-10", "2026-12-05"), { from: "2026-12-05", to: "2026-12-10", start: null });
+  assert.deepEqual(pickDay("2026-12-10", "2026-12-10"), { from: "2026-12-10", to: "2026-12-10", start: null });
+  assert.equal(pickDay("2026-01-01", "2026-12-10", MAX_SPAN).start, "2026-12-10");
+  assert.equal(pickDay("2026-01-01", "2026-12-10").from, "2026-01-01");
 });

@@ -4,14 +4,15 @@ import { useCatalog } from "../../../../catalog/catalog";
 import { useItemsVersion } from "../../../../doctorData/items";
 import type { RxLine } from "../../../content";
 import type { RxDocument } from "../../../store/RxDocument";
-import { NoteMenu, type NoteMenuState } from "../../shared/NoteMenu";
+import { NoteList } from "../../shared/NoteMenu";
 import { rankTerms } from "../../shared/rankTerms";
 import { loadRecent, mergeSuggestions } from "../../shared/recentTerms";
 import { RX_TIMING } from "../meta";
 import { joinRemarks, remarkKey, splitRemarks, timingOf } from "../remarks";
 import { splitTimings, timingBn, toggleTiming } from "../timing";
 
-type Med = { brand: string; strength: string };
+/** A medicine in the search list. */
+export type PickedMed = { id?: string; brand: string; generic: string; strength: string; form: string };
 
 /** What the Rx line holds, as the search list shows it: "খাবার পরে, প্রচুর পানি খাবেন". */
 export const remarkText = (line: RxLine | undefined): string | undefined => (line ? [timingBn(line.timing), line.note].filter(Boolean).join(", ") : "") || undefined;
@@ -21,8 +22,7 @@ export const remarkText = (line: RxLine | undefined): string | undefined => (lin
  * several or type one. The first adds the medicine; `add` returns its place in
  * Rx, or -1 when the doctor decided against it (same generic).
  */
-export const RemarkMenu = observer(function RemarkMenu<T extends Med>({ menu, doc, name, find, add }: { menu: NoteMenuState<T>; doc: RxDocument; name: (m: T) => string; find: (m: T) => number; add: (m: T) => Promise<number> }) {
-  const { of, anchor } = menu.open!;
+export const RemarkList = observer(function RemarkList({ of, doc, name, find, add, onClose }: { of: PickedMed; doc: RxDocument; name: string; find: (m: PickedMed) => number; add: (m: PickedMed) => Promise<number>; onClose: () => void }) {
   const { index: catalog } = useCatalog();
   const itemsVersion = useItemsVersion();
   const own = useMemo(() => loadRecent("rxnote"), [itemsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -46,11 +46,9 @@ export const RemarkMenu = observer(function RemarkMenu<T extends Med>({ menu, do
   };
 
   return (
-    <NoteMenu
-      name={name(of)}
-      anchor={anchor}
-      onClose={menu.close}
-      onLeft={menu.left}
+    <NoteList
+      name={name}
+      onClose={onClose}
       choices={{
         groups: (q) => {
           const k = remarkKey(q);
@@ -75,4 +73,4 @@ export const RemarkMenu = observer(function RemarkMenu<T extends Med>({ menu, do
       }}
     />
   );
-}) as <T extends Med>(p: { menu: NoteMenuState<T>; doc: RxDocument; name: (m: T) => string; find: (m: T) => number; add: (m: T) => Promise<number> }) => React.ReactNode;
+});

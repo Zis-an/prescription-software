@@ -139,6 +139,15 @@
   font-weight: 600;
 }
 
+.rxe-info-btn {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  margin-inline: -4px;
+  padding: 0;
+  color: var(--brand);
+}
+
 .rxe-patient-facts {
   color: var(--muted);
 }
@@ -1248,6 +1257,52 @@ ul.rxe-rows {
 
 .rxe-suggest .rxe-pick-tick {
   margin-right: 6px;
+}
+
+/* The tick turns into a cross under the pointer; clicking it takes the item out. */
+.rxe-pick-tick.is-removable {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-block: -3px;
+  border-radius: 50%;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rxe-quick .rxe-pick-tick.is-removable {
+  margin-left: -5px;
+}
+
+.rxe-pick-tick.is-removable > .rxe-pick-on,
+.rxe-pick-tick.is-removable > .rxe-pick-off {
+  grid-area: 1 / 1;
+}
+
+.rxe-pick-off {
+  visibility: hidden;
+}
+
+@media (hover: hover) {
+  .rxe-chip:hover > .rxe-pick-tick.is-removable,
+  .rxe-suggest li:hover .rxe-pick-tick.is-removable {
+    color: var(--danger);
+  }
+
+  .rxe-chip:hover > .is-removable > .rxe-pick-on,
+  .rxe-suggest li:hover .is-removable > .rxe-pick-on {
+    visibility: hidden;
+  }
+
+  .rxe-chip:hover > .is-removable > .rxe-pick-off,
+  .rxe-suggest li:hover .is-removable > .rxe-pick-off {
+    visibility: visible;
+  }
+
+  .rxe-pick-tick.is-removable:hover {
+    background: var(--danger-bg);
+  }
 }
 
 /* O/E calculators: pills, with the TDEE activity and eGFR creatinine beside theirs. */
@@ -2420,6 +2475,7 @@ body:has(.rxe-panel) .helper-dock {
 }
 
 .rxe-mcard.is-active {
+  background: #f2f8f5;
   border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
   box-shadow:
     inset 3px 0 0 var(--brand),
@@ -5706,6 +5762,36 @@ body:has(.rxe-dial-list) .helper-fab {
   box-shadow: 0 10px 28px rgba(15, 28, 24, 0.18);
   color: var(--ink);
   font-size: var(--fs-ui);
+}
+
+/* The ▾ options of a medicine in the search list. */
+.rxe-notemenu.is-medicine {
+  width: min(600px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.rxe-notemenu.is-medicine:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.rxe-notemenu.is-medicine:focus {
+  outline: none;
+}
+
+.rxe-notemenu.is-medicine > .rxe-notemenu-head {
+  margin: 0;
+  padding: 10px 12px 0;
+}
+
+.rxe-notemenu.is-medicine > .rxe-menu-tabs {
+  flex: none;
+}
+
+.rxe-notemenu.is-medicine > .rxe-menu-body {
+  min-height: 0;
 }
 
 .rxe-notemenu-head {

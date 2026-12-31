@@ -4,6 +4,7 @@ import type { TermSection } from "../../../../catalog/search";
 import type { DietItem } from "../../../content";
 import { AddBox } from "../../shared/AddBox";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import type { Suggestion } from "../../shared/recentTerms";
 import { ItemRows } from "../../shared/ItemRows";
 import { fixedOptions, PickInput } from "../../shared/PickInput";
@@ -80,6 +81,11 @@ export const DietChartEditor = observer(function DietChartEditor(props: SectionE
         common={foodsFor(meal)}
         placeholder={`Type a food for ${mealOf(meal).label.toLowerCase()} and press Enter`}
         onAdd={add}
+        onRemove={(s) => {
+          // The open line may be the one that goes: stay on its meal.
+          setPicked(meal);
+          removeListed(doc, ui, "diet", make(s));
+        }}
         notes={noteTarget(doc, "diet", "diet", make, add)}
       />
       <ItemRows

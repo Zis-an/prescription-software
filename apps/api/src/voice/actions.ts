@@ -326,7 +326,22 @@ const HANDLERS: Record<string, Handler> = {
     if (!c.picked.patient && digits.length >= 3 && !heardName(c)) {
       const phone = B.phoneOf(digits);
       if (phone || digits.length > 6) {
-        const found: Person[] = (await c.api("GET", `/patients?q=${q(phone ?? digits)}&take=5`)).items;
+        // Patient search lists only a doctor's own patients. A serial today, or
+        // an open draft, can still be opened, so look among those too.
+        let found: Person[] = [];
+        try {
+          found = ((await c.api("GET", `/patients?q=${q(phone ?? digits)}&take=5`)) as { items?: Person[] }).items ?? [];
+        } catch {
+          found = [];
+        }
+        if (!found.length) {
+          const want = phone ?? digits;
+          found = (await c.patients()).filter((person) => {
+            const n = B.phoneOf(person.phone);
+            const raw = B.toAscii(person.phone ?? "").replace(/\D/g, "");
+            return (phone && n === phone) || raw.endsWith(want) || raw.includes(want);
+          }).slice(0, 5);
+        }
         if (found.length > 1) choosePerson(found);
         p = found[0] ?? null;
       } else p = await c.api("GET", `/patients/by-code/P${digits}`).catch(() => null);

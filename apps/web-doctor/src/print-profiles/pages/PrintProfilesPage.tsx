@@ -187,7 +187,8 @@ export function PrintProfilesPage() {
                         className="pp-btn is-small is-danger"
                         disabled={busy}
                         onClick={() => {
-                          if (window.confirm(`Delete the print profile "${p.name}"?`)) void run(() => deleteProfile(p), "Profile deleted");
+                          const only = sorted.length === 1 ? " It is the only one here, so a new standard profile takes its place." : "";
+                          if (window.confirm(`Delete the print profile "${p.name}"?${only}`)) void run(() => deleteProfile(p), "Profile deleted");
                         }}
                       >
                         Delete

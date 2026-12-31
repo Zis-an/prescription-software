@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -17,7 +18,7 @@ import {
 } from "@nestjs/common";
 import { ArrayMaxSize, IsArray, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from "class-validator";
 import { Prisma, Role, User } from "@prisma/client";
-import { asDate, clinicDay } from "../appointments/follow-up";
+import { asDate, clinicDay, isoDay } from "../appointments/follow-up";
 import { OPEN_STATUSES, shownStatus } from "../appointments/status";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
@@ -28,7 +29,7 @@ import { loadEffectiveOrgControls } from "../org/org.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { syncBookedSerials } from "../queue/booked-serial";
-import { CLINICAL_FIELDS, patientWhereFor } from "./patient-access";
+import { CLINICAL_FIELDS, ownPatients, patientSearchWhere, patientWhereFor } from "./patient-access";
 import { patientNoFrom } from "./patient-number";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -39,17 +40,27 @@ const CHART_MAX = 300;
 const SIGNED = ["SIGNED", "SUPERSEDED"] as const;
 
 /**
- * A doctor's own patients: registered by them, prescribed for by them, or
- * given a serial in one of their chambers. `p` is the patients table.
+ * A doctor's own patients: registered by them, prescribed for by them, booked
+ * with them, or given a serial in a chamber no other doctor uses. A serial does
+ * not name its doctor, so in a shared chamber it does not make a patient theirs.
+ * `p` is the patients table. Keep in step with `ownPatients` in patient-access.ts.
  */
 const minePatient = (doctorId: string) => Prisma.sql`p.deleted_at IS NULL AND (
   p.owner_doctor_id = ${doctorId}
   OR EXISTS (SELECT 1 FROM prescriptions r WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId})
+  OR EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.doctor_id = ${doctorId} AND a.status <> 'cancelled')
   OR EXISTS (
     SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
     WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
+      AND NOT EXISTS (
+        SELECT 1 FROM user_chambers o JOIN users u ON u.id = o.user_id
+        WHERE o.chamber_id = q.chamber_id AND o.user_id <> ${doctorId} AND u.role = 'DOCTOR'
+      )
   )
 )`;
+
+/** The moment a clinic (Bangladesh) day starts, for the UTC timestamps in the database. */
+const dayStart = (day: string, plusDays = 0) => Prisma.sql`(${asDate(day)}::date + ${plusDays}::int - interval '6 hours')`;
 
 class CreatePatientDto {
   @IsString() name!: string;
@@ -113,7 +124,7 @@ class PatientsController {
           ],
         }
       : {};
-    const visible = patientWhereFor(req.user);
+    const visible = patientSearchWhere(req.user);
     const where: Prisma.PatientWhereInput = Object.keys(visible).length ? { AND: [text, visible] } : text;
     const clinical = req.user.role !== Role.ASSISTANT;
     const takeN = Math.min(100, Math.max(1, Number(take) || 25));
@@ -212,7 +223,8 @@ class PatientsController {
 
   /**
    * The doctor's own patients, last seen first, each with their last
-   * prescription, how many they have, and the next booked follow-up.
+   * prescription, how many they have, and the next booked follow-up. With
+   * `from` and `to`, only those created on these clinic days, newest first.
    */
   @Get("mine")
   @Roles(Role.DOCTOR)
@@ -220,18 +232,25 @@ class PatientsController {
     @Req() req: { user: User },
     @Query("q") q?: string,
     @Query("take") take?: string,
-    @Query("page") page?: string
+    @Query("page") page?: string,
+    @Query("from") fromRaw?: string,
+    @Query("to") toRaw?: string
   ) {
     const doctorId = req.user.id;
+    const from = isoDay(fromRaw || toRaw);
+    const to = isoDay(toRaw || fromRaw);
+    if ((fromRaw || toRaw) && (!from || !to || to < from)) throw new BadRequestException("Dates must be YYYY-MM-DD, the first one first");
     const takeN = Math.min(100, Math.max(1, Math.trunc(Number(take)) || 25));
     const pageN = Math.max(1, Math.trunc(Number(page)) || 1);
     const term = (q || "").trim();
     // % and _ are typed as themselves, not as wildcards.
     const no = patientNoFrom(term);
     const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
-    const where = term
+    const found = term
       ? Prisma.sql`${minePatient(doctorId)} AND (p.name ILIKE ${like} OR p.name_bn ILIKE ${like} OR p.phone ILIKE ${like} OR p.patient_no = ${no}::int)`
       : minePatient(doctorId);
+    const where = from && to ? Prisma.sql`${found} AND p.created_at >= ${dayStart(from)} AND p.created_at < ${dayStart(to, 1)}` : found;
+    const newest = from ? Prisma.sql`p.created_at DESC,` : Prisma.empty;
 
     const [counted, seen] = await this.prisma.$transaction([
       this.prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM patients p WHERE ${where}`,
@@ -248,7 +267,7 @@ class PatientsController {
           ) AS last_seen
         ) s
         WHERE ${where}
-        ORDER BY (p.patient_no = ${no}::int) IS TRUE DESC, COALESCE(s.last_seen, p.created_at) DESC, p.id
+        ORDER BY (p.patient_no = ${no}::int) IS TRUE DESC, ${newest} COALESCE(s.last_seen, p.created_at) DESC, p.id
         LIMIT ${takeN} OFFSET ${(pageN - 1) * takeN}`,
     ]);
 
@@ -539,7 +558,8 @@ class PatientsController {
     }
     if (!UUID.test(id)) throw new NotFoundException("Patient not found");
     await this.prisma.$transaction(async (tx) => {
-      const patient = await tx.patient.findFirst({ where: { AND: [{ id }, patientWhereFor(req.user)] }, select: { name: true } });
+      // Only their own: a patient who is just in the shared queue today is another doctor's to delete.
+      const patient = await tx.patient.findFirst({ where: { id, deletedAt: null, OR: ownPatients(req.user.id) }, select: { name: true } });
       if (!patient) throw new NotFoundException("Patient not found");
       const queued = await tx.queueItem.findFirst({
         // A booking's own waiting serial goes with the booking, below.

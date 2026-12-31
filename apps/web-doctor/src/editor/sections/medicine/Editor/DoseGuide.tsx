@@ -17,7 +17,7 @@ function useGuide(doc: RxDocument, line: RxLine): { guide: Guide | null; patient
 }
 
 /** A dose from the guide is marked "Check dose" until the doctor confirms or changes it (FEATURE_PLAN §5.6). */
-export const applyGuideDose = (doc: RxDocument, index: number, patch: DosePatch) => doc.updateItem("rx", index, { ...patch, doseSource: "standard", confirmed: false });
+const guideDose = (patch: DosePatch): Partial<RxLine> => ({ ...patch, doseSource: "standard", confirmed: false });
 
 /**
  * Under the medicine, only when the dose rules have something for this patient
@@ -41,7 +41,7 @@ export const DoseHint = observer(function DoseHint({ doc, index, onMore }: { doc
             ))}
           </span>
           {use && !isApplied(line, use) && (
-            <button type="button" className="rxe-dosehint-btn" onClick={() => applyGuideDose(doc, index, use)}>
+            <button type="button" className="rxe-dosehint-btn" onClick={() => doc.updateItem("rx", index, guideDose(use))}>
               Use
             </button>
           )}
@@ -63,8 +63,7 @@ export const DoseHint = observer(function DoseHint({ doc, index, onMore }: { doc
 });
 
 /** The Dose guide tab of the ☰ menu: the reviewer's advice for this medicine, worked out for this patient. */
-export const DoseGuide = observer(function DoseGuide({ doc, index, close, calculator }: { doc: RxDocument; index: number; close: () => void; calculator: ReactNode }) {
-  const line = doc.content.rx[index];
+export const DoseGuide = observer(function DoseGuide({ doc, line, change, close, calculator }: { doc: RxDocument; line: RxLine; change: (patch: Partial<RxLine>) => void; close: () => void; calculator: ReactNode }) {
   const { guide, patient } = useGuide(doc, line);
   const use = (patch: DosePatch, label: string) => (
     <button
@@ -72,7 +71,7 @@ export const DoseGuide = observer(function DoseGuide({ doc, index, close, calcul
       className="rxe-sugg-btn"
       disabled={isApplied(line, patch)}
       onClick={() => {
-        applyGuideDose(doc, index, patch);
+        change(guideDose(patch));
         close();
       }}
     >

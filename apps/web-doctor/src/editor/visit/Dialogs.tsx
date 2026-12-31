@@ -2,6 +2,7 @@ import { observer } from "mobx-react-lite";
 import { useEditor } from "../store/context";
 import { DraftsDialog } from "./DraftsDialog";
 import { PatientDrawer } from "./PatientDrawer";
+import { PatientInfoDialog } from "./PatientInfoDialog";
 import { PrintPreviewDialog } from "./PrintPreviewDialog";
 import { SmsDialog } from "./SmsDialog";
 import { GroupBuilder } from "../components/groups/GroupBuilder";
@@ -18,6 +19,8 @@ export const VisitDialogs = observer(function VisitDialogs() {
       return <PrintPreviewDialog />;
     case "drafts":
       return <DraftsDialog />;
+    case "patientInfo":
+      return <PatientInfoDialog key={visit.patient?.id} />;
     case "sms":
       return <SmsDialog />;
     case "builder":

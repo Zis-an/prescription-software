@@ -1,9 +1,5 @@
 /* Appointments page. Shares cards, rows and dialogs with queue.css. */
 
-.ap-date {
-  width: 150px;
-}
-
 .ap-chip:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
@@ -44,20 +40,16 @@
   color: var(--danger);
 }
 
-/* Date range and status filter */
+/* Date range and status filter: one row, wrapping only where it does not fit */
 .ap-range {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
   padding: 12px;
 }
 
-.ap-dates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.ap-dates label {
+.ap-pick {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -65,15 +57,14 @@
   font-size: 0.85rem;
 }
 
-.ap-count {
-  margin-left: 2px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
+.ap-pick .q-input {
+  width: auto;
 }
 
-.ap-chip.is-on .ap-count {
-  color: inherit;
+.ap-pick .q-input.is-set {
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
 }
 
 .ap-dayhead {

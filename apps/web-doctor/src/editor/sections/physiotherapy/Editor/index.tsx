@@ -4,6 +4,7 @@ import type { PhysioItem } from "../../../content";
 import { AddBox } from "../../shared/AddBox";
 import { parseDur } from "../../shared/durations";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import { ItemRows } from "../../shared/ItemRows";
 import { DurationInput, fixedOptions, PickInput } from "../../shared/PickInput";
 import { SidePicker } from "../../specialties/SidePicker";
@@ -38,6 +39,7 @@ export const PhysiotherapyEditor = observer(function PhysiotherapyEditor(props: 
         common={PHYSIO_COMMON}
         placeholder="Type a therapy or exercise, e.g. short wave diathermy, and press Enter"
         onAdd={add}
+        onRemove={(s) => removeListed(doc, ui, "physio", make(s))}
         notes={noteTarget(doc, "physio", "plan.physio", make, add)}
       />
       <ItemRows

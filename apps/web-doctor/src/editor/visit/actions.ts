@@ -259,6 +259,16 @@ export function useVisitActions() {
       drafts.replaced();
     };
 
+    /** Copies one of the open patient's past prescriptions as a new one. */
+    const repeatPast = (rx: Prescription) => {
+      if (visit.saved) {
+        drafts.blank();
+        visit.setSaved(null);
+      }
+      copyPast(contentFromPast(rx), "Prescription copied. Change what you need.");
+      drafts.replaced();
+    };
+
     /**
      * Opens a patient sent from their chart, by the same rules as the drawer:
      * today's serial when they have one, else fee and vitals first; with an
@@ -600,6 +610,6 @@ export function useVisitActions() {
       drafts.discard(d.id);
     };
 
-    return { startFromChart, resumeVisit, leaveOpenVisit, selectPatient, newPrescription, blankPrescription, saveDraft, openDraft, repeatLast, save, print, saveAndPrint, savePdf, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
+    return { startFromChart, resumeVisit, leaveOpenVisit, selectPatient, newPrescription, blankPrescription, saveDraft, openDraft, repeatLast, repeatPast, save, print, saveAndPrint, savePdf, sendSms, sheet, isSavedNow, restoreDraft, discardDraft };
   }, [doc, ui, visit, drafts, doctorId, chamberId, chamber, doctor, session, toast, locale]);
 }

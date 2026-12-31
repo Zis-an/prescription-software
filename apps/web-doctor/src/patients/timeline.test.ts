@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PatientChart } from "../api/client";
-import { dayOf, followUpState, labRows, lastVitals, nextFollowUp, splitList, timeline } from "./timeline.ts";
+import { dayOf, followUpOf, followUpState, labRows, lastVitals, nextFollowUp, splitList, timeline } from "./timeline.ts";
 
 const rx = (id: string, at: string, content?: Record<string, unknown>) => ({ id, authoredOn: at, content, lines: [] });
 const visit = (id: string, at: string, vitals: Record<string, unknown> | null = null) => ({ id, at, vitals, serial: 1, status: "done", feeBdt: null, chamber: null });
@@ -75,3 +75,11 @@ test("follow-ups with the appointment statuses", () => {
 });
 
 test("splitList", () => assert.deepEqual(splitList("Penicillin, , penicillin\nSulfa "), ["Penicillin", "Sulfa"]));
+
+test("a prescription's follow-up: its day, how long after, and what became of it", () => {
+  const past = (followUpDate: string) => ({ authoredOn: "2026-12-16T10:00:00", followUpDate });
+  assert.deepEqual(followUpOf(past("2026-12-30"), null, "2026-12-20"), { day: "2026-12-30", words: "", note: "after 14 days" });
+  assert.deepEqual(followUpOf(past("2026-12-30"), fu("2026-12-17", "confirmed"), "2026-12-16"), { day: "2026-12-17", words: "", note: "after 1 day, booked" });
+  assert.deepEqual(followUpOf(past("in 14 days"), null, "2026-12-20"), { day: "", words: "in 14 days", note: "" });
+  assert.equal(followUpOf(past(""), null, "2026-12-20"), null);
+});

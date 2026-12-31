@@ -1,10 +1,17 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-31. Desktop medicine Mic and Helper now use only `gemma4:e4b` on the same Ollama as the Bangla voice assistant, and reuse that model if it is already on the PC. After Gemma is ready, desktop removes a leftover `qwen3:4b-instruct`. A desktop release also needs the current medicine sidecar, which maps known misheard brands and replaces an older sidecar still left running. Bundled Python must carry the Whisper packages itself, with user-profile packages ignored. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription, the Queue tab, adding, changing and removing Rx editor lines, custom lists and specialty forms, need the updated API, voice service and doctor panel together. Announcement start and stop, clinic words that must not be rewritten as medicine names, and the same pause and resume reading on the assistant panel, need the updated API with those panels.
+Last updated: 2026-12-31. Doctors now open and sync only their own patients, today's serials in their chambers, and a patient they have an open draft for. Every doctor gets a default print profile named after their chamber. The new logo is in the doctor header, the doctor and admin logins, the browser tab and the desktop icon; a Windows desktop release is needed for the new installer and window icon. Voice find-by-phone still finds a patient the doctor can open even when patient search lists only their own. Desktop medicine Mic and Helper now use only `gemma4:e4b` on the same Ollama as the Bangla voice assistant, and reuse that model if it is already on the PC. After Gemma is ready, desktop removes a leftover `qwen3:4b-instruct`. A desktop release also needs the current medicine sidecar, which maps known misheard brands and replaces an older sidecar still left running. Bundled Python must carry the Whisper packages itself, with user-profile packages ignored. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription, the Queue tab, adding, changing and removing Rx editor lines, custom lists and specialty forms, need the updated API, voice service and doctor panel together. Announcement start and stop, clinic words that must not be rewritten as medicine names, and the same pause and resume reading on the assistant panel, need the updated API with those panels.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Doctor patients, default print profile and logo
+
+No database migration and no new packages. Patients already saved on a doctor's computer by earlier syncs are not removed; only new ones stop arriving.
+
+- [ ] Deploy the API and the doctor panel together. A doctor then sees only their own patients on the Patients list and in search, can still open today's serials and open drafts, and gets a default print profile named after the chamber. Publish the admin panel for the new login logo.
+- [ ] Publish a new Windows desktop release so the installer, window and taskbar use the new Clinical OS icon. The current desktop source already points at `apps/desktop/resources/icon.png`.
 
 ### Desktop local model — Gemma only
 

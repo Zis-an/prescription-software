@@ -3,6 +3,7 @@ import type { TermSection } from "../../../../catalog/search";
 import { useLocale } from "../../../../lib/i18n";
 import { AddBox } from "../../shared/AddBox";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import { ItemRows } from "../../shared/ItemRows";
 import { DurationInput } from "../../shared/PickInput";
 import { parseDur } from "../../shared/durations";
@@ -41,6 +42,7 @@ export const ChiefComplaintEditor = observer(function ChiefComplaintEditor(props
           preferLang: locale === "bn" ? "bn-BD" : "en-US",
         }}
         onAdd={add}
+        onRemove={(s) => removeListed(doc, ui, "cc", make(s))}
         notes={noteTarget(doc, "cc", "cc", make, add)}
       />
       <ItemRows

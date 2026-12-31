@@ -7,17 +7,21 @@ import { useAuth } from "../lib/auth";
 import { useLocale } from "../lib/i18n";
 import { SheetPreview } from "../print-profiles/components/SheetPreview";
 import { ProfileSelect } from "./ProfileSelect";
+import "./patients.css";
 import { pastSheet, useChamberOf, useConfig, usePrintSheet, useProfileChoice, type ProfileChoice } from "./pastSheet";
-import { dayOf, followUpState } from "./timeline";
+import { dayOf, followUpOf, followUpState } from "./timeline";
 
-/** Every prescription in one row; an open row shows the paper as it prints. */
-export function RxTab({ chart, doctorId, onFollowUp }: { chart: PatientChart; doctorId: string; onFollowUp: (rx: ChartPrescription) => void }) {
+/**
+ * Every prescription in one row; an open row shows the paper as it prints.
+ * `inDialog`: a plain list over the editor, all rows closed, with the follow-up in a column.
+ */
+export function RxTab({ chart, doctorId, onFollowUp, inDialog = false }: { chart: PatientChart; doctorId: string; onFollowUp: (rx: ChartPrescription) => void; inDialog?: boolean }) {
   const { session } = useAuth();
   const { locale } = useLocale();
   const chamberOf = useChamberOf();
   const profile = useProfileChoice();
   const print = usePrintSheet();
-  const [open, setOpen] = useState(chart.prescriptions[0]?.id ?? "");
+  const [open, setOpen] = useState(inDialog ? "" : (chart.prescriptions[0]?.id ?? ""));
   const today = dayOf(new Date().toISOString());
 
   if (!chart.prescriptions.length) return <p className="pt-empty">No prescriptions yet.</p>;
@@ -28,8 +32,8 @@ export function RxTab({ chart, doctorId, onFollowUp }: { chart: PatientChart; do
   };
 
   return (
-    <div className="pt-pane">
-      <ProfileSelect value={profile} />
+    <div className={inDialog ? "pt-in" : "pt-pane"}>
+      {!inDialog && <ProfileSelect value={profile} />}
       <ul className="pt-rxs">
         {chart.prescriptions.map((rx) => {
           const mine = rx.doctor.id === doctorId;
@@ -37,6 +41,7 @@ export function RxTab({ chart, doctorId, onFollowUp }: { chart: PatientChart; do
           const first = (s: string) => s.split("\n").filter(Boolean).join(", ");
           const fu = chart.followUps.find((f) => f.prescriptionId === rx.id);
           const state = fu ? followUpState(fu, today) : null;
+          const back = inDialog ? followUpOf(rx, fu ?? null, today) : null;
           return (
             <li key={rx.id} className={on ? "is-open" : ""}>
               <div className="pt-rx-row">
@@ -52,23 +57,31 @@ export function RxTab({ chart, doctorId, onFollowUp }: { chart: PatientChart; do
                         mine ? "" : rx.doctor.fullName,
                         rx.chamber?.name,
                         `${rx.lines.length} ${rx.lines.length === 1 ? "medicine" : "medicines"}`,
-                        fu && state ? `Follow-up ${shortDate(`${fu.date}T00:00:00`)}, ${state.text}` : "",
+                        !inDialog && fu && state ? `Follow-up ${shortDate(`${fu.date}T00:00:00`)}, ${state.text}` : "",
                       ]
                         .filter(Boolean)
                         .join(" · ")}
                     </small>
                   </span>
+                  {inDialog && (
+                    <span className="pt-rx-fu">
+                      <small>Follow-up</small>
+                      {back ? back.words || shortDate(`${back.day}T00:00:00`) : "—"}
+                      {back?.note && <small>{back.note}</small>}
+                    </span>
+                  )}
                 </button>
-                {mine && (
-                  <span className="pt-rx-do">
+                <span className="pt-rx-do">
+                  {/* Another doctor's paper is not printed on this doctor's letterhead. */}
+                  {mine && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => void printRx(rx)}>
                       Print
                     </button>
-                    <button type="button" className="btn btn-sm" title="Start a new prescription from this one" onClick={() => onFollowUp(rx)}>
-                      Follow-up
-                    </button>
-                  </span>
-                )}
+                  )}
+                  <button type="button" className="btn btn-sm" title="Start a new prescription from this one" onClick={() => onFollowUp(rx)}>
+                    Follow-up
+                  </button>
+                </span>
               </div>
               {on && (mine ? <Sheet rx={rx} patient={chart.patient} profile={profile} /> : <PlainRx rx={rx} />)}
             </li>

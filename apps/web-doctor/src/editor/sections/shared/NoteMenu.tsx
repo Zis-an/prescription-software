@@ -31,6 +31,8 @@ export function useNoteMenu<T>({ input, inList, onLeave }: { input: RefObject<HT
   const [open, setOpen] = useState<Open<T> | null>(null);
   const leave = useRef(onLeave);
   leave.current = onLeave;
+  /** The focus is on its way back to the search box: that is not leaving. */
+  const returning = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -51,10 +53,13 @@ export function useNoteMenu<T>({ input, inList, onLeave }: { input: RefObject<HT
     /** Back to the search box. */
     close: () => {
       setOpen(null);
+      returning.current = true;
       input.current?.focus({ preventScroll: true });
+      returning.current = false;
     },
     /** The focus went elsewhere on the page. */
     left: () => {
+      if (returning.current) return;
       setOpen(null);
       leave.current();
     },
@@ -70,7 +75,7 @@ export function opensNotes(e: { key: string; currentTarget: HTMLInputElement }):
 }
 
 /** "Note ▾" on a suggestion; `text` is the note the item already has. */
-export function NoteButton<T>({ menu, of, id, name, text, short }: { menu: NoteMenuState<T>; of: T; id: string; name: string; text?: string; short?: boolean }) {
+export function NoteButton<T>({ menu, of, id, name, text, short, options }: { menu: NoteMenuState<T>; of: T; id: string; name: string; text?: string; short?: boolean; /** Opens the medicine options (the tabs of the card's ☰ menu) instead of notes. */ options?: boolean }) {
   const on = menu.open?.key === id;
   return (
     <button
@@ -79,15 +84,15 @@ export function NoteButton<T>({ menu, of, id, name, text, short }: { menu: NoteM
       className={`rxe-notebtn${text ? " is-set" : ""}${short ? " is-short" : ""}`}
       aria-haspopup="dialog"
       aria-expanded={on}
-      aria-label={`Notes for ${name}`}
-      title={text ? `Note: ${text}` : short ? "Add with notes" : "Add with notes (→)"}
+      aria-label={`${options ? "Options" : "Notes"} for ${name}`}
+      title={options ? `Suggestions, similar medicines, generic, formats, remarks${short ? "" : " (→)"}` : text ? `Note: ${text}` : short ? "Add with notes" : "Add with notes (→)"}
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => {
         e.stopPropagation();
         menu.toggle(of, id, e.currentTarget);
       }}
     >
-      {short ? "" : "Note "}
+      {short || options ? "" : "Note "}
       <span aria-hidden="true">▾</span>
     </button>
   );
@@ -95,28 +100,10 @@ export function NoteButton<T>({ menu, of, id, name, text, short }: { menu: NoteM
 
 /** Notes to tick for a suggestion, several at a time, or to type. Ticking adds the item. */
 export const NoteMenu = observer(function NoteMenu({ name, anchor, choices, onClose, onLeft }: { name: string; anchor: HTMLElement; choices: NoteChoices; onClose: () => void; onLeft: () => void }) {
-  const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(-1);
   const box = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const at = useRef<HTMLElement>(anchor);
   at.current = anchor;
   useFloat(box, at, { fit: false, alignRight: true });
-  // After the popover is shown: a hidden element cannot take the focus.
-  useEffect(() => input.current?.focus({ preventScroll: true }), []);
-
-  const q = query.trim();
-  const groups = choices.groups(q).filter((g) => g.notes.length);
-  const flat = groups.flatMap((g) => g.notes);
-  const isNew = !!q && !flat.some((n) => n.toLowerCase() === q.toLowerCase());
-
-  const pick = (note: string) => {
-    choices.toggle(note);
-    setQuery("");
-    setCursor(-1);
-    input.current?.focus({ preventScroll: true });
-  };
-  let n = -1;
   return (
     <div
       ref={box}
@@ -143,6 +130,33 @@ export const NoteMenu = observer(function NoteMenu({ name, anchor, choices, onCl
           Done
         </button>
       </div>
+      <NoteList name={name} choices={choices} onClose={onClose} />
+    </div>
+  );
+});
+
+/** The box to type a note in and the notes to tick under it. */
+export const NoteList = observer(function NoteList({ name, choices, onClose }: { name: string; choices: NoteChoices; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState(-1);
+  const input = useRef<HTMLInputElement>(null);
+  // After the popover is shown: a hidden element cannot take the focus.
+  useEffect(() => input.current?.focus({ preventScroll: true }), []);
+
+  const q = query.trim();
+  const groups = choices.groups(q).filter((g) => g.notes.length);
+  const flat = groups.flatMap((g) => g.notes);
+  const isNew = !!q && !flat.some((n) => n.toLowerCase() === q.toLowerCase());
+
+  const pick = (note: string) => {
+    choices.toggle(note);
+    setQuery("");
+    setCursor(-1);
+    input.current?.focus({ preventScroll: true });
+  };
+  let n = -1;
+  return (
+    <>
       <input
         ref={input}
         className="rxe-input"
@@ -201,7 +215,7 @@ export const NoteMenu = observer(function NoteMenu({ name, anchor, choices, onCl
         ))}
         {!groups.length && !isNew && <p className="rxe-muted">No notes written here yet. Type one and press Enter.</p>}
       </div>
-    </div>
+    </>
   );
 });
 

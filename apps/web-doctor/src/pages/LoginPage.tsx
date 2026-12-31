@@ -130,14 +130,9 @@ export function LoginPage() {
     <div className="login-page">
       <section className="login-hero" aria-label="Product introduction">
         <div>
-          <div className="brand">
-            <div className="brand-mark">
-              <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={44} height={44} />
-            </div>
-            <div className="brand-text">
-              <strong>Clinical OS</strong>
-              <span>Bangladesh · Clinical Practice Platform</span>
-            </div>
+          <div className="login-brand">
+            <img src={`${import.meta.env.BASE_URL}logo-full-dark.svg`} alt="Clinical OS" />
+            <span>Bangladesh · Clinical Practice Platform</span>
           </div>
           <h1>One doctor. One record. Every chamber.</h1>
           <p>

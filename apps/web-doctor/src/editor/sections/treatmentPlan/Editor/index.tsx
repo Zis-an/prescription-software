@@ -3,6 +3,7 @@ import type { TermSection } from "../../../../catalog/search";
 import type { PlanItem } from "../../../content";
 import { AddBox } from "../../shared/AddBox";
 import { noteTarget } from "../../shared/noteTarget";
+import { removeListed } from "../../shared/removeListed";
 import { ItemRows, type ItemRow } from "../../shared/ItemRows";
 import { parseDur } from "../../shared/durations";
 import { NoteInput } from "../../shared/NoteInput";
@@ -43,6 +44,7 @@ export const TreatmentPlanEditor = observer(function TreatmentPlanEditor(props: 
         common={PLAN_COMMON}
         placeholder="Type a plan item, e.g. refer to surgeon, and press Enter"
         onAdd={add}
+        onRemove={(s) => removeListed(doc, ui, "plan", make(s))}
         notes={noteTarget(doc, "plan", "plan", make, add)}
       />
       <ItemRows {...props} format={formatTreatmentPlan} listKey="plan" row={(at) => planRow(ui, doc.content.plan[at], (patch) => doc.updateItem("plan", at, patch))} />

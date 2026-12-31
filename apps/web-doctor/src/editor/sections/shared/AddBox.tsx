@@ -42,6 +42,7 @@ export const AddBox = observer(function AddBox({
   common,
   placeholder,
   onAdd,
+  onRemove,
   chipsLabel = "Common",
   autoFocus = true,
   catalog,
@@ -54,6 +55,8 @@ export const AddBox = observer(function AddBox({
   common: Suggestion[];
   placeholder: string;
   onAdd: (s: Suggestion) => void;
+  /** Takes a ticked suggestion's item out of the section (the ✕ on it). */
+  onRemove?: (s: Suggestion) => void;
   chipsLabel?: string;
   autoFocus?: boolean;
   /** Catalogue sections to suggest from (FEATURE_PLAN §7.3). */
@@ -222,7 +225,7 @@ export const AddBox = observer(function AddBox({
                 </span>
               ) : (
                 <>
-                  {isAdded(o) && <PickMark added />}
+                  {isAdded(o) && <PickMark added onRemove={onRemove && (() => onRemove(o))} />}
                   <span>{o.label}</span>
                   {o.labelBn && (
                     <small lang="bn" className="rxe-muted">
@@ -248,7 +251,7 @@ export const AddBox = observer(function AddBox({
             {quick.map((s) => (
               <span key={s.label} className={notes ? "rxe-chip-pair" : "rxe-chip-solo"}>
                 <button type="button" className={`rxe-chip${isAdded(s) ? " is-added" : ""}`} title={s.labelBn} onClick={() => add(s)}>
-                  <PickMark added={isAdded(s)} />
+                  <PickMark added={isAdded(s)} onRemove={onRemove && (() => onRemove(s))} />
                   <span>{s.label}</span>
                 </button>
                 {noteButton(s, `chip:${s.label}`, true)}

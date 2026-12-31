@@ -25,7 +25,7 @@ import { assertChamberAccess } from "../common/clinic-scope";
 import { conflictScopeFor } from "../common/conflict-scope";
 import { asDate, clinicDay } from "../appointments/follow-up";
 import { todayVisitDateCandidates, visitDateFromClient } from "../common/visit-date";
-import { CLINICAL_FIELDS, patientAccess, patientFor, patientWhereFor } from "../patients/patient-access";
+import { CLINICAL_FIELDS, offlineRxAccess, patientAccess, patientFor, patientWhereFor } from "../patients/patient-access";
 import { callNextIfAutomatic, frontPosition, lockQueue, markLeftRoom, markRoomIn } from "../queue/queue-flow";
 import { pullCursor, pullPage } from "./pull-page";
 import { loadEffectiveOrgControls, offlineRxLimit } from "../org/org.module";
@@ -399,16 +399,8 @@ class SyncController {
         : [];
 
     const assistant = req.user.role === Role.ASSISTANT;
-    // A doctor keeps their own patients on the computer (as GET /patients/mine); others get what they may open.
-    const scope: Prisma.PatientWhereInput = doctorId
-      ? {
-          OR: [
-            { ownerDoctorId: doctorId },
-            { prescriptions: { some: { doctorId } } },
-            ...(chamberIds.length ? [{ queueItems: { some: { chamberId: { in: chamberIds } } } }] : []),
-          ],
-        }
-      : patientAccess(req.user);
+    // What they may open is what they keep on the computer.
+    const scope = patientAccess(req.user);
     const patientWhere = (at?: Date): Prisma.PatientWhereInput => ({
       updatedAt: at ?? { gte: sinceDate },
       deletedAt: null,
@@ -422,7 +414,8 @@ class SyncController {
     const today = asDate(clinicDay(new Date()));
     const queueScope: Prisma.QueueItemWhereInput = {
       ...(chamberIds.length ? { chamberId: { in: chamberIds } } : {}),
-      patient: { deletedAt: null },
+      // A doctor gets today's whole queue; of earlier days, only the serials of patients they may open.
+      patient: doctorId ? { AND: [{ deletedAt: null }, scope] } : { deletedAt: null },
     };
     const pages = await Promise.all([
       pullPage(limit, sinceDate, ({ take, at }) =>
@@ -436,7 +429,8 @@ class SyncController {
       // Tombstones only: the client drops the patient and never sees the name again.
       pullPage(limit, sinceDate, ({ take, at }) =>
         this.prisma.patient.findMany({
-          where: { ...patientWhere(at), deletedAt: { not: null } },
+          // Wider than what is sent: the computer may hold a patient from a day they were open to this doctor.
+          where: { ...patientWhere(at), deletedAt: { not: null }, AND: [offlineRxAccess(req.user)] },
           orderBy,
           take,
           select: { id: true, deletedAt: true, updatedAt: true },
@@ -620,7 +614,7 @@ class SyncController {
           const existing = await this.prisma.patient.findUnique({ where: { id } });
           if (existing) {
             const visible = await this.prisma.patient.findFirst({
-              where: { AND: [{ id }, patientWhereFor(user)] },
+              where: { AND: [{ id }, patientWhereFor(user, this.clientStamp(op, p))] },
               select: { id: true },
             });
             if (!visible && !existing.deletedAt) throw new Error("Patient is outside your access");
@@ -670,7 +664,12 @@ class SyncController {
         if (!chamberId || !patientId) throw new Error("queue.upsert requires chamberId + patientId");
         await assertChamberAccess(this.prisma, user, chamberId);
         const visiblePatient = await this.prisma.patient.findFirst({
-          where: { AND: [{ id: patientId }, patientWhereFor(user)] },
+          // A change to a serial of an earlier day may arrive late: that serial is enough.
+          where: {
+            id: patientId,
+            deletedAt: null,
+            OR: [patientAccess(user), ...(p.id ? [{ queueItems: { some: { id: String(p.id), chamberId } } }] : [])],
+          },
           select: { id: true },
         });
         if (!visiblePatient) throw new Error("Patient is outside your access");
@@ -823,7 +822,7 @@ class SyncController {
         }
         // Also a patient deleted meanwhile: a prescription written offline is never lost.
         const patient = await this.prisma.patient.findFirst({
-          where: { AND: [{ id: patientId }, patientAccess(user)] },
+          where: { AND: [{ id: patientId }, offlineRxAccess(user)] },
         });
         if (!patient) throw new Error(`Unknown patient ${patientId} — sync patient.upsert first`);
         if (p.chamberId) await assertChamberAccess(this.prisma, user, String(p.chamberId));

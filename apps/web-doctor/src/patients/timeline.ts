@@ -144,6 +144,17 @@ export function followUpState(f: ChartFollowUp, today: string): { text: string; 
   return { text: f.status === "room_in" ? "with the doctor" : "booked", late: false };
 }
 
+/** When a prescription asked the patient back: the day, how long after it, and what became of it. */
+export function followUpOf(rx: Pick<ChartPrescription, "authoredOn" | "followUpDate">, booked: ChartFollowUp | null, today: string): { day: string; words: string; note: string } | null {
+  const written = (rx.followUpDate || "").trim();
+  const day = booked?.date ?? /^\d{4}-\d{2}-\d{2}/.exec(written)?.[0] ?? "";
+  // Older prescriptions hold words ("in 14 days") instead of a date.
+  if (!day) return written ? { day: "", words: written, note: "" } : null;
+  const days = Math.round((Date.parse(day) - Date.parse(dayOf(rx.authoredOn))) / 86_400_000);
+  const after = days > 0 ? `after ${days} ${days === 1 ? "day" : "days"}` : "";
+  return { day, words: "", note: [after, booked ? followUpState(booked, today).text : ""].filter(Boolean).join(", ") };
+}
+
 /** "a, b ,, c" → ["a", "b", "c"], without repeats. */
 export function splitList(s: string): string[] {
   const seen = new Set<string>();

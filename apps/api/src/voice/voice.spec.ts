@@ -227,6 +227,14 @@ test("no cancels", async () => {
   assert.equal(w.writes().length, 0);
 });
 
+test("a phone finds a patient the doctor can open when search lists only their own", async () => {
+  const t = "০১৭১১১১১১১১ খুঁজে দাও";
+  const w = world({ [t]: { code: "find_patient", slots: { phone: "01711111111" } } });
+  const r = await w.conv().handle({ text: t });
+  assert.equal(r.status, "done");
+  assert.match(r.reply, /Rahim|রহিম/);
+});
+
 test("several matches are offered and missing details asked", async () => {
   const w = world({ "করিমকে খোঁজো": { code: "find_patient", slots: { patient: "করিম" } }, "নতুন রোগী নাও": { code: "register_patient" } });
   const a = await w.conv().handle({ text: "করিমকে খোঁজো" });
