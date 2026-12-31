@@ -124,7 +124,8 @@ export function groupContent(section: GroupSection, raw: unknown): GroupContent 
       if (advised.length) out.inv = advised;
     } else if (k === "fu") {
       // A follow-up keeps its day count and phrases, not a calendar date.
-      if (full.fu && (full.fu.days || full.fu.texts.length)) out.fu = { ...(full.fu.days ? { days: full.fu.days } : {}), texts: full.fu.texts };
+      const { days, texts, tests } = full.fu ?? { texts: [] };
+      if (days || texts.length || tests) out.fu = { ...(days ? { days } : {}), texts, ...(tests ? { tests } : {}) };
     } else if (Array.isArray(v) ? v.length : v && typeof v === "object" ? Object.keys(v).length : false) {
       (out as Record<string, unknown>)[k] = v;
     }

@@ -22,7 +22,7 @@ describe("doctor items", () => {
 
   it("keeps only each kind's fields", () => {
     assert.deepEqual(cleanData("term", { label: " Fever ", hint: "R50", x: 1 }), { label: "Fever", hint: "R50" });
-    assert.deepEqual(cleanData("dose", { dose: "1+0+1", unit: "tablet", evil: "<b>" }), { dose: "1+0+1", unit: "tablet" });
+    assert.deepEqual(cleanData("dose", { dose: "1+0+1", unit: "tablet", route: "iv", supply: "auto", evil: "<b>" }), { dose: "1+0+1", unit: "tablet", route: "iv", supply: "auto" });
     assert.deepEqual(cleanData("note", { label: " At night ", item: "Fever", x: 1 }), { label: "At night", item: "Fever" });
     assert.throws(() => cleanData("note", { item: "Fever" }), /needs text/);
     assert.throws(() => cleanData("term", { label: "" }), /needs a label/);

@@ -107,6 +107,13 @@ function itemText(key: ListKey, it: unknown): string {
   return o.value ? `${o.label}: ${o.value}` : o.label;
 }
 
+/** A follow-up a group can carry: days, phrases or tests, not a calendar date. */
+const hasFu = (fu: FuContent | null | undefined): fu is FuContent => !!fu && !!(fu.days || fu.texts.length || fu.tests?.length);
+const orNoFu = (fu: FuContent): FuContent | null => {
+  if (!fu.tests?.length) delete fu.tests;
+  return fu.date || hasFu(fu) ? fu : null;
+};
+
 /** Every item a group would add, in pad order. */
 export function groupItems(content: GroupContent): GroupItem[] {
   const out: GroupItem[] = [];
@@ -118,8 +125,8 @@ export function groupItems(content: GroupContent): GroupItem[] {
       out.push({ ref: "oe.vitals", key: "oe", text: `Vitals: ${v.join(", ")}`, sectionLabel: SECTION_LABEL.oe });
     }
   }
-  if (content.fu && (content.fu.days || content.fu.texts.length)) {
-    const bits = [content.fu.days ? `after ${content.fu.days} days` : "", ...content.fu.texts].filter(Boolean);
+  if (hasFu(content.fu)) {
+    const bits = [content.fu.days ? `after ${content.fu.days} days` : "", ...content.fu.texts, content.fu.tests?.length ? `tests: ${content.fu.tests.join(", ")}` : ""].filter(Boolean);
     out.push({ ref: "fu", key: "fu", text: `Follow-up ${bits.join(" · ")}`, sectionLabel: SECTION_LABEL.fu });
   }
   for (const [id, items] of Object.entries(content.custom ?? {})) {
@@ -200,7 +207,7 @@ export function contentForGroup(rx: RxContentV2, section: GroupSection, opts: { 
       const inv = section === "all" ? c.inv.filter((i) => i.mode === "advised") : c.inv;
       if (inv.length) out.inv = clone(inv);
     } else if (k === "fu") {
-      if (c.fu && (c.fu.days || c.fu.texts.length)) out.fu = { ...(c.fu.days ? { days: c.fu.days } : {}), texts: [...c.fu.texts] };
+      if (hasFu(c.fu)) out.fu = { ...(c.fu.days ? { days: c.fu.days } : {}), texts: [...c.fu.texts], ...(c.fu.tests?.length ? { tests: [...c.fu.tests] } : {}) };
     } else {
       const v = c[k];
       if (Array.isArray(v) ? v.length : v && typeof v === "object" && Object.keys(v).length) (out as Record<string, unknown>)[k] = clone(v);
@@ -374,13 +381,15 @@ export function applyGroup(base: RxContentV2, add: GroupContent, opts: { replace
       delete fu.date;
       added++;
     }
-    for (const t of add.fu.texts) {
-      if (!fu.texts.some((x) => same(x, t))) {
-        fu.texts.push(t);
+    for (const k of ["texts", "tests"] as const) {
+      const list = (fu[k] ??= []);
+      for (const t of add.fu[k] ?? []) {
+        if (list.some((x) => same(x, t))) continue;
+        list.push(t);
         added++;
       }
     }
-    c.fu = fu.date || fu.days || fu.texts.length ? fu : null;
+    c.fu = orNoFu(fu);
   }
   for (const [id, items] of Object.entries(add.custom ?? {})) {
     const list = ((c.custom ??= {})[id] ??= []);
@@ -442,9 +451,11 @@ export function groupStatus(base: RxContentV2, add: GroupContent): GroupStatus {
       if (isDup(key, target, it)) written++;
     }
   }
-  for (const t of add.fu?.texts ?? []) {
-    total++;
-    if (base.fu?.texts.some((x) => same(x, t))) written++;
+  for (const k of ["texts", "tests"] as const) {
+    for (const t of add.fu?.[k] ?? []) {
+      total++;
+      if (base.fu?.[k]?.some((x) => same(x, t))) written++;
+    }
   }
   if (add.fu?.days) {
     total++;
@@ -478,14 +489,17 @@ export function removeGroup(base: RxContentV2, add: GroupContent, groupId?: stri
     else (c[key] as unknown[]) = kept;
   }
   if (add.fu && c.fu) {
-    const texts = c.fu.texts.filter((t) => !add.fu!.texts.some((x) => same(x, t)));
-    removed += c.fu.texts.length - texts.length;
-    const fu: FuContent = { ...c.fu, texts };
+    const fu: FuContent = { ...c.fu };
+    for (const k of ["texts", "tests"] as const) {
+      const was = fu[k] ?? [];
+      fu[k] = was.filter((t) => !add.fu![k]?.some((x) => same(x, t)));
+      removed += was.length - fu[k]!.length;
+    }
     if (add.fu.days && fu.days === add.fu.days) {
       delete fu.days;
       removed++;
     }
-    c.fu = fu.date || fu.days || fu.texts.length ? fu : null;
+    c.fu = orNoFu(fu);
   }
   for (const [id, items] of Object.entries(add.custom ?? {})) {
     const list = c.custom?.[id];

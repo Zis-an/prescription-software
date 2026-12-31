@@ -37,6 +37,10 @@ import { LabsModule } from "./labs/labs.module";
 import { ReleasesModule } from "./releases/releases.module";
 import { SyncModule } from "./sync/sync.module";
 import { UsersModule } from "./users/users.module";
+import { TreatmentsModule } from "./treatments/treatments.module";
+import { BaselinesModule } from "./baselines/baselines.module";
+import { ReceiptDesignModule } from "./receipt-design/receipt-design.module";
+import { VaccinesModule } from "./vaccines/vaccines.module";
 import { VisitFeesModule } from "./visit-fees/visit-fees.module";
 import { VoiceModule } from "./voice/voice.module";
 
@@ -53,6 +57,10 @@ import { VoiceModule } from "./voice/voice.module";
     DoctorItemsModule,
     RxDraftsModule,
     AppointmentsModule,
+    TreatmentsModule,
+    VaccinesModule,
+    ReceiptDesignModule,
+    BaselinesModule,
     AnatomyModule,
     PrintProfilesModule,
     PrintModule,

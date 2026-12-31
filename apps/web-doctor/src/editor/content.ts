@@ -86,6 +86,10 @@ export type RxLine = {
   timing: string;
   duration: string;
   note?: string;
+  /** How it is given: a key of ROUTES (sections/medicine/supply.ts) or typed text. */
+  route?: string;
+  /** How much to buy: "auto" is worked out from the dose and days, other text is as typed. */
+  supply?: string;
   doseSource: DoseSource;
   confirmed: boolean;
   allergyOverride?: string;
@@ -159,7 +163,8 @@ export type DietItem = {
 
 export type AdvItem = { termId?: string; label: string; labelBn?: string; note?: string; hl?: Highlight };
 
-export type FuContent = { date?: string; days?: number; texts: string[] };
+/** `tests`: to be done before the next visit; that visit offers them (sections/followUp). */
+export type FuContent = { date?: string; days?: number; texts: string[]; tests?: string[] };
 
 /** An item in one of the doctor's custom sections (sections/customSections). */
 export type CustomItem = { label: string; note?: string; hl?: Highlight };

@@ -1,3 +1,6 @@
+import type { ExportColumn } from "../patients/exportFile";
+import type { Finder, SavedSearch } from "../patients/finder";
+import { ageYearsOf } from "../../../shared/age.mjs";
 import type {
   Appointment,
   Chamber,
@@ -219,7 +222,9 @@ export function mapPatient(p: Record<string, unknown> | null): Patient | null {
     patientNo: p.patientNo ? Number(p.patientNo) : null,
     name: String(p.name || ""),
     nameBn: String(p.nameBn || ""),
-    ageYears: (p.ageYears as number | null) ?? null,
+    ageYears: ageYearsOf(p),
+    birthDate: p.birthDate ? String(p.birthDate).slice(0, 10) : null,
+    birthPrecision: (p.birthPrecision as string | null) ?? null,
     sex: String(p.sex || ""),
     phone: String(p.phone || ""),
     allergies: (p.allergies as string[]) || [],
@@ -232,6 +237,12 @@ export function mapPatient(p: Record<string, unknown> | null): Patient | null {
     chronicMeds: (p.chronicMeds as string[]) || [],
     referredBy: (p.referredBy as string[]) || [],
     chamberId: p.chamberId ? String(p.chamberId) : null,
+    kinName: String(p.kinName || ""),
+    kinRelation: String(p.kinRelation || ""),
+    kinPhone: String(p.kinPhone || ""),
+    occupation: String(p.occupation || ""),
+    email: String(p.email || ""),
+    nationalId: String(p.nationalId || ""),
   };
 }
 
@@ -563,7 +574,7 @@ export type MyPatient = Patient & {
 
 export async function listMyPatients(
   q: string,
-  opts: { page?: number; take?: number; /** Only patients created on these days. */ created?: { from: string; to: string } | null } = {}
+  opts: { page?: number; take?: number; /** Only patients created on these days. */ created?: { from: string; to: string } | null; finder?: Finder | null } = {}
 ): Promise<{ items: MyPatient[]; total: number; page: number; pageCount: number }> {
   const params = new URLSearchParams({ page: String(opts.page || 1), take: String(opts.take || 25) });
   if (q.trim()) params.set("q", q.trim());
@@ -571,6 +582,7 @@ export async function listMyPatients(
     params.set("from", opts.created.from);
     params.set("to", opts.created.to);
   }
+  if (opts.finder) params.set("f", JSON.stringify(opts.finder));
   const res = await request<{ items: Array<Record<string, unknown>>; total: number; page: number; pageCount: number }>(
     `/patients/mine?${params}`
   );
@@ -586,6 +598,21 @@ export async function listMyPatients(
     })),
   };
 }
+
+/** The list as rows for a file; only these columns are sent. The server logs it. */
+export const exportPatients = (columns: ExportColumn[], ask: { q: string; created: { from: string; to: string } | null; finder: Finder | null }) =>
+  request<{ columns: ExportColumn[]; rows: Array<Array<string | number | null>> }>("/patients/export", {
+    method: "POST",
+    body: JSON.stringify({ columns, ...(ask.q.trim() ? { q: ask.q.trim() } : {}), ...ask.created, ...(ask.finder ? { f: ask.finder } : {}) }),
+  });
+
+/** What this doctor has written before in a finder field, most used first. */
+export const finderSuggestions = (field: string, q: string) => request<string[]>(`/patient-finder/suggest?${new URLSearchParams({ field, q })}`);
+export const listSavedSearches = () => request<SavedSearch[]>("/patient-finder/saved");
+/** Replaces the doctor's search of the same name. */
+export const savePatientSearch = (name: string, filter: Finder) =>
+  request<SavedSearch>("/patient-finder/saved", { method: "POST", body: JSON.stringify({ name, filter }) });
+export const deleteSavedSearch = (id: string) => request(`/patient-finder/saved/${id}`, { method: "DELETE" });
 
 /** Hides the patient everywhere; prescriptions and payments are kept. */
 export const deletePatient = (id: string) => request(`/patients/${id}`, { method: "DELETE" });
@@ -659,12 +686,20 @@ export type PatientUpdateFields = Partial<{
   name: string;
   nameBn: string;
   phone: string;
-  ageYears: number | null;
+  /** An age is sent as a birth date (patients/AgeInput.tsx); null clears it. */
+  birthDate: string | null;
+  birthPrecision: string;
   sex: string;
   weightKg: number | null;
   heightCm: number | null;
   bloodGroup: string;
   address: string;
+  kinName: string;
+  kinRelation: string;
+  kinPhone: string;
+  occupation: string;
+  email: string;
+  nationalId: string;
   chronicMeds: string[];
   allergies: string[];
   conditions: string[];
@@ -676,7 +711,8 @@ export type PatientUpdateFields = Partial<{
 export async function createPatient(body: {
   name: string;
   phone?: string;
-  ageYears?: number;
+  birthDate?: string;
+  birthPrecision?: string;
   sex?: string;
   chamberId?: string;
   referredBy?: string[];
@@ -685,7 +721,7 @@ export async function createPatient(body: {
     name: String(body.name || "").trim(),
   };
   if (body.phone?.trim()) payload.phone = body.phone.trim();
-  if (body.ageYears != null && Number.isFinite(body.ageYears)) payload.ageYears = body.ageYears;
+  if (body.birthDate) Object.assign(payload, { birthDate: body.birthDate, birthPrecision: body.birthPrecision });
   if (body.sex?.trim()) payload.sex = body.sex.trim();
   if (body.chamberId) payload.chamberId = body.chamberId;
   if (body.referredBy?.length) payload.referredBy = body.referredBy;

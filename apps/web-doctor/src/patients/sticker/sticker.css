@@ -1,0 +1,60 @@
+.stk-form {
+  display: grid;
+  gap: 14px;
+}
+
+.stk-form p {
+  margin: 0;
+}
+
+.stk-preview {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.stk-preview .stk {
+  outline: 1px solid var(--line-strong);
+}
+
+.stk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.stk-row label {
+  display: grid;
+  flex: 1 1 110px;
+  gap: 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.stk-row label:first-child {
+  flex-basis: 220px;
+}
+
+.stk-show {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.stk-show legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.stk-show label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

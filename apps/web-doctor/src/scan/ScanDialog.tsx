@@ -4,16 +4,10 @@ import { getPatientByCode } from "../api/client";
 import type { Patient } from "../api/types";
 import { isPatientBarcode, patientNoFrom } from "../patients/patientCode";
 import { QueueDialog } from "../queue/QueueDialog";
+import { cameraProblem, noCamera } from "./camera";
 import "./scan.css";
 
-/** Why the camera did not open, in words the doctor can act on. */
-function cameraProblem(e: unknown): string {
-  const name = e instanceof Error ? e.name : "";
-  if (name === "NotAllowedError" || name === "SecurityError") return "The camera is blocked. Allow it for this site in the browser, or type the patient ID.";
-  if (name === "NotFoundError" || name === "OverconstrainedError") return "No camera found on this device. Type the patient ID instead.";
-  if (name === "NotReadableError") return "Another app is using the camera. Close it, or type the patient ID.";
-  return "The camera could not start. Type the patient ID instead.";
-}
+const INSTEAD = "type the patient ID";
 
 /** Reads the barcode on a printed prescription with the camera, a USB scanner or the keyboard, and finds its patient. */
 export function ScanDialog({ onPatient, onClose }: { onPatient: (p: Patient) => void; onClose: () => void }) {
@@ -52,9 +46,10 @@ export function ScanDialog({ onPatient, onClose }: { onPatient: (p: Patient) => 
     let stopped = false;
     let controls: IScannerControls | undefined;
     const start = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
+      const none = noCamera(INSTEAD);
+      if (none) {
         setCamera("off");
-        setProblem(window.isSecureContext ? "This browser cannot use the camera. Type the patient ID instead." : "The camera works only on a secure (https) address. Type the patient ID instead.");
+        setProblem(none);
         return;
       }
       try {
@@ -82,7 +77,7 @@ export function ScanDialog({ onPatient, onClose }: { onPatient: (p: Patient) => 
       } catch (e) {
         if (stopped) return;
         setCamera("off");
-        setProblem(cameraProblem(e));
+        setProblem(cameraProblem(e, INSTEAD));
       }
     };
     void start();

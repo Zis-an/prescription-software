@@ -50,7 +50,11 @@ export interface Patient {
   patientNo?: number | null;
   name: string;
   nameBn: string;
+  /** Whole years, worked out from birthDate when there is one. Show ages with ageText (shared/age.mjs). */
   ageYears: number | null;
+  /** YYYY-MM-DD: real, or worked out from a typed age (see birthPrecision). */
+  birthDate?: string | null;
+  birthPrecision?: string | null;
   sex: string;
   phone: string;
   allergies: string[];
@@ -63,6 +67,14 @@ export interface Patient {
   chronicMeds: string[];
   /** Who sent the patient; several allowed. */
   referredBy?: string[];
+  /** The contact person: a parent, spouse or guardian. */
+  kinName?: string;
+  kinRelation?: string;
+  kinPhone?: string;
+  occupation?: string;
+  email?: string;
+  /** Only on the patient's own page: lists and prescriptions never carry it. */
+  nationalId?: string;
   /** Home chamber; staff can move the patient. */
   chamberId?: string | null;
 }
@@ -230,7 +242,7 @@ export type Appointment = {
   receipt: { id: string; invoiceNo: string } | null;
   chamberId?: string | null;
   prescriptionId: string | null;
-  patient: { id: string; name: string; nameBn?: string | null; phone?: string | null; ageYears?: number | null; sex?: string | null };
+  patient: { id: string; name: string; nameBn?: string | null; phone?: string | null; ageYears?: number | null; birthDate?: string | null; birthPrecision?: string | null; sex?: string | null };
   doctor: { id: string; fullName: string };
 };
 

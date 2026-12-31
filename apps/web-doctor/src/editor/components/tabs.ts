@@ -20,23 +20,23 @@ const HX_TABS: { type: HxSubType; label: string; with?: HxSubType }[] = [
 const SHORT_TITLE: Partial<Record<SectionKey, string>> = { oe: "O/E", plan: "Plan", cc: "Complaint" };
 
 /**
- * The tabs of a section, left to right: the section itself, its groups, the
+ * The tabs of a section, left to right: the section itself, its templates, the
  * doctor's specialty forms, then (History) one tab per type of history.
  */
 export function sectionTabs(section: SectionKey, specialty: EditorSpecialty | null, c: RxContentV2): SectionTab[] {
   const def = getSection(section);
   const forms = tabForms(section, specialty, c).map((form): SectionTab => ({ id: `form:${form.id}`, label: form.title, count: hasSheet(c, form) ? 1 : 0, form }));
-  const groups = (label: string): SectionTab[] => (def.noGroups ? [] : [{ id: "groups", label }]);
+  const groups: SectionTab[] = def.noGroups ? [] : [{ id: "groups", label: "Template" }];
   if (section === "hx") {
     const n = (...types: (HxSubType | undefined)[]) => c.hx.filter((h) => types.includes(h.subType)).length;
-    return [{ id: "list", label: "History", count: n("medical") }, ...groups("Groups"), ...forms, ...HX_TABS.map((t): SectionTab => ({ id: `hx:${t.type}`, label: t.label, count: n(t.type, t.with) }))];
+    return [{ id: "list", label: "History", count: n("medical") }, ...groups, ...forms, ...HX_TABS.map((t): SectionTab => ({ id: `hx:${t.type}`, label: t.label, count: n(t.type, t.with) }))];
   }
   const teethOpen = getOrgPublicCached().features.dentalChart !== false;
   const teeth: SectionTab[] = teethOpen && section === "cc" && (specialty === "dental" || c.cc.some((x) => x.teeth?.length)) ? [{ id: "teeth", label: "Dental chart" }] : [];
   const extra = [...forms, ...teeth];
   // Two tabs have room for the full title.
   const title = (extra.length > 0 && SHORT_TITLE[section]) || def.title;
-  return [{ id: "list", label: title }, ...groups(`${title} groups`), ...extra];
+  return [{ id: "list", label: title }, ...groups, ...extra];
 }
 
 /** The tab a pad line opens in. */

@@ -19,7 +19,7 @@ export type VisitFeeReceipt = {
   voidReason: string | null;
   paidAt: string;
   serial: number | null;
-  patient: { id: string; name: string; phone?: string | null; ageYears?: number | null; sex?: string | null };
+  patient: { id: string; name: string; phone?: string | null; ageYears?: number | null; birthDate?: string | null; birthPrecision?: string | null; sex?: string | null };
   chamber: { id: string; name: string; address?: string | null; phone?: string | null };
   doctor: { id: string; fullName: string; bmdcNumber?: string | null; specialty?: string | null };
   collectedBy: { id: string; fullName: string; role: string };
@@ -67,6 +67,8 @@ export type IncomeSnapshot = {
   tenderedTotalBdt: number;
   changeTotalBdt: number;
   closedDays: number;
+  /** Dental payments less refunds; not in feeTotalBdt or the day close. */
+  dentalBdt?: number;
   byChamber: Array<{ chamberId: string; chamberName: string; receiptCount: number; feeTotalBdt: number }>;
   byDay: Array<{ day: string; receiptCount: number; feeTotalBdt: number }>;
 };

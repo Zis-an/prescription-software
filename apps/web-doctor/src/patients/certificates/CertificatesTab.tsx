@@ -1,9 +1,10 @@
+import { ageText } from "../../../../shared/age.mjs";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { PatientChart } from "../../api/client";
 import type { Chamber } from "../../api/types";
 import { emptyContent } from "../../editor/content";
 import { legacyText, printData } from "../../editor/visit/output";
-import { contentAsWritten, shortDate } from "../../editor/visit/pastVisit";
+import { contentAsWritten, guardianText, shortDate } from "../../editor/visit/pastVisit";
 import { useAuth } from "../../lib/auth";
 import { useDialog } from "../../lib/dialog";
 import { useLocale } from "../../lib/i18n";
@@ -29,10 +30,13 @@ function factsOf(chart: PatientChart, doctorId: string, today: string): Facts {
   const t = rx ? legacyText(contentAsWritten(rx), dayOf(rx.authoredOn)) : null;
   return {
     name: p.name,
-    age: p.ageYears,
+    age: ageText(p, today, "long"),
     sex: p.sex,
     address: p.address,
     phone: p.phone,
+    guardian: guardianText(p),
+    occupation: p.occupation,
+    nationalId: p.nationalId,
     code: patientCode(p.patientNo),
     date: dmy(today),
     diagnosis: list(t?.diagnosis ?? ""),

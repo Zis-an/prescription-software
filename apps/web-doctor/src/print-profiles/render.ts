@@ -135,7 +135,7 @@ function partCss(p: PartStyle, opts: TextOpts = {}): string {
 }
 
 /** A section's parts, worked out, plus the English font in effect inside it. */
-type Ctx = { p: Record<string, PartStyle>; font: string; pageH: number };
+type Ctx = { p: Record<string, PartStyle>; font: string; pageH: number; /** The follow-up section prints, so the next tests go there and not in the advice. */ followUp?: boolean };
 
 function gridColumns(widths: number[], unit: LenUnit, count: number): string {
   const w = widths.slice(0, count).map((x) => (x > 0 ? x : 0));
@@ -224,7 +224,7 @@ function patientValue(key: PatientFieldKey, d: SheetData): string {
     case "id":
       return p.displayId;
     case "age":
-      return p.ageYears != null && p.ageYears !== "" ? `${p.ageYears} Y` : "";
+      return p.ageText.toUpperCase();
     case "sex":
       return p.sex ? p.sex[0].toUpperCase() : "";
     case "dob":
@@ -239,6 +239,10 @@ function patientValue(key: PatientFieldKey, d: SheetData): string {
       return p.bloodGroup ?? "";
     case "address":
       return p.address;
+    case "guardian":
+      return p.guardian;
+    case "occupation":
+      return p.occupation;
     case "date":
       return dmy(d.rx.authoredOn);
     case "serial":
@@ -394,7 +398,9 @@ function renderRx(d: SheetData, st: SectionStyle, c: Ctx): string {
           : stepDose(esc(r.text)),
       )
       .join("");
-    return `<div class="pp-med-head">${entity}${generic}</div>${sig}${steps}`;
+    // Beside the name: the instruction columns are too narrow for it, and a profile can hide them.
+    const total = m.quantity ? ` ${span("pp-med-total", join(textCss(p.dose, o), "white-space:nowrap"), esc(`– ${m.quantity}`))}` : "";
+    return `<div class="pp-med-head">${entity}${generic}${total}</div>${sig}${steps}`;
   });
   return renderItems(meds, st, c, "pp-meds");
 }
@@ -414,11 +420,12 @@ function builtinBody(b: BuiltinSection, d: SheetData, st: SectionStyle, c: Ctx):
     case "diagnosis":
       return list(lines(rx.diagnosis));
     case "advice":
-      return list(lines(rx.adviceBn || rx.advice).filter((l) => !(rx.treatment ?? []).some((t) => t.line === l) && !(rx.extras ?? []).some((x) => x.lines.includes(l))));
+      return list(lines(rx.adviceBn || rx.advice).filter((l) => !(rx.treatment ?? []).some((t) => t.line === l) && !(rx.extras ?? []).some((x) => x.lines.includes(l)) && !(c.followUp && l === rx.nextTests)));
     case "followUp": {
-      if (!rx.followUpDate) return "";
       const e = c.p.entity;
-      return `<p class="pp-followup" data-part="entity" style="${join(textCss(e, { align: true, inheritFont: c.font }), boxCss(e))}">${mark(e, esc(dmy(rx.followUpDate)))}</p>`;
+      const line = (t: string, small: boolean) =>
+        t && `<p class="pp-followup${small ? " is-tests" : ""}" data-part="entity" style="${join(textCss(e, { align: true, inheritFont: c.font }), boxCss(e))}">${mark(e, esc(t))}</p>`;
+      return line(rx.followUpDate ? dmy(rx.followUpDate) : "", false) + line(rx.nextTests ?? "", true);
     }
     case "rx":
       return renderRx(d, st, c);
@@ -495,7 +502,8 @@ function renderSection(s: BodySection, cfg: PrintProfileConfig, d: SheetData, op
   const [, pageH] = pageSizeMm(cfg.page);
   const st = s.style;
   const p = resolveParts(cfg, s);
-  const c: Ctx = { p, font: p.section?.font || cfg.page.fontFamily, pageH };
+  const followUp = cfg.body.sections.some((x) => x.kind === "builtin" && x.builtin === "followUp" && x.show && !opts.once?.hidden.includes(x.id));
+  const c: Ctx = { p, font: p.section?.font || cfg.page.fontFamily, pageH, followUp };
   let body = "";
   const isSignature = s.kind === "builtin" && s.builtin === "signature";
   if (bodyOf) body = bodyOf(st, c);
@@ -657,6 +665,7 @@ export const SHEET_CSS = `
 .pp-sig > span { min-width: 0; overflow-wrap: anywhere; }
 .pp-p-remarks { font-size: 0.95em; }
 .pp-followup { margin: 0; }
+.pp-followup.is-tests { font-size: 0.92em; font-weight: 400 !important; }
 .pp-sign { display: flex; }
 .pp-sign.is-center { justify-content: center; }
 .pp-sign.is-right { justify-content: flex-end; }

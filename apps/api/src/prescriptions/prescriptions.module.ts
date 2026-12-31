@@ -29,6 +29,7 @@ import { RateLimiter } from "../common/rate-limit";
 import { loadEffectiveOrgControls } from "../org/org.module";
 import { assertFeature, featureOn, lockedSpecialtySection } from "../org/feature-locks";
 import { PrismaService } from "../prisma/prisma.service";
+import { publicAge } from "../patients/birth";
 import { patientWhereFor } from "../patients/patient-access";
 import { maskPhone } from "../common/mask-phone";
 import { isUniqueViolation } from "../common/queue-serial";
@@ -322,6 +323,8 @@ class PrescriptionsController {
               : rx.patient.sex === "female"
                 ? "female"
                 : "unknown",
+          // Only a real date of birth; one worked out from an age is not a fact to pass on.
+          ...(rx.patient.birthDate && rx.patient.birthPrecision === "exact" ? { birthDate: rx.patient.birthDate.toISOString().slice(0, 10) } : {}),
           extension:
             rx.patient.ageYears != null
               ? [
@@ -497,6 +500,8 @@ class PrescriptionsController {
             name: true,
             nameBn: true,
             ageYears: true,
+            birthDate: true,
+            birthPrecision: true,
             sex: true,
             phone: true,
             weightKg: true,
@@ -524,7 +529,7 @@ class PrescriptionsController {
     if (!rx || rx.status !== PrescriptionStatus.SIGNED) {
       throw new NotFoundException("Prescription not found");
     }
-    return rx;
+    return { ...rx, patient: publicAge(rx.patient, rx.signedAt) };
   }
 
   /** Pharmacy verify */
@@ -540,6 +545,8 @@ class PrescriptionsController {
             name: true,
             nameBn: true,
             ageYears: true,
+            birthDate: true,
+            birthPrecision: true,
             sex: true,
             phone: true,
             weightKg: true,
@@ -580,7 +587,7 @@ class PrescriptionsController {
       content: rx.content,
       schemaVersion: rx.schemaVersion,
       doctor: rx.doctor,
-      patient: { ...rx.patient, phone: maskPhone(rx.patient.phone) },
+      patient: { ...publicAge(rx.patient, rx.signedAt), phone: maskPhone(rx.patient.phone) },
       chamber: rx.chamber,
       lines: rx.lines,
     };

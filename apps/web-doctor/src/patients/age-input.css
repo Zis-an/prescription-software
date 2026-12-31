@@ -1,0 +1,11 @@
+.age-in { display: grid; gap: 2px; min-width: 0; }
+.age-in-row { position: relative; display: block; }
+.age-in-row > input { width: 100%; padding-right: 46px; }
+.age-in-swap {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  padding: 3px 7px; border: 0; border-radius: 5px; background: transparent;
+  color: inherit; font: inherit; font-size: 11px; font-weight: 600; opacity: 0.7; cursor: pointer;
+}
+.age-in-swap:hover, .age-in-swap:focus-visible, .age-in-swap[aria-pressed="true"] { background: rgba(127, 127, 127, 0.18); opacity: 1; }
+.age-in-hint { font-size: 12px; font-weight: 400; opacity: 0.8; }
+.age-in-hint.is-wrong { color: #b42318; opacity: 1; }

@@ -71,6 +71,9 @@ export const PLACES: { key: string; label: string }[] = [
   { key: "patient.sex", label: "Sex" },
   { key: "patient.address", label: "Address" },
   { key: "patient.phone", label: "Mobile" },
+  { key: "patient.guardian", label: "Contact person, with relation" },
+  { key: "patient.occupation", label: "Occupation" },
+  { key: "patient.nationalId", label: "National ID" },
   { key: "patient.id", label: "Patient ID" },
   { key: "patient.heShe", label: "He / She" },
   { key: "patient.heShe.lower", label: "he / she" },
@@ -87,10 +90,15 @@ export const PLACES: { key: string; label: string }[] = [
 
 export type Facts = {
   name: string;
-  age?: number | null;
+  /** "35 years", "5 months" */
+  age?: string;
   sex?: string;
   address?: string;
   phone?: string;
+  /** "Father: Abdul Karim" */
+  guardian?: string;
+  occupation?: string;
+  nationalId?: string;
   code: string;
   /** As printed, e.g. 28/12/2026. */
   date: string;
@@ -112,10 +120,13 @@ export function fillWording(w: Wording, f: Facts): Wording {
   const by = (male: string, female: string, other: string) => (sex.startsWith("m") ? male : sex.startsWith("f") ? female : other);
   const values: Record<string, string> = {
     "patient.name": f.name,
-    "patient.age": f.age != null ? `${f.age} years` : "",
+    "patient.age": f.age ?? "",
     "patient.sex": sex,
     "patient.address": f.address ?? "",
     "patient.phone": f.phone ?? "",
+    "patient.guardian": f.guardian ?? "",
+    "patient.occupation": f.occupation ?? "",
+    "patient.nationalId": f.nationalId ?? "",
     "patient.id": f.code,
     "patient.heShe": by("He", "She", "The patient"),
     "patient.heShe.lower": by("he", "she", "the patient"),

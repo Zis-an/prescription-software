@@ -10,10 +10,18 @@ export function PatientDetails({ chart }: { chart: PatientChart }) {
   const vitals = lastVitals(chart);
   const next = nextFollowUp(chart.followUps, dayOf(new Date().toISOString()));
   const facts: Array<[string, string]> = [
+    ["Date of birth", p.birthDate && p.birthPrecision === "exact" ? shortDate(`${p.birthDate}T00:00:00`) : ""],
     ["Blood group", p.bloodGroup],
     ["Height", p.heightCm ? `${p.heightCm} cm` : ""],
     ["Weight", p.weightKg ? `${p.weightKg} kg` : ""],
     ["Address", p.address],
+    // Only what was written: most patients have none of these.
+    ...([
+      [p.kinRelation || "Contact person", [p.kinName, p.kinPhone].filter(Boolean).join(", ")],
+      ["Occupation", p.occupation],
+      ["Email", p.email],
+      ["National ID", p.nationalId],
+    ] as Array<[string, string | undefined]>).flatMap(([label, value]): Array<[string, string]> => (value ? [[label, value]] : [])),
     ["Registered", chart.registeredAt ? shortDate(chart.registeredAt) : ""],
   ];
   return (

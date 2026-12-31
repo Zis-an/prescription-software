@@ -56,6 +56,10 @@ export type RxLine = {
   timing: string;
   duration: string;
   note?: string;
+  /** How it is given: a key of ROUTES (doctor app, sections/medicine/supply.ts) or typed text. */
+  route?: string;
+  /** How much to buy: "auto" is worked out from the dose and days, other text is as typed. */
+  supply?: string;
   doseSource: DoseSource;
   confirmed: boolean;
   allergyOverride?: string;
@@ -81,7 +85,7 @@ export type PhysioItem = { termId?: string; label: string; region?: string; side
 /** A food in its meal; `meal` is a key of `MEALS`. */
 export type DietItem = { termId?: string; label: string; labelBn?: string; meal: string; time?: string; amount?: string; unit?: string; note?: string } & Marked;
 export type AdvItem = { termId?: string; label: string; labelBn?: string; note?: string } & Marked;
-export type FuContent = { date?: string; days?: number; texts: string[] };
+export type FuContent = { date?: string; days?: number; texts: string[]; tests?: string[] };
 export type CustomItem = { label: string; note?: string } & Marked;
 export type SpecialtySheet = Record<string, string>;
 
@@ -343,6 +347,8 @@ export function parseContentV2(raw: unknown): RxContentV2 {
         timing: str(o.timing, 120) ?? "",
         duration: str(o.duration, 120) ?? "",
         note: str(o.note, MAX_NOTE),
+        route: str(o.route, 80),
+        supply: str(o.supply, 80),
         doseSource: oneOf(o.doseSource, DOSE_SOURCES) ?? "manual",
         confirmed: o.confirmed === true,
         allergyOverride: str(o.allergyOverride, MAX_NOTE),
@@ -423,12 +429,14 @@ export function parseContentV2(raw: unknown): RxContentV2 {
     const date = str(f.date, 10);
     const days = num(f.days);
     const texts = list(f.texts, 20).map((t) => str(t)).filter((t): t is string => !!t);
+    const tests = list(f.tests, 40).map((t) => str(t)).filter((t): t is string => !!t);
     const next = compact({
       date: date && ISO_DATE.test(date) ? date : undefined,
       days: days != null && days >= 1 && days <= 3650 ? Math.round(days) : undefined,
       texts,
+      tests: tests.length ? tests : undefined,
     } as FuContent);
-    if (next.date || next.days || next.texts.length) fu = next;
+    if (next.date || next.days || next.texts.length || next.tests) fu = next;
   }
 
   const out: RxContentV2 = {
@@ -555,7 +563,8 @@ export function toLegacy(c: RxContentV2, today: string): LegacyFields {
       const time = foods.find((d) => d.time)?.time;
       return [`${name}${time ? ` (${time})` : ""}: ${foods.map((d) => withNote([(bn && d.labelBn) || d.label, d.amount, d.unit].filter(Boolean).join(" "), d.note)).join("; ")}`];
     });
-  const fuTexts = c.fu?.texts ?? [];
+  // Same words as the doctor app (editor/sections/followUp/format.ts).
+  const fuTexts = [...(c.fu?.texts ?? []), ...(c.fu?.tests?.length ? [`পরীক্ষা করে আনবেন: ${c.fu.tests.join(", ")}`] : [])];
   const followUpDate = c.fu?.date ?? (c.fu?.days ? addDays(today, c.fu.days) : "");
   return {
     chiefComplaint: cc.join("\n"),
@@ -572,7 +581,7 @@ export function toLegacy(c: RxContentV2, today: string): LegacyFields {
         ].join(" / "),
         generic: l.generic || undefined,
         strength: l.strength || undefined,
-        dose: [l.dose, l.unit].filter(Boolean).join(" ") || undefined,
+        dose: [[l.dose, l.unit].filter(Boolean).join(" "), l.route].filter(Boolean).join(", ") || undefined,
         frequency: l.timing || undefined,
         duration: l.duration || undefined,
         instructions: withSteps(l),

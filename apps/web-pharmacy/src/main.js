@@ -107,7 +107,7 @@ if (!desktopPanel) {
       });
       const latest = Boolean(data.valid && data.isLatest);
       const patientBits = [
-        data.patient?.ageYears != null ? `${data.patient.ageYears} yrs` : "",
+        data.patient?.ageText || data.patient?.ageYears != null ? data.patient.ageText || `${data.patient.ageYears} yrs` : "",
         sexLabel(data.patient?.sex),
         data.patient?.phone || "",
       ]

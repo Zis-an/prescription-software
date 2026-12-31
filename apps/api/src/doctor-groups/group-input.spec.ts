@@ -25,6 +25,7 @@ describe("groupContent", () => {
     const out = groupContent("rx", { rx: [rx], adv: [{ label: "Rest" }], fu: { days: 7, date: "2027-01-01", texts: [] }, dx: [{ label: "x" }] });
     assert.deepEqual(Object.keys(out).sort(), ["adv", "fu", "rx"]);
     assert.deepEqual(out.fu, { days: 7, texts: [] });
+    assert.deepEqual(groupContent("fu", { fu: { texts: [], tests: ["CBC"] } }).fu, { texts: [], tests: ["CBC"] });
   });
 
   it("keeps a template's sections but not this visit's vitals, reports or dates", () => {

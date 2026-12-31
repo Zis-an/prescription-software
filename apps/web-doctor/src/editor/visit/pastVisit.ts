@@ -1,3 +1,4 @@
+import { ageText } from "../../../../shared/age.mjs";
 import type { Patient, Prescription, QueueRow } from "../../api/types";
 import { emptyContent, upgradeContent, type RxContentV2, type RxLine } from "../content";
 import type { VitalKey } from "../sections";
@@ -103,9 +104,12 @@ export function startingVitals(patient: Patient, queueRow: QueueRow | null): Par
 }
 
 /** "52 y, male, 72 kg" */
-export function patientFacts(p: Pick<Patient, "ageYears" | "sex" | "weightKg">): string {
-  return [p.ageYears != null ? `${p.ageYears} y` : "", p.sex, p.weightKg ? `${p.weightKg} kg` : ""].filter(Boolean).join(", ");
+export function patientFacts(p: Pick<Patient, "ageYears" | "birthDate" | "birthPrecision" | "sex" | "weightKg">): string {
+  return [ageText(p), p.sex, p.weightKg ? `${p.weightKg} kg` : ""].filter(Boolean).join(", ");
 }
+
+/** The contact person as printed: "Father: Abdul Karim". */
+export const guardianText = (p: Pick<Patient, "kinName" | "kinRelation">): string => (p.kinName ? [p.kinRelation, p.kinName].filter(Boolean).join(": ") : "");
 
 /** "16 Dec 2026" */
 export function shortDate(iso: string): string {

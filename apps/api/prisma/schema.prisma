@@ -133,6 +133,13 @@ model User {
   doctorGroups           DoctorGroup[]
   doctorItems            DoctorItem[]
   rxDrafts               RxDraft[]
+  patientSearches        PatientSearch[]
+  treatments             PatientTreatment[]
+  vaccines PatientVaccine[]
+  receiptDesigns ReceiptDesign[]
+  testBaselines TestBaseline[]
+  treatmentPayments      TreatmentPayment[]     @relation("TreatmentPaymentDoctor")
+  treatmentCollected     TreatmentPayment[]     @relation("TreatmentPaymentCollector")
   appointments           Appointment[]       @relation("DoctorAppointments")
   subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
   accountsSetting        DoctorAccountsSetting?
@@ -385,6 +392,8 @@ model Chamber {
   queuePause         QueuePause?
   certificates       PatientCertificate[]
   assistantPresence  AssistantPresence?
+  receiptDesigns ReceiptDesign[]
+  treatmentPayments TreatmentPayment[]
 
   @@map("chambers")
 }
@@ -428,12 +437,26 @@ model Patient {
   name            String
   nameBn          String?  @map("name_bn")
   phone           String?
+  /// Kept in step with birthDate when there is one (patients/birth.ts); older apps and reports read it
   ageYears        Int?     @map("age_years")
+  /// The date of birth, or one worked out from a typed age
+  birthDate       DateTime? @map("birth_date") @db.Date
+  /// How exact birthDate is: exact | day | month | year
+  birthPrecision  String?  @map("birth_precision")
   sex             String?
   weightKg        Float?   @map("weight_kg")
   heightCm        Float?   @map("height_cm")
   bloodGroup      String?  @map("blood_group")
   address         String?
+  /// The contact person: a parent, spouse or guardian
+  kinName         String?  @map("kin_name")
+  /// "Father", "Wife"… or as typed
+  kinRelation     String?  @map("kin_relation")
+  kinPhone        String?  @map("kin_phone")
+  occupation      String?
+  email           String?
+  /// Left out of every query unless asked for by name (prisma.service.ts)
+  nationalId      String?  @map("national_id")
   /// Doctor-maintained chronic / ongoing meds (chip strip); GET also merges recent Rx brands.
   chronicMeds     String[] @default([]) @map("chronic_meds")
   allergies       String[] @default([])
@@ -458,6 +481,10 @@ model Patient {
   attachments        PatientAttachment[]
   certificates       PatientCertificate[]
   rxDrafts           RxDraft[]
+  treatments        PatientTreatment[]
+  vaccines PatientVaccine[]
+  testBaselines TestBaseline[]
+  treatmentPayments TreatmentPayment[]
 
   @@index([phone])
   @@index([name])
@@ -598,6 +625,146 @@ model DoctorMedicinePref {
   @@map("doctor_medicine_prefs")
 }
 
+/// A Patient finder filter the doctor saved by name (patients/finder.ts).
+model PatientSearch {
+  id        String   @id @default(uuid())
+  doctorId  String   @map("doctor_id")
+  name      String
+  filter    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  doctor User @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, name])
+  @@map("patient_searches")
+}
+
+/// One vaccine dose the patient had. The schedule and due dates are worked out in
+/// the doctor app (patients/vaccines/schedule.ts). Every doctor of the patient sees it.
+model PatientVaccine {
+  id        String    @id @default(uuid())
+  patientId String    @map("patient_id")
+  /// Who recorded it; only they change it
+  doctorId  String    @map("doctor_id")
+  /// A code of the schedule ("penta"); null for a vaccine typed by name
+  code      String?
+  name      String
+  dose      Int?
+  /// Null: given, but the date is not known
+  givenOn   DateTime? @map("given_on") @db.Date
+  brand     String?
+  batchNo   String?   @map("batch_no")
+  place     String?
+  note      String?
+  /// Next dose as the doctor set it, in place of the schedule's
+  nextOn    DateTime? @map("next_on") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+  doctor  User    @relation(fields: [doctorId], references: [id])
+
+  /// The same dose cannot be recorded twice (null codes and doses may repeat)
+  @@unique([patientId, code, dose])
+  @@map("patient_vaccines")
+}
+
+/// The result a doctor compares later ones of the same test with, in the
+/// patient's Summary. Each doctor marks their own; the result itself stays where it is.
+model TestBaseline {
+  id        String   @id @default(uuid())
+  patientId String   @map("patient_id")
+  doctorId  String   @map("doctor_id")
+  /// Test name in lower case, as the Summary groups results
+  test      String
+  day       DateTime @db.Date
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+  doctor  User    @relation(fields: [doctorId], references: [id])
+
+  @@unique([patientId, doctorId, test])
+  @@map("test_baselines")
+}
+
+/// How a doctor's money receipts look in a chamber. Without a row they print the standard way.
+model ReceiptDesign {
+  id        String   @id @default(uuid())
+  chamberId String   @map("chamber_id")
+  doctorId  String   @map("doctor_id")
+  /// ReceiptDesign of apps/shared/receipt.d.mts
+  design    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  chamber Chamber @relation(fields: [chamberId], references: [id], onDelete: Cascade)
+  doctor  User    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([chamberId, doctorId])
+  @@map("receipt_designs")
+}
+
+/// One piece of dental work: planned, then done. What the patient owes is worked
+/// out from these and TreatmentPayment (treatments/treatments-math.ts), never stored.
+model PatientTreatment {
+  id          String    @id @default(uuid())
+  doctorId    String    @map("doctor_id")
+  patientId   String    @map("patient_id")
+  name        String
+  /// "UR6", "LLC": quadrant and tooth, as on the tooth chart
+  teeth       String[]  @default([])
+  /// Whole taka, for all its teeth together
+  priceBdt    Int       @default(0) @map("price_bdt")
+  discountBdt Int       @default(0) @map("discount_bdt")
+  /// planned | started | done | cancelled
+  status      String    @default("planned")
+  note        String?
+  doneOn      DateTime? @map("done_on") @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  doctor  User    @relation(fields: [doctorId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, doctorId])
+  @@index([doctorId, name])
+  @@map("patient_treatments")
+}
+
+/// Money for dental work, in as many parts as the patient likes. Never deleted: a wrong one is voided.
+model TreatmentPayment {
+  id            String                @id @default(uuid())
+  receiptNo     String                @unique @map("receipt_no")
+  doctorId      String                @map("doctor_id")
+  patientId     String                @map("patient_id")
+  chamberId     String?               @map("chamber_id")
+  /// payment | refund
+  kind          String                @default("payment")
+  amountBdt     Int                   @map("amount_bdt")
+  /// cash | bkash | nagad | card | bank | other
+  method        String                @default("cash")
+  note          String?
+  paidOn        DateTime              @map("paid_on") @db.Date
+  /// What was left to pay after this one, as printed on its receipt
+  balanceBdt    Int                   @map("balance_bdt")
+  status        VisitFeeReceiptStatus @default(ISSUED)
+  voidReason    String?               @map("void_reason")
+  collectedById String                @map("collected_by_id")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  doctor      User     @relation("TreatmentPaymentDoctor", fields: [doctorId], references: [id])
+  collectedBy User     @relation("TreatmentPaymentCollector", fields: [collectedById], references: [id])
+  patient     Patient  @relation(fields: [patientId], references: [id])
+  chamber     Chamber? @relation(fields: [chamberId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, doctorId])
+  @@index([doctorId, paidOn, status])
+  @@map("treatment_payments")
+}
+
 model Prescription {
   id            String             @id @default(uuid())
   patientId     String             @map("patient_id")
@@ -728,6 +895,8 @@ model VisitFeeReceipt {
   patient     Patient    @relation(fields: [patientId], references: [id])
   queueItem   QueueItem? @relation(fields: [queueItemId], references: [id], onDelete: SetNull)
   collectedBy User       @relation("VisitFeeCollector", fields: [collectedById], references: [id])
+  // Partial unique index visit_fee_receipts_issued_queue_item_key lives in SQL:
+  // one ISSUED receipt per queue_item_id.
 
   @@index([doctorId, visitDate, status])
   @@index([chamberId, visitDate, status])

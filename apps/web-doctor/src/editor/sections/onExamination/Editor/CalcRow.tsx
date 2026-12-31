@@ -1,3 +1,4 @@
+import { ageText } from "../../../../../../shared/age.mjs";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { ACTIVITY_MULTIPLIERS } from "../../../../lib/clinicalCalculators";
@@ -68,7 +69,7 @@ export const CalcRow = observer(function CalcRow({ doc, ui }: SectionEditorProps
     if (value) doc.updateItem("oe", at, { value, termId: calcTermId(id, input) });
   };
 
-  const who = [patient.ageYears != null ? `${patient.ageYears} y` : "", patient.sex === "male" ? "M" : patient.sex === "female" ? "F" : ""]
+  const who = [ageText(visit.patient), patient.sex === "male" ? "M" : patient.sex === "female" ? "F" : ""]
     .filter(Boolean)
     .join(" ");
 

@@ -7,6 +7,7 @@ const FU_FIELDS: FieldDef[] = [
   { key: "texts", label: "Pre-text", kind: "chips", allowFree: true },
   { key: "days", label: "After", kind: "number", unit: "days" },
   { key: "date", label: "Date", kind: "date" },
+  { key: "tests", label: "Tests before next visit", kind: "chips", allowFree: true },
 ];
 
 export const followUpDef: SectionDef = {

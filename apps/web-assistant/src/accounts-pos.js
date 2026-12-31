@@ -1,7 +1,7 @@
 /** Desktop assistant visit-fee POS. Hidden in the browser panel. */
 
 import { printSlip, readyPrinter } from "../../shared/pos-printer.mjs";
-import { storedReceiptLines } from "../../shared/receipt.mjs";
+import { loadDesign, storedReceiptLines } from "../../shared/receipt.mjs";
 import { mountPrinterSetup } from "./printer-setup.js";
 
 function isElectronShell() {
@@ -20,11 +20,10 @@ function esc(value) {
     .replace(/"/g, "&quot;");
 }
 
-const printReceipt = (row) => printSlip(storedReceiptLines(row), row.invoiceNo);
-
 export function mountAssistantAccounts({ api, getChamberId, getLocale, t, features = () => ({}) }) {
   const card = document.getElementById("accounts-pos");
   if (!card) return { refresh: async () => {} };
+  const printReceipt = async (row) => printSlip(storedReceiptLines(row, {}, await loadDesign(api, row.chamberId, row.doctorId)), row.invoiceNo);
   if (!isElectronShell()) {
     card.hidden = true;
     return { refresh: async () => {} };

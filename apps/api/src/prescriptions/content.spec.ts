@@ -158,7 +158,13 @@ describe("parseContentV2", () => {
     const out = parseContentV2({ ...empty(), oe: { vitals: { bp: "130/90", mood: "ok" } }, fu: { days: 99999, texts: ["", "come back"] } });
     assert.deepEqual(out.oe.vitals, { bp: "130/90" });
     assert.deepEqual(out.fu, { texts: ["come back"] });
-    assert.equal(parseContentV2({ ...empty(), fu: { texts: [] } }).fu, null);
+    assert.equal(parseContentV2({ ...empty(), fu: { texts: [], tests: [] } }).fu, null);
+  });
+
+  it("keeps the tests for the next visit and writes them for older readers", () => {
+    const out = parseContentV2({ ...empty(), fu: { tests: ["CBC", " ", "HbA1c"] } });
+    assert.deepEqual(out.fu, { texts: [], tests: ["CBC", "HbA1c"] });
+    assert.equal(toLegacy(out, "2026-12-23").adviceBn, "পরীক্ষা করে আনবেন: CBC, HbA1c");
   });
 });
 
@@ -219,4 +225,13 @@ describe("marker colours", () => {
     const c = parseContentV2({ schemaVersion: 2, cc: [{ label: "Fever", hl: { name: "red;background:url(x)", note: 5 } }, { label: "Cough", hl: "yellow" }] });
     assert.ok(!("hl" in c.cc[0]) && !("hl" in c.cc[1]));
   });
+});
+
+it("keeps a medicine's route and supply, and names the route in the plain lines", () => {
+  const line = { brand: "Ceftron", form: "inj", strength: "1 g", generic: "", dose: "1+0+1", unit: "vial", timing: "", duration: "5d", doseSource: "manual", confirmed: true };
+  const c = parseContentV2({ ...empty(), rx: [{ ...line, route: "iv", supply: "auto", evil: 1 }, line] });
+  assert.equal(c.rx[0].route, "iv");
+  assert.equal(c.rx[0].supply, "auto");
+  assert.ok(!("evil" in c.rx[0]) && !("route" in c.rx[1]));
+  assert.deepEqual(toLegacy(c).lines.map((l) => l.dose), ["1+0+1 vial, iv", "1+0+1 vial"]);
 });

@@ -55,3 +55,36 @@ export function testGrid(rows: LabRow[], dayOf: (at: string) => string): { days:
   }
   return { days: [...days].sort((a, b) => b.localeCompare(a)), tests: [...tests.values()] };
 }
+
+/** Test name in lower case → the day whose result the doctor compares with (api/src/baselines). */
+export type Baselines = Record<string, string>;
+export type Change = { text: string; dir: "up" | "down" | "same" | "" };
+
+/** The day of a test's baseline, when that result is still there. */
+export function baselineDay(t: TestRow, marks: Baselines): string | null {
+  const day = marks[t.name.toLowerCase()];
+  return day && t.cells[day] ? day : null;
+}
+
+/** How a result moved from the baseline. Words, "< 0.5" and results in another unit are shown side by side, not subtracted. */
+export function changeFrom(base: TestCell, now: TestCell): Change {
+  const plain = (v: string) => (/^[<>≤≥]/.test(v.trim()) ? null : numberIn(v));
+  const a = plain(base.value);
+  const b = plain(now.value);
+  const alike = sameUnit(base.unit, now.unit);
+  if (a !== null && b !== null && alike) {
+    const diff = Number((b - a).toFixed(2));
+    if (!diff) return { text: "same", dir: "same" };
+    const percent = a > 0 ? Math.round((Math.abs(b - a) / a) * 100) : 0;
+    return { text: `${diff > 0 ? "↑" : "↓"} ${Math.abs(diff)}${percent ? ` (${percent}%)` : ""}`, dir: diff > 0 ? "up" : "down" };
+  }
+  if (alike && base.value.trim().toLowerCase() === now.value.trim().toLowerCase()) return { text: "same", dir: "same" };
+  const show = (c: TestCell) => (alike || !c.unit ? c.value : `${c.value} ${c.unit}`);
+  return { text: `${show(base)} → ${show(now)}`, dir: "" };
+}
+
+/** The newest result after the baseline against it; null when there is none yet. */
+export function sinceBaseline(t: TestRow, day: string): (Change & { day: string }) | null {
+  const last = Object.keys(t.cells).sort().pop();
+  return last && last > day ? { ...changeFrom(t.cells[day], t.cells[last]), day: last } : null;
+}

@@ -395,7 +395,7 @@
           <form id="create-patient" class="row row-register">
             <label class="field"><span data-i18n="name">Name</span><input name="name" required placeholder="Karim Hossain" /></label>
             <label class="field"><span data-i18n="phone">Phone</span><input name="phone" placeholder="+8801811000001" /></label>
-            <label class="field"><span data-i18n="age">Age</span><input name="ageYears" type="number" min="0" max="120" /></label>
+            <label class="field"><span data-i18n="age">Age</span><input name="age" autocomplete="off" placeholder="35, 5m or 2y 3m" title="35, 5m, 2y 3m, 12d or 12/03/2024" /><small id="age-read" class="muted" aria-live="polite"></small></label>
             <label class="field">
               <span data-i18n="sex">Sex</span>
               <select name="sex">

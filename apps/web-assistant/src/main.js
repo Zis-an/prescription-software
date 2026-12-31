@@ -1,4 +1,5 @@
 import { startUpdates } from "../../shared/updates.mjs";
+import { ageText, parseAge } from "../../shared/age.mjs";
 import { applyUiLocale, loadLocale, saveLocale, t } from "./i18n.js";
 
 startUpdates("assistant");
@@ -520,6 +521,15 @@ document.getElementById("pq").addEventListener("input", (e) => {
   }, 250);
 });
 
+/** Says at once how a typed age was read, so "5" is not taken for 5 months. */
+function showAgeRead() {
+  const typed = document.querySelector('#create-patient [name="age"]').value.trim();
+  const born = typed ? parseAge(typed) : null;
+  document.getElementById("age-read").textContent = !typed ? "" : born ? ageText(born, undefined, "long") : t(loadLocale(), "ageWrong");
+}
+document.querySelector('#create-patient [name="age"]').addEventListener("input", showAgeRead);
+document.getElementById("create-patient").addEventListener("reset", () => setTimeout(showAgeRead));
+
 document.getElementById("create-patient").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (orgPublic.features.patientRegister === false) {
@@ -539,7 +549,12 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
   msg.textContent = "";
   await sendOnce("create-patient", async () => {
     try {
-      const ageRaw = fd.get("ageYears");
+      const ageTyped = String(fd.get("age") || "").trim();
+      const born = ageTyped ? parseAge(ageTyped) : {};
+      if (!born) {
+        msg.textContent = t(loadLocale(), "ageWrong");
+        return;
+      }
       const chamberId = document.getElementById("chamber")?.value;
       if (!chamberId) {
         msg.textContent = "Pick a chamber first.";
@@ -550,7 +565,7 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
         body: JSON.stringify({
           name: fd.get("name"),
           phone: fd.get("phone") || undefined,
-          ageYears: ageRaw ? Number(ageRaw) : undefined,
+          ...born,
           sex: fd.get("sex") || undefined,
           chamberId,
         }),

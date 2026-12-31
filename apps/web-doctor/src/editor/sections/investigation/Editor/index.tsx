@@ -19,6 +19,7 @@ import type { SectionEditorProps } from "../../types";
 import { formatInvestigation } from "../format";
 import { newInvestigation, reportPatch } from "../model";
 import { INV_COMMON } from "../suggestions";
+import { AskedLastTime } from "./AskedLastTime";
 
 /** Catalogue sections suggested here (presets from the platform admin). */
 const CATALOG = { sections: ["inv"] as TermSection[] };
@@ -64,6 +65,7 @@ export const InvestigationEditor = observer(function InvestigationEditor(props: 
   };
   return (
     <div className="rxe-panel-stack">
+      {!ui.forGroup && <AskedLastTime />}
       <AddBox
         recentKey="inv"
         added={doc.content.inv.map((x) => x.label)}

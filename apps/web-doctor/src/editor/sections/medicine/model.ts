@@ -31,7 +31,13 @@ export function needsDoseCheck(line: RxLine): boolean {
   return line.doseSource === "standard" && !line.confirmed;
 }
 
-type UsualDose = Pick<RxLine, "dose" | "unit" | "timing" | "duration">;
+type UsualDose = Pick<RxLine, "dose" | "unit" | "timing" | "duration" | "route" | "supply">;
+
+/** The route, and whether the total is worked out. A typed total was for one patient. */
+const given = (d: { route?: unknown; supply?: unknown }): Pick<UsualDose, "route" | "supply"> => ({
+  ...(typeof d.route === "string" && d.route ? { route: d.route } : {}),
+  ...(d.supply === "auto" ? { supply: "auto" } : {}),
+});
 
 const brandKey = (line: Pick<RxLine, "brand" | "strength">) => `b:${`${line.brand} ${line.strength}`.trim().toLowerCase()}`;
 const genericKey = (line: Pick<RxLine, "generic" | "strength" | "form">) =>
@@ -40,7 +46,7 @@ const genericKey = (line: Pick<RxLine, "generic" | "strength" | "form">) =>
 function readDose(key: string): UsualDose | null {
   const d = key ? getItem("dose", key)?.data : undefined;
   if (!d || typeof d.dose !== "string" || !d.dose) return null;
-  return { dose: d.dose, unit: String(d.unit ?? ""), timing: String(d.timing ?? ""), duration: String(d.duration ?? "") };
+  return { dose: d.dose, unit: String(d.unit ?? ""), timing: String(d.timing ?? ""), duration: String(d.duration ?? ""), ...given(d) };
 }
 
 /**
@@ -56,7 +62,7 @@ export function usualDoseFor(line: Pick<RxLine, "brand" | "strength" | "generic"
 }
 
 const RECENT_MAX = 5;
-const sameDose = (a: UsualDose, b: UsualDose) => a.dose === b.dose && a.unit === b.unit && a.timing === b.timing && a.duration === b.duration;
+const sameDose = (a: UsualDose, b: UsualDose) => a.dose === b.dose && a.unit === b.unit && a.timing === b.timing && a.duration === b.duration && a.route === b.route && a.supply === b.supply;
 
 /** The last few doses kept with a key (newest first), next to the usual one. */
 function readRecent(key: string): UsualDose[] {
@@ -64,7 +70,7 @@ function readRecent(key: string): UsualDose[] {
   if (!Array.isArray(r)) return [];
   return r
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).dose === "string")
-    .map((x) => ({ dose: String(x.dose), unit: String(x.unit ?? ""), timing: String(x.timing ?? ""), duration: String(x.duration ?? "") }));
+    .map((x) => ({ dose: String(x.dose), unit: String(x.unit ?? ""), timing: String(x.timing ?? ""), duration: String(x.duration ?? ""), ...given(x) }));
 }
 
 /** This doctor's recent doses for the brand, then for the generic in this form and strength (newest first). */
@@ -82,7 +88,7 @@ export function recentDosesFor(line: Pick<RxLine, "brand" | "strength" | "generi
  */
 export function rememberDose(line: RxLine): void {
   if (!line.dose.trim()) return;
-  const d: UsualDose = { dose: line.dose, unit: line.unit, timing: line.timing, duration: line.duration };
+  const d: UsualDose = { dose: line.dose, unit: line.unit, timing: line.timing, duration: line.duration, ...given(line) };
   for (const key of [brandKey(line), genericKey(line)]) {
     if (!key) continue;
     const prev = readDose(key);

@@ -33,6 +33,7 @@ import { rankTerms } from "../../shared/rankTerms";
 import { loadRecent, mergeSuggestions } from "../../shared/recentTerms";
 import { joinRemarks, remarkKey, splitRemarks, timingOf } from "../remarks";
 import { isFood, splitTimings, timingLabelBn, toggleTiming } from "../timing";
+import { needsRoute, routeBn, routesFor, supplyBn, supplyCount, type RouteDef } from "../supply";
 import { DoseHint } from "./DoseGuide";
 import { MedicineMenu, type MenuTab } from "./MedicineMenu";
 import { MedicinePicker } from "./MedicinePicker";
@@ -103,6 +104,8 @@ export const MedicineCard = observer(function MedicineCard({
                   if (alt.form && alt.form !== line.form) {
                     const u = unitForForm(alt.form);
                     patch.unit = u;
+                    // Given another way: the route is asked again.
+                    patch.route = undefined;
                     if (line.steps?.length) patch.steps = line.steps.map((st) => (st.med ? st : { ...st, unit: u }));
                   }
                   set(patch);
@@ -161,13 +164,15 @@ export const MedicineCard = observer(function MedicineCard({
         <StepRow key={`${stepEpoch}-${si}`} doc={doc} index={index} si={si} onRemoved={() => setStepEpoch((e) => e + 1)} />
       ))}
 
-      {steps.length < MAX_STEPS && (
-        <div className="rxe-mcard-foot">
+      <div className="rxe-mcard-foot">
+        {steps.length < MAX_STEPS && (
           <button type="button" className="rxe-addlink" title="Add a later dose of this medicine, e.g. এরপর ১+০+১ ৭ দিন" onClick={() => set({ steps: addStep(line) })}>
             + Add dose
           </button>
-        </div>
-      )}
+        )}
+        <RouteField line={line} set={set} />
+        <SupplyField line={line} set={set} />
+      </div>
     </div>
   );
 });
@@ -194,6 +199,44 @@ const SigRow = observer(function SigRow({ line, set, onMark }: { line: RxLine; s
         <Remarks line={line} set={set} />
       </Field>
     </div>
+  );
+});
+
+/** Route: how it is given. Asked for on injections, a quiet "+ Route" on the rest. */
+const RouteField = observer(function RouteField({ line, set }: { line: RxLine; set: (p: Partial<RxLine>) => void }) {
+  const { first, rest } = routesFor(line.form);
+  const option = (r: RouteDef) => ({ value: r.value, label: r.label });
+  return (
+    <Pill
+      className={`rxe-given${needsRoute(line) ? " is-wanted" : ""}`}
+      label="Route"
+      value={line.route ?? ""}
+      display={line.route ? <span lang="bn">{routeBn(line.route)}</span> : undefined}
+      placeholder={needsRoute(line) ? "Route?" : "+ Route"}
+      options={[...first.map(option), ...(line.route ? [{ value: "", label: "Clear" }] : [])]}
+      more={rest.map(option)}
+      onPick={(route) => set({ route: route || undefined })}
+      type={{ placeholder: "Other route…" }}
+    />
+  );
+});
+
+/** Quantity: how much to buy. "Auto" follows the dose and days; a typed one stays. */
+const SupplyField = observer(function SupplyField({ line, set }: { line: RxLine; set: (p: Partial<RxLine>) => void }) {
+  const count = supplyCount(line);
+  const auto = line.supply === "auto";
+  const text = supplyBn(line);
+  return (
+    <Pill
+      className={`rxe-given${auto && !count ? " is-wanted" : ""}`}
+      label="Quantity"
+      value={line.supply ?? ""}
+      display={text ? <span lang="bn">{text}</span> : auto ? "Quantity? Not certain, type it" : undefined}
+      placeholder="+ Quantity"
+      options={[...(count ? [{ value: "auto", label: `Auto: ${supplyBn({ ...line, supply: "auto" })}` }] : []), ...(line.supply ? [{ value: "", label: "Clear" }] : [])]}
+      onPick={(supply) => set({ supply: supply || undefined })}
+      type={{ placeholder: count ? "Other, e.g. 30 or 1 box" : "e.g. 1 bottle, 2 tubes" }}
+    />
   );
 });
 

@@ -28,7 +28,7 @@ import {
 } from "./visit-fees-math";
 
 const RECEIPT_INCLUDE = {
-  patient: { select: { id: true, name: true, nameBn: true, phone: true, ageYears: true, sex: true } },
+  patient: { select: { id: true, name: true, nameBn: true, phone: true, ageYears: true, birthDate: true, birthPrecision: true, sex: true } },
   chamber: { select: { id: true, name: true, address: true, phone: true, feeBdt: true } },
   doctor: { select: { id: true, fullName: true, bmdcNumber: true, specialty: true } },
   collectedBy: { select: { id: true, fullName: true, role: true } },
@@ -175,7 +175,7 @@ export class VisitFeesService {
     const visitDates = [asDate(day), new Date(`${day}T12:00:00.000Z`)];
     const queue = await this.prisma.queueItem.findMany({
       where: { chamberId, visitDate: { in: visitDates }, patient: { deletedAt: null } },
-      include: { patient: { select: { id: true, name: true, phone: true, ageYears: true, sex: true } } },
+      include: { patient: { select: { id: true, name: true, phone: true, ageYears: true, birthDate: true, birthPrecision: true, sex: true } } },
       orderBy: [{ serial: "asc" }],
     });
     const receipts = await this.prisma.visitFeeReceipt.findMany({
@@ -607,11 +607,23 @@ export class VisitFeesService {
         ...(query.chamberId ? { chamberId: query.chamberId } : {}),
       },
     });
+    // Dental payments have their own receipts and are not part of the visit-fee day close.
+    const dental = await this.prisma.treatmentPayment.groupBy({
+      by: ["kind"],
+      where: {
+        doctorId: user.id,
+        status: VisitFeeReceiptStatus.ISSUED,
+        paidOn: { gte: asDate(from), lte: asDate(to) },
+        ...(query.chamberId ? { chamberId: query.chamberId } : {}),
+      },
+      _sum: { amountBdt: true },
+    });
     return {
       period,
       on,
       from,
       to,
+      dentalBdt: dental.reduce((n, d) => n + (d.kind === "refund" ? -1 : 1) * (d._sum.amountBdt ?? 0), 0),
       ...this.sum(rows),
       closedDays: closes.length,
       byChamber: [...byChamberMap.values()].sort((a, b) => b.feeTotalBdt - a.feeTotalBdt),

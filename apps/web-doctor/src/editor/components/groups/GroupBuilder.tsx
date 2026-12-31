@@ -23,7 +23,7 @@ function builderSections(section: GroupSection, offered: SectionKey[], content?:
   return [section];
 }
 
-const kindName = (section: GroupSection) => (section === "all" ? "template" : `${getModule(section).def.title.toLowerCase()} group`);
+const kindName = (section: GroupSection) => (section === "all" ? "template" : `${getModule(section).def.title.toLowerCase()} template`);
 
 /**
  * Builds or edits a group or a template without touching the prescription
@@ -34,7 +34,7 @@ const kindName = (section: GroupSection) => (section === "all" ? "template" : `$
  * Opened from a section, it builds that section's group and shows nothing
  * else. Opened as a new template, the doctor chooses what it fills: all
  * sections or one. A one-section template is that section's group, so it is
- * also in the section's Groups tab.
+ * also in the section's Template tab.
  */
 export const GroupBuilder = observer(function GroupBuilder({ init }: { init: BuilderInit }) {
   const main = useEditor();
@@ -75,7 +75,7 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
 
   const save = async (andApply: boolean) => {
     if (getOrgPublicCached().features.doctorItems === false) {
-      toast("Templates, groups, and My items are locked by the administrator", "err");
+      toast("Templates and My items are locked by the administrator", "err");
       return;
     }
     if (!canSave) return;
@@ -92,7 +92,7 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
       toast(dropped.length ? `${said}. ${leftOutText(dropped)}` : said, dropped.length ? "err" : "ok");
     } else {
       toast(
-        `${asTemplate ? "Template" : "Group"} “${g.name}” ${editing ? "updated" : "saved"}${asTemplate && section !== "all" ? `, also in ${getModule(section).def.title} groups` : ""}`,
+        `Template “${g.name}” ${editing ? "updated" : "saved"}${asTemplate && section !== "all" ? `, also in ${getModule(section).def.title} templates` : ""}`,
         "ok",
       );
     }
@@ -101,7 +101,7 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
 
   const remove = () => {
     if (getOrgPublicCached().features.doctorItems === false) {
-      toast("Templates, groups, and My items are locked by the administrator", "err");
+      toast("Templates and My items are locked by the administrator", "err");
       return;
     }
     if (!init.id || !window.confirm(`Delete the ${kind} “${init.name}”?`)) return;
@@ -126,7 +126,7 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
           <span className="rxe-muted">{n ? `Keeps: ${summary(content)}` : `Add the items this ${kind} should hold.`}</span>
           {editing && getOrgPublicCached().features.doctorItems !== false && (
             <button type="button" className="rxe-link is-danger" onClick={remove}>
-              Delete {asTemplate ? "template" : "group"}
+              Delete template
             </button>
           )}
           <button type="button" className="rxe-btn" onClick={cancel}>
@@ -138,7 +138,7 @@ export const GroupBuilder = observer(function GroupBuilder({ init }: { init: Bui
             </button>
           )}
           <button type="button" className="rxe-btn is-primary" disabled={!canSave} onClick={() => save(false)}>
-            {editing ? "Save changes" : `Save ${asTemplate ? "template" : "group"}`}
+            {editing ? "Save changes" : "Save template"}
           </button>
         </>
       }

@@ -4,18 +4,25 @@ import { getPatientChart, type ChartPrescription, type PatientChart } from "../a
 import { draftStore, refreshDrafts, type Draft } from "../doctorData/drafts";
 import { contentFromPast, patientFacts, shortDate } from "../editor/visit/pastVisit";
 import { handOff } from "../editor/visit/handoff";
+import { editorSpecialty } from "../editor/sections/specialties/doctorSpecialty";
 import { useAuth } from "../lib/auth";
+import { getOrgPublicCached } from "../lib/orgControls";
 import { AttachmentsTab } from "./AttachmentsTab";
 import { CertificatesTab } from "./certificates/CertificatesTab";
+import { getDental } from "./dental/api";
+import { DentalTab } from "./dental/DentalTab";
 import { patientCode } from "./patientCode";
 import { PatientDetails } from "./PatientDetails";
 import { PatientEditDialog } from "./PatientEditDialog";
 import { RxTab } from "./RxTab";
+import { StickerDialog } from "./sticker/StickerDialog";
 import { SummaryTab } from "./SummaryTab";
+import { listVaccines } from "./vaccines/api";
+import { VaccinesTab } from "./vaccines/VaccinesTab";
 import { labRows, timeline, vitalRows, type Entry, type LabRow } from "./timeline";
 import "./patients.css";
 
-const TABS = ["prescriptions", "summary", "attachments", "certificates", "labs", "visits"] as const;
+const TABS = ["prescriptions", "summary", "dental", "vaccines", "attachments", "certificates", "labs", "visits"] as const;
 type Tab = (typeof TABS)[number];
 
 /** One patient: who they are on the left, their papers and history in tabs on the right. */
@@ -38,7 +45,23 @@ function Chart({ id }: { id: string }) {
   const tab: Tab = TABS.find((t) => t === params.get("tab")) ?? "prescriptions";
   const [files, setFiles] = useState<number | null>(null);
   const [certs, setCerts] = useState<number | null>(null);
+  const [vaccines, setVaccines] = useState<number | null>(null);
+  useEffect(() => {
+    listVaccines(id).then((v) => setVaccines(v.length), () => {}); // The tab itself says what went wrong.
+  }, [id]);
+  const [dental, setDental] = useState<number | null>(null);
+  // Dentists always have the dental tab; others only when they recorded dental work before.
+  const dentist = editorSpecialty(session?.doctor?.specialty) === "dental";
+  const dentalOpen = getOrgPublicCached().features.dentalChart !== false;
+  useEffect(() => {
+    if (!dentalOpen) return;
+    getDental(id).then(
+      (d) => setDental(d.work.filter((w) => w.status !== "cancelled").length || (d.work.length + d.payments.length ? 0 : null)),
+      () => {}, // The tab itself says what went wrong.
+    );
+  }, [id, dentalOpen]);
   const [editing, setEditing] = useState(false);
+  const [sticker, setSticker] = useState(false);
 
   const load = useCallback(() => {
     setError("");
@@ -89,6 +112,8 @@ function Chart({ id }: { id: string }) {
   const tabs: Array<[Tab, string, number | null]> = [
     ["prescriptions", "Prescriptions", chart.prescriptions.length],
     ["summary", "Summary", null],
+    ...(dentalOpen && (dentist || dental != null || tab === "dental") ? [["dental", "Dental work & dues", dental] as [Tab, string, number | null]] : []),
+    ["vaccines", "Immunisation", vaccines],
     ["attachments", "Attachments", files],
     ["certificates", "Certificates", certs],
     ["labs", "Lab results", labCount],
@@ -111,6 +136,9 @@ function Chart({ id }: { id: string }) {
           {(p.referredBy?.length ?? 0) > 0 && <p className="pt-ref">Referred by {p.referredBy!.join(", ")}</p>}
           {p.allergies.length > 0 && <span className="pt-allergy">Allergic to {p.allergies.join(", ")}</span>}
         </div>
+        <button type="button" className="btn btn-secondary" title="Patient label with barcode" onClick={() => setSticker(true)}>
+          Sticker
+        </button>
         <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}>
           Edit
         </button>
@@ -148,6 +176,8 @@ function Chart({ id }: { id: string }) {
           </div>
           {tab === "prescriptions" && <RxTab chart={chart} doctorId={doctorId} onFollowUp={write} />}
           {tab === "summary" && <SummaryTab chart={chart} />}
+          {tab === "dental" && dentalOpen && <DentalTab chart={chart} doctorId={doctorId} onCount={setDental} />}
+          {tab === "vaccines" && <VaccinesTab chart={chart} doctorId={doctorId} onCount={setVaccines} onEditPatient={() => setEditing(true)} />}
           {tab === "attachments" && <AttachmentsTab patientId={id} onCount={setFiles} />}
           {tab === "certificates" && <CertificatesTab chart={chart} doctorId={doctorId} onCount={setCerts} />}
           {(tab === "labs" || tab === "visits") && days.length === 0 && <p className="pt-empty">Nothing recorded yet.</p>}
@@ -162,6 +192,7 @@ function Chart({ id }: { id: string }) {
         </section>
       </div>
 
+      {sticker && <StickerDialog patient={p} onClose={() => setSticker(false)} />}
       {editing && (
         <PatientEditDialog
           patient={p}

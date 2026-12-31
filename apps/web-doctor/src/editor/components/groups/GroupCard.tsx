@@ -81,7 +81,7 @@ export function GroupCard({
             className="rxe-input"
             autoFocus
             value={renaming}
-            aria-label="Group name"
+            aria-label="Template name"
             onChange={(e) => setRenaming(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") saveName();

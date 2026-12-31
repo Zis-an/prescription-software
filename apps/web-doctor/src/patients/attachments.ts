@@ -29,9 +29,10 @@ async function fileRequest(path: string, init: Omit<RequestInit, "headers"> = {}
   return res;
 }
 
-export async function uploadAttachment(patientId: string, file: File, kind: AttachmentKind): Promise<Attachment> {
+export async function uploadAttachment(patientId: string, file: File, kind: AttachmentKind, title?: string): Promise<Attachment> {
   const body = new FormData();
   body.append("kind", kind);
+  if (title) body.append("title", title);
   body.append("file", file);
   return (await fileRequest(`/patients/${patientId}/attachments`, { method: "POST", body })).json() as Promise<Attachment>;
 }

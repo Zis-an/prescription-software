@@ -23,9 +23,9 @@ describe("what a saved prescription counts", () => {
       dx: [{ label: "GERD", code: "K21.9" }],
       plan: [{ label: "TENS", kind: "physio" }],
       adv: [{ label: "x".repeat(300) }],
-      fu: { texts: ["রিপোর্ট সহ আসবেন"] },
+      fu: { texts: ["রিপোর্ট সহ আসবেন"], tests: ["HbA1c"] },
     });
-    assert.deepEqual(keys(c), ["term:cc|fever", "term:hx.medical|dm", "term:oe|anaemia", "term:dx|gerd", "term:plan.physio|tens", "term:fu|রিপোর্ট সহ আসবেন"]);
+    assert.deepEqual(keys(c), ["term:cc|fever", "term:hx.medical|dm", "term:oe|anaemia", "term:dx|gerd", "term:plan.physio|tens", "term:fu|রিপোর্ট সহ আসবেন", "term:inv|hba1c"]);
     assert.deepEqual(usesIn(c).find((u) => u.key === "dx|gerd")?.data, { label: "GERD", hint: "K21.9" });
   });
 

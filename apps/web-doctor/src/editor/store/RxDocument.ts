@@ -144,7 +144,8 @@ export class RxDocument {
   setFollowUp(patch: Partial<FuContent>) {
     const fu = { ...(this.content.fu ?? { texts: [] }), ...patch };
     for (const k of ["date", "days"] as const) if (fu[k] === undefined) delete fu[k];
-    this.content.fu = fu.date || fu.days || fu.texts.length ? fu : null;
+    if (!fu.tests?.length) delete fu.tests;
+    this.content.fu = fu.date || fu.days || fu.texts.length || fu.tests ? fu : null;
   }
 
   addCustomItem(sectionId: string, label: string, note?: string) {

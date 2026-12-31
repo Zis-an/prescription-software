@@ -15,8 +15,10 @@ import { physioText } from "../sections/physiotherapy/format";
 import { eyeGlassForm, glassTable } from "../sections/specialties/eye/glass";
 import { figures, formSheet, sectionFormLines } from "../sections/specialties/forms";
 import { VITALS_LINE_INDEX } from "../sections/onExamination/model";
+import { nextTestsLine } from "../sections/followUp/format";
 import { addDays } from "../sections/followUp/model";
 import { formLabel, medName, rxSigPartsBn, rxStepRowsBn } from "../sections/medicine/format";
+import { supplyBn } from "../sections/medicine/supply";
 import { markAt, segsOf, type Seg } from "../sections/shared/highlight";
 import { todayIso } from "../sections/shared/padFormat";
 
@@ -77,7 +79,7 @@ function treatmentPrint(c: RxContentV2, today = todayIso()): { line: string; hea
   return sectionFormLines("plan", c, today).map((l) => ({ line: l.text, head: l.head, items: l.items }));
 }
 
-/** Glasses, physiotherapy or a diet chart for print, under its own heading: `lines` are its texts among the advice. */
+/** Glasses, physiotherapy, a diet chart or the treatment plan for print, under its own heading: `lines` are its texts among the advice. */
 export type ExtraBlock = {
   title: string;
   lines: string[];
@@ -121,8 +123,21 @@ function extraBlocks(c: RxContentV2, today: string): (ExtraBlock & { en: string[
       }),
     );
   }
+  // Last, so older readers find the plan where it was: just before the oncology treatment and the advice.
+  const plan = formatSection("plan", c, today)
+    .flatMap((g) => g.lines)
+    .filter((l) => c.plan[l.index]);
+  if (plan.length) {
+    const items = plan.map((l) => ({ text: l.text, note: planNotes(l), hl: c.plan[l.index].hl }));
+    const lines = items.map((i) => (i.note ? `${i.text} (${i.note})` : i.text));
+    out.push(block(TREATMENT_PLAN, lines, lines, { items }));
+  }
   return out;
 }
+
+/** Heading of the treatment plan in print. */
+export const TREATMENT_PLAN = "Treatment plan";
+const planNotes = (l: { sub?: { text: string; kind?: string }[] }) => (l.sub ?? []).filter((s) => s.kind === "note").map((s) => s.text).join("; ");
 
 /** The follow-up date as yyyy-mm-dd, from the date or the day count. */
 export function followUpIso(c: RxContentV2, today = todayIso()): string {
@@ -146,13 +161,14 @@ export type LegacyText = {
 
 export function legacyText(c: RxContentV2, today = todayIso()): LegacyText {
   const extra = extraBlocks(c, today);
-  const plan = sectionLines("plan", c, today);
+  // The plan's own items are an extra block; what is left here is the oncology treatment.
+  const plan = treatmentPrint(c, today).map((t) => t.line);
   const advEn = c.adv.map((a) => (a.note ? `${a.label} (${a.note})` : a.label));
   const advBn = c.adv.map((a) => {
     const t = a.labelBn || a.label;
     return a.note ? `${t} (${a.note})` : t;
   });
-  const fuTexts = c.fu?.texts ?? [];
+  const fuTexts = [...(c.fu?.texts ?? []), nextTestsLine(c.fu)].filter(Boolean);
   return {
     chiefComplaint: sectionLines("cc", c, today).join("\n"),
     history: [...sectionLines("hx", c, today), ...customLines(c)].join("\n"),
@@ -168,7 +184,7 @@ export function legacyText(c: RxContentV2, today = todayIso()): LegacyText {
 function instructionsWithSteps(l: RxLine): string | undefined {
   const { then, rows } = rxStepRowsBn(l);
   const steps = rows.length ? [then.trim() && `${then.trim()},`, ...rows.map((r) => r.text)].filter(Boolean).join(" ") : "";
-  return [l.note?.trim(), steps].filter(Boolean).join("; ") || undefined;
+  return [l.note?.trim(), steps, supplyBn(l)].filter(Boolean).join("; ") || undefined;
 }
 
 /** A medication line in the sign API's shape. */
@@ -211,6 +227,12 @@ function vitalsLine(c: RxContentV2, today = todayIso()): string {
   return formatSection("oe", c, today)[0]?.lines[0]?.index === VITALS_LINE_INDEX ? sectionLines("oe", c, today)[0] : "";
 }
 
+/** A vital as a number for the patient line; nothing when it was not measured or is not a plain number. */
+const measured = (v: string | undefined): number | undefined => {
+  const n = Number(v?.trim() || NaN);
+  return n > 0 ? n : undefined;
+};
+
 /** The print payload: the same data the print profile renderer and classic pad read. */
 export function printData(opts: {
   content: RxContentV2;
@@ -235,6 +257,7 @@ export function printData(opts: {
       dose: p.dose,
       frequency: p.timing,
       duration: p.duration,
+      quantity: supplyBn(l),
       instruction: l.note ?? "",
       instructionBn: l.note ?? "",
       hl: l.hl,
@@ -261,6 +284,7 @@ export function printData(opts: {
     diagrams: figures(c),
     investigations: t.investigations,
     followUp: t.followUpDate,
+    nextTests: nextTestsLine(c.fu),
     // The doctor's own list sections: "Item, note", split again by the print profile.
     custom: Object.fromEntries(
       Object.entries(c.custom ?? {}).map(([id, items]) => [id, items.map((it) => (it.note?.trim() ? `${it.label}, ${it.note.trim()}` : it.label))]),
@@ -274,6 +298,9 @@ export function printData(opts: {
     // Paper size stored on the chamber (set in the admin panel).
     paper: opts.chamber?.paperDefault === "a4" ? "a4" : "a5",
   });
+  // Measured at this visit first; the patient's record only fills what was not.
+  payload.patient.weightKg = measured(c.oe.vitals.weight) ?? payload.patient.weightKg;
+  payload.patient.heightCm = measured(c.oe.vitals.height) ?? payload.patient.heightCm;
   if (!opts.saved) {
     // Not saved yet: no verify code or QR, and no "signed" status.
     payload.rx.status = "draft";

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { connectPrinter, getPrinter, slipHtml, toEscPos, wrapText } from "../../../shared/pos-printer.mjs";
-import { receiptLines, storedReceiptLines, type Visit } from "../../../shared/receipt.mjs";
+import { connectPrinter, dither, getPrinter, slipHtml, slipText, toEscPos, wrapText } from "../../../shared/pos-printer.mjs";
+import { loadDesign, receiptLines, storedReceiptLines, type Visit } from "../../../shared/receipt.mjs";
 
 const picture = (w: number, h: number, black: [number, number][]) => {
   const px = new Uint8ClampedArray(w * h * 4).fill(255);
@@ -48,7 +48,7 @@ const paid = { invoiceNo: "VF-1", status: "ISSUED", feeBdt: 800, tenderedBdt: 10
 test("an unpaid visit never prints as a receipt", () => {
   const t = text(visit);
   assert.ok(t.includes("VISIT FEE SLIP") && t.includes("NOT PAID") && t.includes("This is not a receipt."));
-  assert.ok(t.includes("Discount: -200 Tk") && t.includes("To pay: 800 Tk") && t.includes("Age / sex: 0y / F"));
+  assert.ok(t.includes("Discount: -200 Tk") && t.includes("To pay: 800 Tk") && t.includes("Age / sex: 0 y / F"));
   assert.ok(!t.some((x) => /^PAID|MONEY RECEIPT|Received by/.test(x)));
 });
 
@@ -59,6 +59,48 @@ test("a paid visit prints what was taken; a void one says so", () => {
   assert.ok(!text({ ...visit, receipt: { ...paid, feeBdt: 500 } }).some((x) => x.startsWith("Discount")));
   const v = text({ ...visit, receipt: { ...paid, status: "VOID", voidReason: "Wrong fee" } });
   assert.ok(v.includes("VOID: Wrong fee") && v.includes("This is not a receipt.") && !v.includes("Paid: 800 Tk"));
+});
+
+test("a design changes the look, never what makes it a receipt", () => {
+  const logo = "data:image/png;base64,iVBORw0KGgo=";
+  const v = { ...visit, receipt: paid };
+  const design = { logo, title: "Cash memo", header: "Heart specialist\nFri closed", footer: "আবার আসবেন", hide: ["chamberName", "address", "serial", "age", "phone", "doctor", "bmdc", "cash", "collectedBy", "time"] } as const;
+  const lines = receiptLines(v, { ...design, hide: [...design.hide] });
+  assert.equal(lines[0].image, logo);
+  assert.equal(slipText(lines), "Heart specialist. Fri closed. Cash memo. PAID. Receipt no: VF-1. Visit: 30/12/2026. Patient: Rahima. Visit fee: 1,000 Tk. Discount: -200 Tk. Paid: 800 Tk. আবার আসবেন");
+  // The name stays without a logo in its place, and an unpaid slip keeps its warning.
+  const plain = slipText(receiptLines(visit, { title: "Cash memo", footer: "Bye", hide: ["chamberName"] }));
+  assert.ok(plain.startsWith("Green <Life>") && plain.includes("VISIT FEE SLIP") && plain.endsWith("This is not a receipt.") && !plain.includes("Bye"));
+  assert.deepEqual(receiptLines(v, {}), receiptLines(v));
+});
+
+test("only a picture held in the slip is printed", () => {
+  assert.ok(slipHtml([{ image: "data:image/png;base64,iVBORw0KGgo=", width: 0.5 }], "80").includes("max-width:50%"));
+  for (const image of ["https://x.test/a.png", 'data:image/png;base64,AA" onerror="x']) assert.ok(!slipHtml([{ image, width: 0.5 }], "80").includes("<img"));
+});
+
+test("greys become as many black dots as they are dark", () => {
+  const px = new Uint8ClampedArray(20 * 20 * 4).fill(64);
+  for (let i = 3; i < px.length; i += 4) px[i] = 255;
+  dither(px, 20, 20);
+  const black = px.filter((v, i) => i % 4 === 0 && v === 0).length;
+  assert.ok(black > 280 && black < 320, String(black));
+});
+
+test("without an answer the design used last prints", async () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+  const down = () => Promise.reject(new Error("offline"));
+  try {
+    assert.deepEqual(await loadDesign(down, "c", "d"), {});
+    assert.deepEqual(await loadDesign(async () => ({ title: "Memo" }), "c", "d"), { title: "Memo" });
+    assert.deepEqual(await loadDesign(down, "c", "d"), { title: "Memo" });
+    assert.deepEqual(await loadDesign(down, "other", "d"), {});
+  } finally {
+    if (was) Object.defineProperty(globalThis, "localStorage", was);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 test("the printed page escapes names and fits its paper", () => {

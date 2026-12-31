@@ -91,7 +91,7 @@ function downloadTextPdf(rx, paper) {
   line(`Patient: ${rx.patient?.name || "—"}`, { size: 11, bold: true });
   line(
     [
-      rx.patient?.ageYears != null ? `${rx.patient.ageYears} yrs` : null,
+      rx.patient?.ageText || rx.patient?.ageYears != null ? rx.patient.ageText || `${rx.patient.ageYears} yrs` : null,
       rx.patient?.sex || null,
       rx.patient?.phone || null,
     ]

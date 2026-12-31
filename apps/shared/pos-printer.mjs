@@ -68,6 +68,44 @@ export function wrapText(text, max, measure) {
   return out;
 }
 
+/** Greys as dots of black and white (Floyd-Steinberg), in place, for printers that know no grey. */
+export function dither(px, width, height) {
+  const grey = new Float32Array(width * height);
+  for (let i = 0; i < grey.length; i++) {
+    const a = px[i * 4 + 3] / 255;
+    grey[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) * a + 255 * (1 - a);
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const v = grey[i] < 128 ? 0 : 255;
+      const off = grey[i] - v;
+      px.set([v, v, v, 255], i * 4);
+      if (x + 1 < width) grey[i + 1] += (off * 7) / 16;
+      if (y + 1 < height) {
+        if (x > 0) grey[i + width - 1] += (off * 3) / 16;
+        grey[i + width] += (off * 5) / 16;
+        if (x + 1 < width) grey[i + width + 1] += off / 16;
+      }
+    }
+  }
+}
+
+/** A slip as words, for screen readers. */
+export const slipText = (lines) =>
+  lines.map((l) => l.text ?? (l.left != null ? `${l.left}: ${l.right}` : "")).filter(Boolean).join(". ");
+
+/** Only pictures held in the slip itself: nothing is fetched while printing. */
+const isPicture = (src) => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(src);
+
+async function loadPicture(src) {
+  if (!isPicture(src)) return null;
+  const img = new Image();
+  img.src = src;
+  // A broken logo must not stop a receipt.
+  return img.decode().then(() => img, () => null);
+}
+
 /** The slip drawn black on white at the printer's own dots. Also the preview: what shows is what prints. */
 export async function drawSlip(lines, paper) {
   const width = DOTS[paper] ?? DOTS[80];
@@ -78,6 +116,9 @@ export async function drawSlip(lines, paper) {
   const words = lines.map((l) => [l.text, l.left, l.right].filter(Boolean).join(" ")).join(" ");
   await Promise.all([400, 700].map((w) => document.fonts?.load(`${w} ${base}px ${FONT}`, words).catch(() => undefined)));
 
+  const pictures = new Map();
+  for (const l of lines) if (l.image) pictures.set(l, await loadPicture(l.image));
+
   /** First measures, then draws at the final height. */
   const lay = (draw) => {
     let y = 4;
@@ -85,6 +126,23 @@ export async function drawSlip(lines, paper) {
       if (l.rule) {
         if (draw) for (let x = 0; x < width; x += 10) ctx.fillRect(x, y + 7, 6, 2);
         y += 16;
+        continue;
+      }
+      if (l.image) {
+        const img = pictures.get(l);
+        if (!img) continue;
+        // No taller than half the paper's width: a logo, not a page.
+        const k = Math.min((width * l.width) / img.naturalWidth, (width * 0.5) / img.naturalHeight);
+        const w = Math.max(1, Math.round(img.naturalWidth * k));
+        const h = Math.max(1, Math.round(img.naturalHeight * k));
+        if (draw) {
+          const x = Math.round((width - w) / 2);
+          ctx.drawImage(img, x, y, w, h);
+          const part = ctx.getImageData(x, y, w, h);
+          dither(part.data, w, h);
+          ctx.putImageData(part, x, y);
+        }
+        y += h + 6;
         continue;
       }
       ctx.font = font(l);
@@ -364,6 +422,7 @@ export function slipHtml(lines, paper, title = "Receipt") {
   const body = lines
     .map((l) => {
       if (l.rule) return "<hr>";
+      if (l.image) return isPicture(l.image) ? `<p><img alt="" src="${l.image}" style="max-width:${Math.round(l.width * 100)}%"></p>` : "";
       const style = ` style="${l.bold ? "font-weight:700;" : ""}${l.size ? `font-size:${l.size}em;` : ""}${l.align ? `text-align:${esc(l.align)};` : ""}"`;
       return l.text != null ? `<p class="${l.box ? "box" : ""}"${style}>${esc(l.text)}</p>` : `<div${style}><span>${esc(l.left)}</span><span>${esc(l.right)}</span></div>`;
     })
@@ -372,6 +431,7 @@ export function slipHtml(lines, paper, title = "Receipt") {
 *{box-sizing:border-box}
 @page{margin:${roll ? "0" : "15mm"}}
 body{width:${paper === "58" ? "48mm" : paper === "80" ? "72mm" : "110mm"};margin:${roll ? "2mm auto" : "0"};color:#000;background:#fff;font:${paper === "58" ? "9pt" : "10pt"}/1.35 ${FONT.replace(/"/g, "'")}}
+img{max-height:${paper === "58" ? "24mm" : "36mm"};vertical-align:top;margin-bottom:1mm}
 p{margin:0;text-align:center;overflow-wrap:anywhere}
 .box{margin:1mm 0;padding:1mm;border:1px solid #000}
 div{display:flex;justify-content:space-between;gap:3mm}
@@ -390,6 +450,7 @@ async function printPage(html, paper) {
   doc.write(html);
   doc.close();
   await doc.fonts?.ready;
+  await Promise.all([...doc.images].map((i) => i.decode().catch(() => undefined)));
   await sleep(100);
   if (paper !== "a4") {
     // One page exactly as long as the slip, so the roll stops there.
@@ -402,6 +463,9 @@ async function printPage(html, paper) {
   frame.contentWindow.focus();
   frame.contentWindow.print();
 }
+
+/** Prints a whole page of its own (stickers) with the print dialog; the page sets its paper size itself. */
+export const printHtml = (html) => printPage(html, "a4");
 
 /** Prints a slip the way this device is set up to. */
 export async function printSlip(lines, title) {

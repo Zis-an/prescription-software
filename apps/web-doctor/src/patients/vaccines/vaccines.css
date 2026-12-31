@@ -1,0 +1,94 @@
+/* Immunisation record, a tab of the patient page. */
+
+.vc {
+  display: grid;
+  gap: 14px;
+}
+
+.vc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vc-note {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--brand-soft);
+}
+
+.vc-visit h2 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+
+.vc-visit ul {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.vc-visit li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 130px;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.vc-visit .is-given .vc-state {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.vc-visit .is-now .vc-state {
+  font-weight: 600;
+}
+
+.vc-visit .is-late .vc-state {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.vc-visit .is-next .vc-state,
+.vc-visit .is-waits .vc-state,
+.vc-visit .is-open .vc-state {
+  color: var(--muted);
+}
+
+.vc-act {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.vc-check {
+  display: flex;
+  align-self: end;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+}
+
+.vc-vial {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.vc-vial strong {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 720px) {
+  .vc-visit li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .vc-name {
+    grid-column: 1 / -1;
+  }
+}

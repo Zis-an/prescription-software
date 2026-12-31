@@ -1,5 +1,6 @@
 /** PadRender print bridge — same contract as clinical-os-doctor/pad-print.js */
 
+import { ageText, todayBd, type Aged } from "../../../shared/age.mjs";
 import { loadDoctorSignature } from "./doctorSignature";
 import {
   formatDurationDays,
@@ -41,6 +42,8 @@ type PadCtx = {
     flag?: string | null;
   }>;
   followUp?: string;
+  /** Tests to bring to the follow-up; also the last line of `adviceBn`, for readers without this. */
+  nextTests?: string;
   /** Print profiles: lines of the doctor's own list sections by section id ("Item, note"). */
   custom?: Record<string, string[]>;
   chamber?: Record<string, unknown> | null;
@@ -213,6 +216,7 @@ export function buildPayload(ctx: PadCtx) {
       status: "signed",
       authoredOn,
       followUpDate: followUp || "",
+      nextTests: ctx.nextTests ?? "",
       diagnosis: diagnosis || "",
       chiefComplaint: complaint || "",
       clinicalHistory: clinicalHistory || "",
@@ -256,13 +260,18 @@ export function buildPayload(ctx: PadCtx) {
       displayId: patientCode(Number(patient?.patientNo) || null) || shortPatientDisplayId(patient?.id),
       name: String(patient?.name || ""),
       ageYears: patient?.ageYears,
+      /** The age on the day of the prescription: "35 y", "5 m". */
+      ageText: ageText(patient as Aged | null, todayBd(Date.parse(authoredOn) || undefined)),
       sex: String(patient?.sex || ""),
       weightKg: patient?.weightKg,
       heightCm: patient?.heightCm,
       phone: String(patient?.phone || ""),
       address: String(patient?.address || ""),
+      guardian: patient?.kinName ? [patient.kinRelation, patient.kinName].filter(Boolean).join(": ") : "",
+      occupation: String(patient?.occupation || ""),
       bloodGroup: String(patient?.bloodGroup || ""),
-      dob: String(patient?.dateOfBirth || patient?.dob || ""),
+      // Only a real date of birth: one worked out from an age is not printed as a fact.
+      dob: patient?.birthDate && patient.birthPrecision === "exact" ? String(patient.birthDate) : "",
       allergies: Array.isArray(patient?.allergies)
         ? (patient!.allergies as string[]).join(", ")
         : String(patient?.allergies || ""),
@@ -288,7 +297,8 @@ export function buildPayload(ctx: PadCtx) {
         duration: m.durationDays
           ? formatDurationDays(m.durationDays, loc)
           : String(m.duration || ""),
-        quantity: "",
+        /** The total to buy: "মোট ১৫ টি". */
+        quantity: String(m.quantity || ""),
         instruction: String(m.instruction || ""),
         instructionBn: String(m.instructionBn || ""),
         /** Highlight colours of the name and the remarks. */

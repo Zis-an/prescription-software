@@ -22,7 +22,7 @@ export async function confirmSameGenericAdds(existing: RxLine[], incoming: RxLin
     .map((l) => [describe(l), rxSigBn(l)].filter(Boolean).join("  —  "));
   const adding = clashes.map(describe);
   return getDialog().confirm(
-    `${names} is already added:\n${before.join("\n")}\n\nThis group adds:\n${adding.join("\n")}\n\nDo you want to add anyway?`,
+    `${names} is already added:\n${before.join("\n")}\n\nThis template adds:\n${adding.join("\n")}\n\nDo you want to add anyway?`,
     { title: `Same generic: ${names}`, confirmText: "Add anyway", cancelText: "Don't add", focusCancel: true },
   );
 }
