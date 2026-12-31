@@ -7,14 +7,23 @@ export type VoiceClientAction =
       duration: string;
       blank?: boolean;
     }
-  | { type: "add_rx_item"; section: string; text: string; history?: string; meal?: string }
+  | { type: "add_rx_item"; section: string; text: string; texts?: string[]; history?: string; meal?: string }
+  | { type: "remove_rx_item"; section?: string; text?: string; last?: boolean }
+  | { type: "edit_rx_item"; section?: string; text: string; next: string }
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
   | { type: "switch_chamber"; chamberId: string }
   | { type: "open_rx"; patientId: string };
 
 export type VoiceActResult = { ok: boolean; reply?: string };
-export type VoiceContext = { chamberId?: string | null; patientId?: string | null; editor?: boolean };
+export type VoicePadHint = { id: string; title: string };
+export type VoiceContext = {
+  chamberId?: string | null;
+  patientId?: string | null;
+  editor?: boolean;
+  lists?: VoicePadHint[];
+  forms?: VoicePadHint[];
+};
 
 export function toBase64(bytes: Uint8Array): string;
 export function encodeWav(samples: Float32Array, rate: number): Uint8Array;

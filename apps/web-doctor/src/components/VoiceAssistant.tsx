@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { mountVoiceAssistant, type VoiceActResult, type VoiceClientAction, type VoiceContext } from "../../../shared/voice-assistant.mjs";
 import { activeChamberId, getPatient, request } from "../api/client";
 import { handOff } from "../editor/visit/handoff";
+import { voicePadHints } from "../editor/visit/voicePad";
 import { useAuth } from "../lib/auth";
 import { refreshQueue } from "../queue/store";
 
@@ -19,7 +20,12 @@ export function linkVoiceEditor(link: EditorLink): () => void {
 
 function context(): VoiceContext {
   if (editor) return editor.context();
-  return { chamberId: activeChamberId(), patientId: /\/patients\/([^/?#]+)/.exec(window.location.pathname + window.location.hash)?.[1] };
+  const chamberId = activeChamberId();
+  return {
+    chamberId,
+    patientId: /\/patients\/([^/?#]+)/.exec(window.location.pathname + window.location.hash)?.[1],
+    ...voicePadHints({ chamberId }),
+  };
 }
 
 async function waitForEditor() {
@@ -70,7 +76,7 @@ export function VoiceAssistant() {
           nav.current("/rx-editor", { state: { voiceRx: patient.id } });
           return { ok: true };
         }
-        if (a.type === "add_medicine" || a.type === "add_rx_item" || a.type === "sign_print") {
+        if (a.type === "add_medicine" || a.type === "add_rx_item" || a.type === "remove_rx_item" || a.type === "edit_rx_item" || a.type === "sign_print") {
           let link = editor;
           if (!link) {
             nav.current("/rx-editor");

@@ -13,7 +13,7 @@ export const commandsFor = (role: VoiceRole) => COMMANDS.filter((c) => c.roles.i
 export const commandFor = (role: VoiceRole, code: unknown) => commandsFor(role).find((c) => c.code === code) ?? null;
 
 /** Done by the doctor's open prescription editor, with its own safety checks. */
-export const EDITOR_COMMANDS = new Set(["add_medicine", "add_rx_item", "sign_print"]);
+export const EDITOR_COMMANDS = new Set(["add_medicine", "add_rx_item", "remove_rx_item", "edit_rx_item", "sign_print"]);
 
 /** Shown wherever the assistant is in use. */
 export const CREDITS = [

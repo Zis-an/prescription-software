@@ -291,7 +291,22 @@ export function mountVoiceAssistant(o) {
   // one exchange
   async function ask(input, wake) {
     const c = o.context?.() ?? {};
-    const ctx = { ...(UUID.test(c.chamberId || "") ? { chamberId: c.chamberId } : {}), ...(UUID.test(c.patientId || "") ? { patientId: c.patientId } : {}), ...(c.editor ? { editor: true } : {}) };
+    const names = (rows, max) =>
+      Array.isArray(rows)
+        ? rows
+            .filter((x) => x && typeof x.id === "string" && typeof x.title === "string" && x.id.trim() && x.title.trim())
+            .slice(0, max)
+            .map((x) => ({ id: x.id.trim().slice(0, 48), title: x.title.trim().slice(0, 80) }))
+        : [];
+    const lists = names(c.lists, 24);
+    const forms = names(c.forms, 32);
+    const ctx = {
+      ...(UUID.test(c.chamberId || "") ? { chamberId: c.chamberId } : {}),
+      ...(UUID.test(c.patientId || "") ? { patientId: c.patientId } : {}),
+      ...(c.editor ? { editor: true } : {}),
+      ...(lists.length ? { lists } : {}),
+      ...(forms.length ? { forms } : {}),
+    };
     if (!local) return post("/voice/turn", { ...ctx, ...input, ...(wake ? { wake: true } : {}) });
     let body = { ...ctx, ...input, engine: "local" };
     if (input.audio) {
@@ -376,7 +391,7 @@ export function mountVoiceAssistant(o) {
         e.preventDefault();
         const meant = inp.value.trim();
         if (!meant || meant === last.heard) return;
-        if (last.code !== "add_medicine" && last.code !== "add_rx_item") await post("/voice/teach", { heard: last.heard, meant }).catch(() => {});
+        if (last.code !== "add_medicine" && last.code !== "add_rx_item" && last.code !== "remove_rx_item" && last.code !== "edit_rx_item") await post("/voice/teach", { heard: last.heard, meant }).catch(() => {});
         byVoice = false;
         void turn({ text: meant });
       });
@@ -384,7 +399,7 @@ export function mountVoiceAssistant(o) {
       inp.focus();
     };
     if (last.heard && (last.status === "unknown" || (last.status === "done" && last.turn))) {
-      if (last.code !== "add_medicine" && last.code !== "add_rx_item") box.append(btn(last.status === "unknown" ? "কী চেয়েছিলেন শিখিয়ে দিন" : "ভুল বুঝেছে?", pick, "link"));
+      if (last.code !== "add_medicine" && last.code !== "add_rx_item" && last.code !== "remove_rx_item" && last.code !== "edit_rx_item") box.append(btn(last.status === "unknown" ? "কী চেয়েছিলেন শিখিয়ে দিন" : "ভুল বুঝেছে?", pick, "link"));
       box.append(btn("শোনা কথা ঠিক করুন", fix, "link"));
     }
     return box;

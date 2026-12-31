@@ -12,7 +12,9 @@ export type Plan = { code: string; data: Record<string, Json> };
 export type ClientAction =
   /** `blank`: a dose was said that could not be written faithfully, so the doctor fills it in. */
   | { type: "add_medicine"; med: Med; dose: string; timing: string; duration: string; blank?: boolean }
-  | { type: "add_rx_item"; section: string; text: string; history?: string; meal?: string }
+  | { type: "add_rx_item"; section: string; text: string; texts?: string[]; history?: string; meal?: string }
+  | { type: "remove_rx_item"; section?: string; text?: string; last?: boolean }
+  | { type: "edit_rx_item"; section?: string; text: string; next: string }
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
   | { type: "switch_chamber"; chamberId: string }
@@ -34,6 +36,7 @@ export type Ctx = {
   /** The patient open on screen, else the one last talked about. */
   focus: string | null;
   editor: boolean;
+  pad?: B.PadHint;
   slots: Slots;
   /** Choices already made in this exchange: patient id, medicine id. */
   picked: Record<string, string>;
@@ -394,17 +397,45 @@ const HANDLERS: Record<string, Handler> = {
 
   async add_rx_item(c) {
     if (!c.slots.section) ask("section", "কোন সেকশনে যোগ করব? যেমন অ্যাডভাইস, চিফ কমপ্লেইন বা হিস্টরি।");
-    const line = (c.slots.text || "").trim();
-    if (!line) ask("text", "কী যোগ করব?");
-    const title = B.rxSectionTitle(c.slots.section);
-    return say(`${title} এ যোগ করেছি।`, {
+    const texts = (c.slots.text || "").split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    if (!texts.length) ask("text", "কী যোগ করব?");
+    const title = B.rxSectionTitle(c.slots.section, c.pad);
+    const line = texts[0];
+    return say(texts.length > 1 ? `${title} এ ${B.bn(texts.length)}টি লাইন যোগ করেছি।` : `${title} এ যোগ করেছি।`, {
       client: {
         type: "add_rx_item",
         section: c.slots.section,
         text: line,
+        ...(texts.length > 1 ? { texts } : {}),
         ...(c.slots.history ? { history: c.slots.history } : {}),
         ...(c.slots.meal ? { meal: c.slots.meal } : {}),
       },
+    });
+  },
+
+  async remove_rx_item(c) {
+    const last = c.slots.last === "yes";
+    const line = (c.slots.text || "").trim();
+    if (!last && !line && !c.slots.section) ask("text", "কোন লাইন সরাব?");
+    const title = c.slots.section ? B.rxSectionTitle(c.slots.section, c.pad) : "";
+    const reply = last ? "শেষে যে লাইন যোগ হয়েছিল, সেটা সরিয়েছি।" : line ? `${line} সরিয়েছি।` : `${title} এর লাইন সরিয়েছি।`;
+    return say(reply, {
+      client: {
+        type: "remove_rx_item",
+        ...(c.slots.section ? { section: c.slots.section } : {}),
+        ...(line ? { text: line } : {}),
+        ...(last ? { last: true } : {}),
+      },
+    });
+  },
+
+  async edit_rx_item(c) {
+    const old = (c.slots.text || "").trim();
+    const next = (c.slots.next || "").trim();
+    if (!old) ask("text", "কোন লাইন বদলাব?");
+    if (!next) ask("next", "নতুন করে কী লিখব?");
+    return say("লাইনটি বদলেছি।", {
+      client: { type: "edit_rx_item", text: old, next, ...(c.slots.section ? { section: c.slots.section } : {}) },
     });
   },
 

@@ -140,7 +140,7 @@ function amountIn(text: string): number | null {
 }
 
 /** The model's fields, corrected by the words said. */
-export function ground(code: string, fields: string[], text: string, model: Slots): Slots {
+export function ground(code: string, fields: string[], text: string, model: Slots, pad?: B.PadHint): Slots {
   const out: Slots = {};
   for (const k of fields) if (model[k] && !/^(null|none|n\/a|unknown|undefined|-)$/i.test(model[k])) out[k] = model[k];
   const set = (k: string, v: string | number | null | undefined) => {
@@ -164,12 +164,30 @@ export function ground(code: string, fields: string[], text: string, model: Slot
     return out;
   }
   if (code === "add_rx_item") {
-    const got = B.rxAddIn(text);
+    const got = B.rxAddIn(text, pad);
     if (got) {
       set("section", got.section);
       if (got.text) set("text", got.text);
       if (got.history) set("history", got.history);
       if (got.meal) set("meal", got.meal);
+    }
+    return out;
+  }
+  if (code === "remove_rx_item") {
+    const got = B.rxRemoveIn(text, pad);
+    if (got) {
+      if (got.section) set("section", got.section);
+      if (got.text) set("text", got.text);
+      if (got.last) set("last", "yes");
+    }
+    return out;
+  }
+  if (code === "edit_rx_item") {
+    const got = B.rxEditIn(text, pad);
+    if (got) {
+      if (got.section) set("section", got.section);
+      if (got.text) set("text", got.text);
+      if (got.next) set("next", got.next);
     }
     return out;
   }

@@ -28,6 +28,8 @@ export type Input = {
   chamberId?: string | null;
   patientId?: string | null;
   editor?: boolean;
+  lists?: { id: string; title: string }[];
+  forms?: { id: string; title: string }[];
   /** A button instead of speech. */
   press?: { turn: string; answer: "yes" | "no" | "cancel" | string };
 };
@@ -96,8 +98,13 @@ export class Conversation {
 
   async handle(input: Input): Promise<Reply> {
     [this.mem, this.talk] = await Promise.all([this.d.memory.list(this.who.id), this.d.talks.get(this.who.id).then((t) => t ?? {})]);
-    const heard = B.stripWake(input.text.trim().slice(0, 400));
-    const text = this.fixed(heard);
+    const heard = B.hearFix(B.stripWake(input.text.trim().slice(0, 400)));
+    let text = this.fixed(heard);
+    const padTalk = this.who.role === "doctor" && !!(B.rxSectionOf(text, { lists: input.lists, forms: input.forms }) || B.rxRemoveIn(text, { lists: input.lists, forms: input.forms }) || B.rxEditIn(text, { lists: input.lists, forms: input.forms }));
+    if (this.who.role === "doctor" && !padTalk) {
+      const brands = await this.d.brands().catch(() => [] as string[]);
+      text = B.repairBrands(text, brands);
+    }
     const pending = this.talk.pending && this.now() - this.talk.pending.turn.at < PENDING_MS ? this.talk.pending : undefined;
     this.talk.pending = undefined;
 
@@ -256,7 +263,8 @@ export class Conversation {
     let source: Reply["source"] = "model";
     let shape: string | undefined;
 
-    const panel = this.who.role === "doctor" ? B.doctorPanel(text) : null;
+    const pad = { lists: input.lists, forms: input.forms };
+    const panel = this.who.role === "doctor" ? B.doctorPanel(text, pad) : null;
     if (panel && "refuse" in panel) return reply("done", heard, panel.refuse);
     const example = commandsFor(this.who.role).find((c) => c.examples.some((e) => B.fold(B.norm(e)) === B.fold(B.norm(text))));
     if (panel && "code" in panel && this.cmd(panel.code)) {
@@ -285,7 +293,7 @@ export class Conversation {
       }
     }
     if (!cmd) return this.unknown(text, heard);
-    slots = ground(cmd.code, cmd.slots, text, slots);
+    slots = ground(cmd.code, cmd.slots, text, slots, { lists: input.lists, forms: input.forms });
 
     const turn: Turn = { id: randomUUID(), code: cmd.code, shape: shape ?? (await this.shape(cmd, text, slots)), heard: text, slots, picked: {}, learned: 0, at: this.now() };
     const missed = this.talk.missed;
@@ -316,7 +324,7 @@ export class Conversation {
   private async shape(cmd: VoiceCommand | null, text: string, slots: Slots): Promise<string | null> {
     const names = [slots.patient, slots.person, slots.chamber].map((s) => B.fullName(B.cleanName(s), text)).filter(Boolean);
     const things = [slots.test].filter(Boolean) as string[];
-    if (cmd?.code === "add_medicine" || cmd?.code === "add_rx_item") return null; // clinical lines: nothing safe or useful to keep
+    if (cmd?.code === "add_medicine" || cmd?.code === "add_rx_item" || cmd?.code === "remove_rx_item" || cmd?.code === "edit_rx_item") return null; // clinical lines: nothing safe or useful to keep
     let shape = shapeOf(text, { names, things });
     if (names.length && !shape.includes(NAME)) return null;
     const hidden = await this.strayNames(shape);
@@ -364,6 +372,7 @@ export class Conversation {
       chamberId: input.chamberId || null,
       focus: input.editor ? input.patientId || null : input.patientId || recent,
       editor: !!input.editor && this.who.role === "doctor",
+      pad: { lists: input.lists, forms: input.forms },
       slots: turn.slots, picked: { ...turn.picked },
       patients: this.patients, patient: this.d.patient, brands: this.d.brands,
       habit: async (key) => this.of("habit").find((h) => h.key === key)?.value ?? null,

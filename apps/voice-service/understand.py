@@ -43,10 +43,12 @@ FIELDS = {
     "page": "doctor page id: rx, queue, appointments, patients, reports, library, print_profiles, assistants, chambers, accounts, profile, billing, my_items, queue_setup",
     "chamber": "chamber name as spoken, without the word চেম্বার. Empty if no name was said",
     "query": "library search words, without the word লাইব্রেরি",
-    "section": "prescription pad section id: cc, hx, oe, inv, dx, plan, adv, fu, physio, diet, glass, rx",
-    "text": "the exact line to write on the prescription, without the command words or section name",
+    "section": "prescription pad section id: cc, hx, oe, inv, dx, plan, adv, fu, physio, diet, glass, rx, or form:<id> or custom:<id>",
+    "text": "the exact line to write, remove or change on the prescription, without the command words or section name. Several lines may be joined with a newline",
     "history": "history subtype: medical, surgical, drug, allergy, family, personal, investigation, other",
     "meal": "diet meal: early, breakfast, midmorning, lunch, afternoon, dinner, bedtime",
+    "next": "the new wording when a pad line is being changed",
+    "last": "yes when the doctor asked to take back the last line the assistant added",
 }
 ENUMS = {
     "role": ["doctor", "assistant", "all"],

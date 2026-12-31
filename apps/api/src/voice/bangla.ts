@@ -518,6 +518,67 @@ export function stripWake(text: string): string {
   return m ? raw.slice(m[0].length).trim() : raw.trim();
 }
 
+const HEAR: [RegExp, string][] = [
+  [/\b(?:advaice|advais|edvice|advyce)\b/gi, "Advice"],
+  [/এডভাইজ|এডভাইস|অ্যাডভাইজ|অ্যাডভাইস|অ্যাডভাইচ/g, "অ্যাডভাইস"],
+  [/চিফ\s*কমপ্লেন(?:ট|্ট)?|চিপ\s*কমপ্লেইন|চিফ\s*কমপ্লেন|চিফকমপ্লেইন/g, "চিফ কমপ্লেইন"],
+  [/হিস্টোরি|হিস্ট্রি|হিস্টোরির/g, "হিস্টরি"],
+  [/ডায়াগনসিস|ডায়াগনোসিস|ডাইগনোসিস/g, "ডায়াগনোসিস"],
+  [/ইনভেস্টিগেসন|ইনভেস্টিগেশন|ইনভেস্টিগেইশন/g, "ইনভেস্টিগেশন"],
+  [/রাইট\s*এডিটর|আরএক্স\s*এডিটর|আর\s*এক্স\s*এডিটর/g, "Rx Editor"],
+  [/\b(?:picturs|picures|picturs)\b/gi, "Pictures"],
+  [/পিকচার্স|পিকচারস|পিকচর/g, "পিকচার"],
+  [/নপা(?!\p{L})/gu, "নাপা"],
+  [/সিকলো|সিক্লো|সেক্লো/g, "সেকলো"],
+  [/সার্জেল|সারজেল/g, "সার্জেল"],
+  [/ফেকসো|ফেক্সো/g, "ফেক্সো"],
+  [/মোনাস|মোনাশ/g, "মোনাস"],
+];
+
+/** Common hearing mistakes in section names and a few medicine brands. Quoted lines stay as spoken. */
+export function hearFix(text: string): string {
+  const raw = String(text ?? "");
+  const quotes: string[] = [];
+  const held = raw.replace(/["'“”‘’«»][^"'“”‘’«»]+["'“”‘’«»]/g, (q) => {
+    quotes.push(q);
+    return `\u0000${quotes.length - 1}\u0000`;
+  });
+  let t = held;
+  for (const [re, to] of HEAR) t = t.replace(re, to);
+  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => quotes[Number(i)] ?? "");
+}
+
+const BRAND_HOLD = set(
+  "স্পন্দন add এড অ্যাড যোগ করো করুন দাও দিন লিখো section সেকশন সেকশনে advice অ্যাডভাইস চিফ কমপ্লেইন হিস্টরি ওষুধ ওষুধটি ট্যাবলেট ক্যাপসুল সিরাপ দিনে বার রাতে সকালে দুপুরে খাবার পরে আগে খালি পেটে সরাও সরিয়ে বাদ মুছে মুছো delete remove ডিলিট ডিলেট বদলাও বদলে ওটা শেষের চেম্বার কানের পর্দা লাল pictures পিকচার",
+);
+
+/** Pull a heard medicine name toward a known brand when only one brand is close. Quoted pad lines stay as spoken. */
+export function repairBrands(text: string, brands: string[]): string {
+  if (!brands.length) return text;
+  const lower = brands.map((b) => b.toLowerCase());
+  const quotes: string[] = [];
+  const held = String(text ?? "").replace(/["'“”‘’«»][^"'“”‘’«»]+["'“”‘’«»]/g, (q) => {
+    quotes.push(q);
+    return `\u0000${quotes.length - 1}\u0000`;
+  });
+  const fixed = held.replace(/[\p{L}\p{M}\p{N}]+/gu, (w) => {
+    const n = fold(norm(w));
+    if (n.length < 3 || BRAND_HOLD.has(n) || /^\d+$/.test(n)) return w;
+    const ranked = lower
+      .map((b, i) => ({ b: brands[i], s: drugScore(w, b) }))
+      .filter((x) => x.s >= 0.86)
+      .sort((a, b) => b.s - a.s);
+    if (!ranked.length) return w;
+    if (ranked[1] && ranked[1].s >= ranked[0].s - 0.04) return w;
+    const latinWord = /[a-z]/i.test(w);
+    if (!latinWord && ranked[0].s < 0.93) return w;
+    const canon = SPEECH_WORDS.get(ranked[0].b.toLowerCase().split(/\s+/)[0] ?? "") ?? ranked[0].b;
+    if (fold(norm(w)) === fold(norm(canon)) || latin(w) === ranked[0].b.toLowerCase()) return w;
+    return ranked[0].s >= 0.9 ? canon : w;
+  });
+  return fixed.replace(/\u0000(\d+)\u0000/g, (_, i) => quotes[Number(i)] ?? "");
+}
+
 const RX_WRITE = /এড|অ্যাড|\badd\b|যোগ|লিখ|দাও|দিন|রাখো|রাখুন|বসাও|ঢুকাও|\bwrite\b|\bput\b|করো|করুন/;
 const RX_QUOTE = /["'“”‘’«»]([^"'“”‘’«»]+)["'“”‘’«»]/;
 
@@ -564,34 +625,84 @@ const RX_DROP = [
   ...RX_SECTIONS.flatMap((s) => s.keys),
 ].sort((a, b) => b.length - a.length);
 const RX_SKIP = set(
-  "tab ট্যাব section সেকশন সেকশনে সেকশনের এর এ তে য় add এড অ্যাড যোগ করো করুন কর দাও দিন লিখো লিখে লিখুন রাখো রাখুন বসাও ঢুকাও একটা একটি লাইন করে দিয়ে প্রেসক্রিপশনে প্রেসক্রিপশনের প্রেসক্রিপশন write put",
+  "tab ট্যাব section সেকশন সেকশনে সেকশনের এর এ তে য় add এড অ্যাড যোগ করো করুন কর দাও দিন লিখো লিখে লিখুন রাখো রাখুন বসাও ঢুকাও একটা একটি লাইন করে দিয়ে প্রেসক্রিপশনে প্রেসক্রিপশনের প্রেসক্রিপশন write put থেকে সরাও সরিয়ে বাদ মুছে মুছো delete remove বদলাও বদলে পরিবর্তন কে",
 );
 
-export function rxSectionOf(text: string): { id: string; title: string } | null {
+export type PadHint = { lists?: { id: string; title: string }[]; forms?: { id: string; title: string }[] };
+
+/** Specialty form titles a doctor may name. Longer names are tried first. */
+export const RX_FORMS: { id: string; title: string; keys: string[] }[] = [
+  { id: "ent-exam", title: "ENT exam", keys: ["ent exam", "ইএনটি এক্সাম", "ইএনটি পরীক্ষা", "কানের পরীক্ষা"] },
+  { id: "gyne-exam", title: "Gynae exam", keys: ["gynae exam", "গাইনি এক্সাম", "গাইনি পরীক্ষা"] },
+  { id: "gyne-history", title: "Gynae & obstetric", keys: ["gynae history", "obstetric history", "গাইনি হিস্টরি"] },
+  { id: "breast-exam", title: "Breast exam", keys: ["breast exam", "ব্রেস্ট এক্সাম"] },
+  { id: "breast-history", title: "Breast history", keys: ["breast history", "ব্রেস্ট হিস্টরি"] },
+  { id: "eye-exam", title: "Eye exam", keys: ["eye exam", "চোখের পরীক্ষা", "আই এক্সাম"] },
+  { id: "eye-history", title: "Eye history", keys: ["eye history", "চোখের ইতিহাস"] },
+  { id: "oncology-exam", title: "Oncology exam", keys: ["oncology exam", "ক্যান্সার পরীক্ষা"] },
+  { id: "oncology-history", title: "Oncology history", keys: ["oncology history"] },
+  { id: "oncology-treatment", title: "Oncology treatment", keys: ["oncology treatment"] },
+  { id: "oncology-staging", title: "Cancer staging", keys: ["cancer staging"] },
+  { id: "cardiac-exam", title: "Systemic exam", keys: ["systemic exam", "cardiac exam", "কার্ডিয়াক এক্সাম"] },
+  { id: "cardiac-history", title: "Cardiac history", keys: ["cardiac history", "হার্টের ইতিহাস"] },
+  { id: "diabetes-exam", title: "Foot exam", keys: ["foot exam", "পায়ের পরীক্ষা"] },
+  { id: "diabetes-history", title: "Diabetes history", keys: ["diabetes history", "ডায়াবেটিস হিস্টরি"] },
+  { id: "endocrine-exam", title: "Growth and puberty", keys: ["endocrine exam", "growth and puberty"] },
+  { id: "endocrine-history", title: "Endocrine history", keys: ["endocrine history"] },
+  { id: "child-exam", title: "Child exam", keys: ["child exam", "শিশুর পরীক্ষা"] },
+  { id: "child-history", title: "Child history", keys: ["child history", "শিশুর ইতিহাস"] },
+  { id: "rheumatology-exam", title: "Joint exam", keys: ["joint exam", "জয়েন্ট এক্সাম"] },
+  { id: "vascular-exam", title: "Arterial exam", keys: ["arterial exam", "vascular exam"] },
+  { id: "surgery-exam", title: "Surgical exam", keys: ["surgical exam", "সার্জিক্যাল এক্সাম"] },
+  { id: "dental-chart", title: "Dental chart", keys: ["dental chart", "দাঁতের চার্ট"] },
+  { id: "exam-pictures", title: "Pictures", keys: ["exam pictures", "pictures", "পিকচার ফর্ম", "পিকচার"] },
+  { id: "diet-goals", title: "Diet goals", keys: ["diet goals", "ডায়েট গোল"] },
+];
+
+function namedHits(text: string, rows: { id: string; title: string; keys: string[] }[]): { id: string; title: string; n: number } | null {
   let best: { id: string; title: string; n: number } | null = null;
-  for (const s of RX_SECTIONS) {
+  for (const s of rows) {
     for (const key of s.keys) {
       if (!hasKey(text, key)) continue;
       if (!best || key.length > best.n) best = { id: s.id, title: s.title, n: key.length };
     }
   }
+  return best;
+}
+
+export function rxSectionOf(text: string, pad?: PadHint): { id: string; title: string } | null {
+  const lists = (pad?.lists ?? []).map((l) => ({ id: `custom:${l.id}`, title: l.title, keys: [l.title] }));
+  const forms = [
+    ...RX_FORMS,
+    ...(pad?.forms ?? []).map((f) => ({ id: `form:${f.id}`, title: f.title, keys: [f.title] })),
+  ];
+  const core = namedHits(text, RX_SECTIONS);
+  const custom = namedHits(text, lists);
+  const form = namedHits(text, forms.map((f) => ({ ...f, id: f.id.startsWith("form:") ? f.id : `form:${f.id}` })));
+  const best = [core, custom, form].filter((x): x is { id: string; title: string; n: number } => !!x).sort((a, b) => b.n - a.n)[0];
   return best ? { id: best.id, title: best.title } : null;
 }
 
-const RX_PHRASES = RX_DROP.map((p) => words(p)).filter((p) => p.length);
+const RX_PHRASES = [...RX_DROP, ...RX_FORMS.flatMap((f) => f.keys)].sort((a, b) => b.length - a.length).map((p) => words(p)).filter((p) => p.length);
 const bare = (w: string) => w.replace(/^[,،.।:;'‘’"“”]+|[,،.।:;'‘’"“”]+$/g, "");
 const sameWord = (said: string, key: string, last: boolean) => {
   const w = fold(norm(said)), k = fold(norm(key));
   return w === k || (last && k.length >= 4 && w.startsWith(k) && w.length - k.length <= 3);
 };
 
-function rxLineIn(text: string): string {
+function extraPhrases(pad?: PadHint) {
+  const extra = [...(pad?.lists ?? []).map((l) => l.title), ...(pad?.forms ?? []).map((f) => f.title)].sort((a, b) => b.length - a.length);
+  return extra.map((p) => words(p)).filter((p) => p.length);
+}
+
+function rxLineIn(text: string, pad?: PadHint): string {
   const quoted = RX_QUOTE.exec(text);
   if (quoted) return quoted[1].replace(/\s+/g, " ").trim();
+  const phrases = [...extraPhrases(pad), ...RX_PHRASES];
   const ws = text.split(/\s+/).map(bare).filter(Boolean);
   const kept: string[] = [];
   for (let i = 0; i < ws.length; ) {
-    const hit = RX_PHRASES.find((p) => p.length <= ws.length - i && p.every((k, j) => sameWord(ws[i + j], k, j === p.length - 1)));
+    const hit = phrases.find((p) => p.length <= ws.length - i && p.every((k, j) => sameWord(ws[i + j], k, j === p.length - 1)));
     if (hit) {
       i += hit.length;
       continue;
@@ -602,30 +713,108 @@ function rxLineIn(text: string): string {
   return kept.join(" ").trim();
 }
 
+function rxQuotes(text: string): string[] {
+  return [...text.matchAll(/["'“”‘’«»]([^"'“”‘’«»]+)["'“”‘’«»]/g)].map((m) => m[1].replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
+function splitLines(line: string): string[] {
+  const parts = line
+    .split(/\s*(?:।|\n|;)\s*/)
+    .flatMap((p) => {
+      const bits = p.split(/\s+(?:এবং|আর)\s+/);
+      return bits.length > 1 && bits.every((b) => b.trim().length >= 6) ? bits : [p];
+    })
+    .map((s) => s.replace(/\s+/g, " ").trim())
+    .filter((s) => s.length > 1);
+  return parts.length ? parts : line.trim() ? [line.trim()] : [];
+}
+
+function rxLinesIn(text: string, pad?: PadHint): string[] {
+  const quotes = rxQuotes(text);
+  if (quotes.length) return quotes;
+  return splitLines(rxLineIn(text, pad));
+}
+
 /** A request to write a line on the open prescription pad. */
-export function rxAddIn(text: string): { section: string; text: string; history?: string; meal?: string } | null {
+export function rxAddIn(text: string, pad?: PadHint): { section: string; text: string; history?: string; meal?: string } | null {
   const said = stripWake(text);
-  const section = rxSectionOf(said);
+  const section = rxSectionOf(said, pad);
   if (!section) return null;
   const quoted = RX_QUOTE.test(said);
   if (!quoted && !RX_WRITE.test(norm(said))) return null;
-  const line = rxLineIn(said);
-  const out: { section: string; text: string; history?: string; meal?: string } = { section: section.id, text: line };
+  const lines = rxLinesIn(said, pad);
+  const out: { section: string; text: string; history?: string; meal?: string } = { section: section.id, text: lines.join("\n") };
   if (section.id === "hx") out.history = HX_KIND.find(([re]) => re.test(norm(said)))?.[1] ?? "medical";
   if (section.id === "diet") out.meal = MEAL_KIND.find(([re]) => re.test(norm(said)))?.[1] ?? "breakfast";
   return out;
 }
 
-export const rxSectionTitle = (id: string) => RX_SECTIONS.find((s) => s.id === id)?.title ?? id;
+const RX_UNDO = /ওটা\s*(?:সরাও|সরিয়ে|বাদ)|শেষের?\s*(?:টা|টি|লাইন)?\s*(?:সরাও|সরিয়ে|বাদ|মুছ)|ভুল\s*(?:যোগ|হয়েছে)|আগেরটা\s*(?:সরাও|বাদ)|undo/;
+const RX_REMOVE = /সরাও|সরিয়ে\s*দাও|বাদ\s*দাও|কেটে\s*দাও|মুছে\s*দাও|মুছে\s*ফেল|মুছো|\bdelete\b|\bremove\b/;
+const RX_EDIT = /বদলাও|বদলে|পরিবর্তন|রিপ্লেস|\breplace\b|\bedit\b/;
+const PAD_CUE = /লাইন|প্যাড|প্রেসক্রিপশন|section|সেকশন/;
+
+/** A request to take a pad line off, including "ওটা সরাও" after a wrong add. */
+export function rxRemoveIn(text: string, pad?: PadHint): { last?: boolean; section?: string; text?: string } | null {
+  const said = stripWake(text);
+  const t = norm(said);
+  if (RX_UNDO.test(t)) return { last: true };
+  if (!RX_REMOVE.test(t) && !/মুছে\s*দাও|মুছো/.test(t)) return null;
+  const section = rxSectionOf(said, pad);
+  const quoted = rxQuotes(said);
+  if (!section && !quoted.length && !PAD_CUE.test(t)) return null;
+  const line = quoted[0] || rxLineIn(said.replace(RX_REMOVE, " "), pad).replace(/^(শেষ|শেষের|শেষেরটা|শেষেরটি|লাইন)\s*/, "").trim();
+  const last = /শেষ/.test(t) && !line;
+  return { ...(last ? { last: true } : {}), ...(section ? { section: section.id } : {}), ...(line ? { text: line } : {}) };
+}
+
+/** A request to change one pad line. */
+export function rxEditIn(text: string, pad?: PadHint): { section?: string; text: string; next: string } | null {
+  const said = stripWake(text);
+  if (!RX_EDIT.test(norm(said))) return null;
+  const quotes = rxQuotes(said);
+  const section = rxSectionOf(said, pad);
+  if (quotes.length >= 2) return { ...(section ? { section: section.id } : {}), text: quotes[0], next: quotes[1] };
+  const m = /(.+?)\s*(?:কে|কে\s*)?(?:বদলে|বদলাও|পরিবর্তন\s*করে)\s+(.+)/.exec(said);
+  if (!m) return quotes.length === 1 && section ? { section: section.id, text: quotes[0], next: "" } : null;
+  const old = rxLineIn(m[1], pad);
+  const next = m[2].replace(RX_WRITE, " ").replace(/\s+/g, " ").trim();
+  if (!old || !next) return null;
+  return { ...(section ? { section: section.id } : {}), text: old, next };
+}
+
+export function rxSectionTitle(id: string, pad?: PadHint): string {
+  if (id.startsWith("custom:")) return pad?.lists?.find((l) => l.id === id.slice(7) || `custom:${l.id}` === id)?.title ?? "কাস্টম সেকশন";
+  if (id.startsWith("form:")) {
+    const fid = id.slice(5);
+    return pad?.forms?.find((f) => f.id === fid)?.title ?? RX_FORMS.find((f) => f.id === fid)?.title ?? id;
+  }
+  return RX_SECTIONS.find((s) => s.id === id)?.title ?? id;
+}
 
 /**
  * A clear doctor-panel request, read without the model.
  * Sensitive work is refused here so it is never routed as an ordinary page action.
  */
-export function doctorPanel(text: string): { refuse: string } | { code: string; slots: Record<string, string> } | null {
+export function doctorPanel(text: string, pad?: PadHint): { refuse: string } | { code: string; slots: Record<string, string> } | null {
   text = stripWake(text);
   const t = norm(text);
   if (!t) return null;
+  const removed = rxRemoveIn(text, pad);
+  if (removed) {
+    const slots: Record<string, string> = {};
+    if (removed.last) slots.last = "yes";
+    if (removed.section) slots.section = removed.section;
+    if (removed.text) slots.text = removed.text;
+    return { code: "remove_rx_item", slots };
+  }
+  const edited = rxEditIn(text, pad);
+  if (edited) {
+    const slots: Record<string, string> = { text: edited.text };
+    if (edited.section) slots.section = edited.section;
+    if (edited.next) slots.next = edited.next;
+    return { code: "edit_rx_item", slots };
+  }
   if (/ডিলিট|ডিলেট|\bdelete\b|মুছে\s*ফেল|মুছে\s*দাও|মুছো/.test(t)) return { refuse: "মুছে ফেলা কথায় করা যায় না। পর্দা থেকে করুন।" };
   if (/লগ\s*আউট|লগআউট|\blogout\b|সাইন\s*আউট/.test(t)) return { refuse: "লগআউট কথায় করা যায় না। পর্দা থেকে করুন।" };
   if (/পাসওয়ার্ড|পাসওয়ার্ড|\bpassword\b/.test(t)) return { refuse: "পাসওয়ার্ড কথায় বদলানো যায় না। পর্দা থেকে করুন।" };
@@ -635,9 +824,9 @@ export function doctorPanel(text: string): { refuse: string } | { code: string; 
   if (/(এসএমএস|\bsms\b|হোয়াটসঅ্যাপ|whatsapp).*(পাঠা|সেন্ড|\bsend\b)/.test(t) || /(পাঠা|সেন্ড).*(এসএমএস|\bsms\b|হোয়াটসঅ্যাপ)/.test(t)) {
     return { refuse: "মেসেজ পাঠানো কথায় করা যায় না। পর্দা থেকে করুন।" };
   }
-  const added = rxAddIn(text);
+  const added = rxAddIn(text, pad);
   if (added) {
-    if (added.section === "rx") return { code: "add_medicine", slots: added.text ? { medicine: added.text } : {} };
+    if (added.section === "rx") return { code: "add_medicine", slots: added.text ? { medicine: added.text.split("\n")[0] } : {} };
     const slots: Record<string, string> = { section: added.section };
     if (added.text) slots.text = added.text;
     if (added.history) slots.history = added.history;

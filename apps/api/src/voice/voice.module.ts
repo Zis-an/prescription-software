@@ -24,6 +24,11 @@ class PressDto {
   @IsString() @MaxLength(80) answer!: string;
 }
 
+class PadNameDto {
+  @IsString() @MaxLength(48) id!: string;
+  @IsString() @MaxLength(80) title!: string;
+}
+
 class TurnDto {
   /** 16 kHz mono WAV, base64. */
   @IsOptional() @IsString() @MaxLength(1_500_000) audio?: string;
@@ -33,6 +38,8 @@ class TurnDto {
   @IsOptional() @IsUUID() chamberId?: string;
   @IsOptional() @IsUUID() patientId?: string;
   @IsOptional() @IsBoolean() editor?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(24) @ValidateNested({ each: true }) @Type(() => PadNameDto) lists?: PadNameDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(32) @ValidateNested({ each: true }) @Type(() => PadNameDto) forms?: PadNameDto[];
   /** "local": the models run on the user's computer, and `computed` carries their answers. */
   @IsOptional() @IsIn(["server", "local"]) engine?: "server" | "local";
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsObject({ each: true }) computed?: Record<string, unknown>[];
@@ -174,7 +181,7 @@ class VoiceController {
     if (woke && !text.trim()) out = { status: "ask", heard: "", reply: "জি, বলুন।", speak: "জি, বলুন।", listen: true };
     else {
       try {
-        out = await this.voice.talk(req, local ? (dto.computed ?? []) : undefined).handle({ text, chamberId: dto.chamberId, patientId: dto.patientId, editor: dto.editor, press: dto.press });
+        out = await this.voice.talk(req, local ? (dto.computed ?? []) : undefined).handle({ text, chamberId: dto.chamberId, patientId: dto.patientId, editor: dto.editor, lists: dto.lists, forms: dto.forms, press: dto.press });
       } catch (e) {
         if (e instanceof NeedLocal) return { status: "need", need: { op: e.op, body: e.body } };
         throw e;

@@ -265,6 +265,27 @@ test("doctor pages are read from the words", () => {
   assert.deepEqual(B.doctorPanel("চিফ কমপ্লেইনে মাথা ব্যথা যোগ করো"), { code: "add_rx_item", slots: { section: "cc", text: "মাথা ব্যথা" } });
   assert.deepEqual(B.doctorPanel("অ্যালার্জি হিস্টরিতে পেনিসিলিন যোগ করো"), { code: "add_rx_item", slots: { section: "hx", text: "পেনিসিলিন", history: "allergy" } });
   assert.deepEqual(B.doctorPanel("Rx Editor Tab খোলো"), { code: "open_page", slots: { page: "rx" } });
+  assert.deepEqual(B.doctorPanel("Advice এ add করো 'রাতে নাক ডাকবেন না' আর 'ধূমপান করবেন না'"), {
+    code: "add_rx_item",
+    slots: { section: "adv", text: "রাতে নাক ডাকবেন না\nধূমপান করবেন না" },
+  });
+  assert.deepEqual(B.doctorPanel("ওটা সরাও"), { code: "remove_rx_item", slots: { last: "yes" } });
+  assert.deepEqual(B.doctorPanel("Advice থেকে রাতে নাক ডাকবেন না সরাও"), { code: "remove_rx_item", slots: { section: "adv", text: "রাতে নাক ডাকবেন না" } });
+  assert.deepEqual(B.doctorPanel("Advice এর 'রাতে নাক ডাকবেন না' কে বদলে 'রাতে ঘুমাবেন'"), {
+    code: "edit_rx_item",
+    slots: { text: "রাতে নাক ডাকবেন না", section: "adv", next: "রাতে ঘুমাবেন" },
+  });
+  assert.deepEqual(B.doctorPanel("Counselling এ add করো পানি বেশি খাবেন", { lists: [{ id: "c1", title: "Counselling" }] }), {
+    code: "add_rx_item",
+    slots: { section: "custom:c1", text: "পানি বেশি খাবেন" },
+  });
+  assert.deepEqual(B.doctorPanel("ENT exam এ কানের পর্দা লাল লিখো"), { code: "add_rx_item", slots: { section: "form:ent-exam", text: "কানের পর্দা লাল" } });
+  assert.deepEqual(B.doctorPanel("Pictures থেকে ডান কান লাল মুছে দাও"), { code: "remove_rx_item", slots: { section: "form:exam-pictures", text: "ডান কান লাল" } });
+  assert.equal(B.hearFix("এডভাইজ সেকশনে যোগ করো"), "অ্যাডভাইস সেকশনে যোগ করো");
+  assert.equal(B.hearFix("পিকচার্স এ লিখো"), "পিকচার এ লিখো");
+  assert.equal(B.repairBrands(B.hearFix("নপা পাঁচশো"), ["Napa"]), "নাপা পাঁচশো");
+  assert.equal(B.repairBrands("ওটা সরাও", ["Sara", "Napa"]), "ওটা সরাও");
+  assert.equal(B.repairBrands("চেম্বার ডিলিট করো", ["Dilyt"]), "চেম্বার ডিলিট করো");
 });
 
 test("a doctor can open a tab and add a chamber", async () => {
@@ -327,6 +348,16 @@ test("advice and other pad lines can be added with no patient", async () => {
   assert.deepEqual(r.client, { type: "add_rx_item", section: "adv", text: "রাতে নাক ডাকবেন না" });
   const cc = await w.conv().handle({ text: "চিফ কমপ্লেইনে মাথা ব্যথা যোগ করো", editor: true });
   assert.deepEqual(cc.client, { type: "add_rx_item", section: "cc", text: "মাথা ব্যথা" });
+  const two = await w.conv().handle({ text: "Advice এ add করো 'রাতে নাক ডাকবেন না' আর 'ধূমপান করবেন না'" });
+  assert.deepEqual(two.client, { type: "add_rx_item", section: "adv", text: "রাতে নাক ডাকবেন না", texts: ["রাতে নাক ডাকবেন না", "ধূমপান করবেন না"] });
+  const undo = await w.conv().handle({ text: "ওটা সরাও" });
+  assert.deepEqual(undo.client, { type: "remove_rx_item", last: true });
+  const edit = await w.conv().handle({ text: "Advice এর 'রাতে নাক ডাকবেন না' কে বদলে 'রাতে ঘুমাবেন'" });
+  assert.equal(edit.client?.type, "edit_rx_item");
+  const pic = await w.conv().handle({ text: "Pictures এ 'ডান কান লাল' লিখো", forms: [{ id: "exam-pictures", title: "Pictures" }] });
+  assert.deepEqual(pic.client, { type: "add_rx_item", section: "form:exam-pictures", text: "ডান কান লাল" });
+  const gone = await w.conv().handle({ text: "Pictures থেকে ডান কান লাল মুছে দাও", forms: [{ id: "exam-pictures", title: "Pictures" }] });
+  assert.deepEqual(gone.client, { type: "remove_rx_item", section: "form:exam-pictures", text: "ডান কান লাল" });
   assert.equal(w.asked(), 0);
 });
 

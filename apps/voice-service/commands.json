@@ -241,7 +241,7 @@
    "roles": [
     "doctor"
    ],
-   "desc": "Add a spoken line to a prescription editor section such as Advice, chief complaint or history. Works even when no patient is selected",
+   "desc": "Add one or more spoken lines to a prescription editor section, including Advice, custom lists and specialty form notes. Works even when no patient is selected",
    "slots": [
     "section",
     "text",
@@ -253,12 +253,62 @@
     "Advice section এ add করো রাতে নাক ডাকবেন না",
     "চিফ কমপ্লেইনে মাথা ব্যথা যোগ করো",
     "হিস্টরিতে ডায়াবেটিস লিখে দাও",
-    "ইনভেস্টিগেশনে সিবিসি অ্যাড করো"
+    "Advice এ দুটো লাইন যোগ করো রাতে নাক ডাকবেন না। ধূমপান করবেন না"
    ],
    "tests": [
     "Rx Editor Tab এর Advice section এ add করো রাতে ঘুমানোর আগে গরম পানি খাবেন",
     "প্রধান অভিযোগে বুকে ব্যথা যোগ করে দাও",
     "ডায়াগনোসিসে হাইপারটেনশন লিখো"
+   ]
+  },
+  {
+   "code": "remove_rx_item",
+   "title": "প্রেসক্রিপশনের লাইন সরানো",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Remove a line from the open prescription pad, or take back the last line the assistant added",
+   "slots": [
+    "section",
+    "text",
+    "last"
+   ],
+   "confirm": false,
+   "examples": [
+    "ওটা সরাও",
+    "Advice থেকে রাতে নাক ডাকবেন না সরাও",
+    "চিফ কমপ্লেইনের শেষ লাইন সরাও",
+    "ভুল যোগ হয়েছে, শেষেরটা সরাও"
+   ],
+   "tests": [
+    "Advice এর লাইনটা মুছে দাও",
+    "শেষ লাইনটা বাদ দাও",
+    "হিস্টরি থেকে পেনিসিলিন সরিয়ে দাও"
+   ]
+  },
+  {
+   "code": "edit_rx_item",
+   "title": "প্রেসক্রিপশনের লাইন বদলানো",
+   "roles": [
+    "doctor"
+   ],
+   "desc": "Change one line already written on the open prescription pad",
+   "slots": [
+    "section",
+    "text",
+    "next"
+   ],
+   "confirm": false,
+   "examples": [
+    "Advice এর রাতে নাক ডাকবেন না কে বদলে রাতে ঘুমাবেন",
+    "চিফ কমপ্লেইনের মাথা ব্যথা কে মাথা ঘোরা করো",
+    "ওই লাইনটা বদলাও",
+    "Advice লাইন পরিবর্তন করো"
+   ],
+   "tests": [
+    "Advice এ রাতে ঘুমাবেন কে রাতে গরম পানি খাবেন বদলাও",
+    "ডায়াগনোসিসের লাইনটা বদলে দাও",
+    "হিস্টরির পুরনো কথাটা নতুন করে লিখো"
    ]
   },
   {
