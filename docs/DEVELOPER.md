@@ -550,7 +550,7 @@ The installer carries the voice service code in `resources/voice-service` but no
 
 ### 8.7 Bangla voice assistant ("স্পন্দন")
 
-Doctors, assistants and admins speak Bangla and get a spoken Bangla answer. The button sits in the header of `web-doctor` and `web-assistant` and in the sidebar of `web-admin` (Alt+V). It follows the `helper` feature lock and is hidden when no models are reachable. The existing field dictation and Helper dock are separate.
+Doctors and assistants speak Bangla and get a spoken Bangla answer. The button sits in the header of `web-doctor` and `web-assistant` (Alt+V). Admin, pharmacy, patient, store and company-staff panels do not show it, and the API refuses those roles. It follows the `helper` feature lock and is hidden when no models are reachable. The existing field dictation and Helper dock are separate.
 
 | Job | Model | License |
 |---|---|---|
@@ -563,7 +563,7 @@ Credits live in `CREDITS` (`apps/api/src/voice/commands.ts`) and are always show
 - **Voice service** (`apps/voice-service`, Python 3.12, port 8790): `GET /health`, `POST /transcribe`, `/understand`, `/reply`, `/speak`, `/warm`. Audio is base64 WAV in JSON. It stores no audio or text. `setup_models.py` pins model revisions because the TTS model's Python code runs in-process. It reuses an Ollama on :11434 that has the model, else starts its own on :11500.
 - **Commands**: `apps/voice-service/commands.json` is the single list (39 commands, roles, slots, examples, tests). After editing run `python apps/voice-service/sync_commands.py` and add a handler in `apps/api/src/voice/actions.ts`. `evaluate.py` measures routing. A doctor can open each panel page, switch or add a chamber, open a patient chart or prescription, hear the assistant and print-profile lists, name who is waiting, call a named or numbered patient, finish a visit, mark someone not here, hear the current chamber, list unpaid visit fees and today's follow-ups, and search the library. Clear page, chamber and queue sentences are read by rules in `bangla.ts`, so they work even when the model is busy. The idle help shows doctor examples such as opening Accounts and naming who is waiting. Delete, logout, password, void, day close, payment, sending a message, and creating or locking an assistant are refused by voice.
 - **Doctor screen**: `open_page`, `switch_chamber` and `open_rx` are carried out by `apps/web-doctor/src/components/VoiceAssistant.tsx` in both the browser and the desktop window. Opening a prescription hands the patient to the editor the same way the queue does. Adding a medicine while the editor is closed opens the prescription page and asks for the patient first. Sign and print while the editor is closed opens that patient's prescription and asks to say sign again. Library search opens `/library?q=`.
-- **API** (`apps/api/src/voice`): `GET /voice/config`, `POST /voice/warm`, `/voice/turn`, `/voice/speak`, `/voice/teach`, `GET|DELETE /voice/memory[/:id]`. The model only returns a command code and names. Numbers, doses, vitals, amounts and most dates come from rules in `grounding.ts` and `bangla.ts`. Replies are written templates; the model words a free reply only when no command fits.
+- **API** (`apps/api/src/voice`): `GET /voice/config`, `POST /voice/warm`, `/voice/turn`, `/voice/speak`, `/voice/teach`, `GET|DELETE /voice/memory[/:id]`. Only `DOCTOR` and `ASSISTANT` may call these routes. The model only returns a command code and names. Numbers, doses, vitals, amounts and most dates come from rules in `grounding.ts` and `bangla.ts`. Replies are written templates; the model words a free reply only when no command fits. Spoken text is prepared in `speakable()`: numbers and lab units in Bangla, clinic name-list spellings for leftover Latin person names, and fixed Bangla for medicine brands the TTS Latin reader misreads (`Napa` → নাপা). A chamber name that already contains Chamber or Clinic is not given a second চেম্বার.
 - **Safety**: every action calls the normal API routes over loopback with the caller's token, so permissions and locks apply. Changes ask for a yes first (except calling the next patient into an empty room, and pausing or resuming the queue) and run once. A loosely matching patient name is offered, not taken. A dose that is unclear, or a syrup, drop or injection without an amount in its own unit, is left blank.
 - **Editor**: `add_medicine` and `sign_print` are carried out by `editor/visit/useVoiceEditor.ts` with the editor's blocklist, limit, same-generic and save checks.
 - **Learning** (`learning.ts`, table `voice_memory`): per user, never shared. Sentence shapes without names and numbers map to commands and skip the model once trusted. Also kept: corrected words, the medicine variant picked, notes said with "মনে রাখো", and sentences not understood. Medicine orders and clinical rules are never learned. The running conversation stays 5 minutes in Redis.
@@ -618,7 +618,7 @@ Credits live in `CREDITS` (`apps/api/src/voice/commands.ts`) and are always show
 | Phase 2 CDSS depth | Done — DDI, pregnancy/lactation, renal/hepatic, duplicates; lab-aware renal/hepatic/glycemic; Flags chips |
 | Lab / LIS attach | Done — `lab_observations`, patient labs API, LIS ingest, workbench quick picks + flag inference + CDSS feed |
 | Bangla dictation | Done — Mic·EN/BN Chrome/Edge on every field except English medicine search; clinical pronunciation repair; one lifestyle Advice field |
-| Bangla voice assistant | First version on `feat/bangla-voice-assistant` — 39 commands for doctor, assistant, admin; doctor page, chamber, queue and prescription actions; LAN HTTPS on :5178; per-user learning; needs the API online |
+| Bangla voice assistant | First version on `feat/bangla-voice-assistant` — doctor and assistant panels only; doctor page, chamber, queue and prescription actions; LAN HTTPS on :5178; per-user learning; needs the API online |
 | Local Whisper STT (desktop) | Done — bundled embeddable Python in `runtime/` + sidecar v1.4 + formulary catalog; **medicine search only** (Whisper + Ollama). All other Mic use Chrome/Edge |
 | Local LLM assistant (Ollama Qwen3-4B) | In progress on `feat/local-ai-agent` — portable Ollama + models in `runtime/`; Helper IPC; CDSS stays rules; web has no Ollama |
 
@@ -765,6 +765,7 @@ Update the **narrative** sections (not only run the script) if you:
 <!-- AUTO:CHANGELOG:START -->
 | Date | Change |
 |---|---|
+| 2026-12-31 | Spondon is only on the doctor and assistant panels, and spoken replies use clearer Bangla. |
 | 2026-12-31 | Spondon can name waiting patients, call a named patient, open a prescription, and search the library |
 | 2026-12-31 | Doctor voice can open panel pages and add a chamber; LAN HTTPS on port 5178 |
 | 2026-12-30 | Add the Bangla voice assistant with Bangla Zipformer, Gemma 4 E4B and Indic Tiny TTS |
@@ -1129,7 +1130,7 @@ Full list: [`DEFERRED_FEATURES.md`](./DEFERRED_FEATURES.md).
 <!-- AUTO:SNAPSHOT:START -->
 _Generated snapshot — regenerated by `scripts/sync-developer-doc.py`._
 
-- Snapshot time (UTC): `2026-12-31T05:24:27Z`
+- Snapshot time (UTC): `2026-12-31T05:36:57Z`
 - Desktop package name/version: `clinical-os-desktop@0.1.1`
 - Electron: `^33.2.1`
 - TypeScript: `^5.7.2`

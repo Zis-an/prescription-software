@@ -6,7 +6,7 @@ export type VoiceCommand = { code: string; title: string; roles: VoiceRole[]; sl
 export function voiceRole(role: string): VoiceRole | null {
   if (role === "DOCTOR") return "doctor";
   if (role === "ASSISTANT") return "assistant";
-  return role === "ADMIN" || role === "SUPER_ADMIN" ? "admin" : null;
+  return null;
 }
 
 export const commandsFor = (role: VoiceRole) => COMMANDS.filter((c) => c.roles.includes(role));

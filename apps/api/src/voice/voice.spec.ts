@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { hasHandler, type Person } from "./actions";
 import * as B from "./bangla";
 import { COMMANDS } from "./commands.generated";
+import { voiceRole } from "./commands";
 import { Conversation, type Deps, type Talk } from "./conversation";
 import { ApiError, EngineDown, localThink, NeedLocal, type Api, type Think } from "./engine";
 import { doseFor, ground, medicineOrder } from "./grounding";
@@ -79,6 +80,18 @@ test("medicines and speech", () => {
   assert.ok(B.drugScore("সেকলো", "seclo") > 0.7);
   assert.equal(B.speakable("প্রেশার ১২০/৮০"), "প্রেশার একশো বিশ বাই আশি");
   assert.equal(B.speakable("১৫০০০০ টাকা"), "এক লাখ পঞ্চাশ হাজার টাকা");
+  assert.equal(B.speakable("Napa পাঁচশো মিলিগ্রাম"), "নাপা পাঁচশো মিলিগ্রাম");
+  assert.equal(B.speakable("Seclo বিশ"), "সেকলো বিশ");
+  assert.equal(B.speakable("Nasrin Akter এর পাতা খুলছি।"), "নাসরিন আক্তার এর পাতা খুলছি।");
+  assert.equal(B.speakable("Md. Rahim Uddin"), "মোহাম্মদ রহিম উদ্দিন");
+  assert.equal(B.speakable("এখন Green Life Chamber চেম্বার খোলা আছে।"), "এখন গ্রিন লাইফ চেম্বার খোলা আছে।");
+  assert.match(B.speakable("Hemoglobin 12.5 g/dL"), /বারো দশমিক পাঁচ গ্রাম প্রতি ডেসিলিটার/);
+  assert.equal(B.chamberSaid("Green Life Chamber"), "Green Life Chamber");
+  assert.equal(B.chamberSaid("Main"), "Main চেম্বার");
+  assert.equal(voiceRole("DOCTOR"), "doctor");
+  assert.equal(voiceRole("ASSISTANT"), "assistant");
+  assert.equal(voiceRole("ADMIN"), null);
+  assert.equal(voiceRole("SUPER_ADMIN"), null);
 });
 
 test("what was said outranks what the model guessed", () => {

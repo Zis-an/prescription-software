@@ -563,8 +563,8 @@ const HANDLERS: Record<string, Handler> = {
     }
     if (!hit && list.length === 1) hit = list[0];
     if (!hit) choose("chamber", "কোন চেম্বারে যাব?", list.map((x) => ({ label: x.name, value: x.id, name: x.name })));
-    if (c.chamberId === hit!.id) return say(`এখন ${hit!.name} চেম্বারই খোলা আছে।`, { client: { type: "switch_chamber", chamberId: hit!.id } });
-    return say(`${hit!.name} চেম্বারে যাচ্ছি।`, { client: { type: "switch_chamber", chamberId: hit!.id }, changed: true });
+    if (c.chamberId === hit!.id) return say(`এখন ${B.chamberSaid(hit!.name)} খোলা আছে।`, { client: { type: "switch_chamber", chamberId: hit!.id } });
+    return say(`${B.chamberSaid(hit!.name)} খুলছি।`, { client: { type: "switch_chamber", chamberId: hit!.id }, changed: true });
   },
 
   async add_chamber(c) {
@@ -583,7 +583,7 @@ const HANDLERS: Record<string, Handler> = {
   async list_my_assistants(c) {
     const list: Json[] = (await c.api("GET", "/users?role=ASSISTANT&status=all&take=50")).items ?? [];
     if (!list.length) return say("আপনার কোনো সহকারী নেই।", { client: { type: "open_page", path: "/assistants" } });
-    const names = list.slice(0, 8).map((u) => u.fullName);
+    const names = list.slice(0, 8).map((u) => who({ name: u.fullName }));
     return say(`${n(list.length)} জন সহকারী আছেন: ${names.join(", ")}${list.length > 8 ? " এবং আরও" : ""}।`, {
       items: list.map((u) => u.fullName),
       client: { type: "open_page", path: "/assistants" },
@@ -594,7 +594,7 @@ const HANDLERS: Record<string, Handler> = {
     const list: Json[] = await c.api("GET", "/chambers");
     const hit = list.find((x) => x.id === c.chamberId) ?? list[0];
     if (!hit) return say("এখন কোনো চেম্বার খোলা নেই।", { ok: false });
-    return say(`এখন ${hit.name} চেম্বার খোলা আছে।`);
+    return say(`এখন ${B.chamberSaid(hit.name)} খোলা আছে।`);
   },
 
   async list_waiting(c) {
@@ -731,7 +731,7 @@ const RUN: Record<string, (c: Pick<Ctx, "api">, d: Record<string, Json>) => Prom
   },
   async add_chamber(c, d) {
     const created = await c.api("POST", "/chambers", d);
-    return say(`${created.name} চেম্বার যোগ হয়েছে।`, { changed: true, client: { type: "open_page", path: "/chambers", chamberId: created.id } });
+    return say(`${B.chamberSaid(created.name)} যোগ হয়েছে।`, { changed: true, client: { type: "open_page", path: "/chambers", chamberId: created.id } });
   },
   async call_patient(c, d) {
     const r = await c.api("POST", "/queue/call", d);

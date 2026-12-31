@@ -253,12 +253,14 @@ async function boot() {
     enableVoiceFields(document);
     applyOrgLocks();
     stopVoiceAssistant();
-    voiceAssistant = mountVoiceAssistant({
-      api,
-      mount: headerUser,
-      context: () => ({ chamberId: document.getElementById("chamber")?.value || "" }),
-      changed: () => void refreshQueue().catch(() => {}).then(() => accountsPos.refresh()),
-    });
+    if (me.role === "ASSISTANT" || me.role === "DOCTOR") {
+      voiceAssistant = mountVoiceAssistant({
+        api,
+        mount: headerUser,
+        context: () => ({ chamberId: document.getElementById("chamber")?.value || "" }),
+        changed: () => void refreshQueue().catch(() => {}).then(() => accountsPos.refresh()),
+      });
+    }
     // Prefill seeded Karim for the clinic-day demo loop
     const pq = document.getElementById("pq");
     if (pq?.value) await fillPatients(pq.value).catch(() => {});

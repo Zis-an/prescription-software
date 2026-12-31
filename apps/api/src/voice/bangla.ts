@@ -1,5 +1,6 @@
 /** Reading and writing the Bangla the voice assistant hears and says. Pure rules, tested without a database. */
 import { banglaName, banglaNumber, isBangla, knownWord, romanize, spellingKey } from "../queue/bangla-names";
+import { SPEECH_WORDS } from "./speech-words";
 
 const nfc = (s: string) => s.normalize("NFC");
 export const toAscii = (s: string) => String(s ?? "").replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 0x09e6));
@@ -414,7 +415,12 @@ export function drugScore(heard: string, known: string): number {
 
 // ---- speech ----
 const SPOKEN: [RegExp, string][] = [
-  [/\s*\b(m?g|u?IU|mmol|µIU|mIU|ng|pg|U|mg)\/(d?l|ml|l)\b/gi, ""],
+  [/(\d)\s*mg\/d?l\b/gi, "$1 মিলিগ্রাম প্রতি ডেসিলিটার"],
+  [/(\d)\s*g\/d?l\b/gi, "$1 গ্রাম প্রতি ডেসিলিটার"],
+  [/(\d)\s*mg\/ml\b/gi, "$1 মিলিগ্রাম প্রতি মিলিলিটার"],
+  [/(\d)\s*(?:u?IU|mIU|µIU)\/l\b/gi, "$1 আই ইউ প্রতি লিটার"],
+  [/(\d)\s*mmol\/l\b/gi, "$1 মিলিমোল প্রতি লিটার"],
+  [/(\d)\s*(?:ng|pg)\/ml\b/gi, "$1 প্রতি মিলিলিটার"],
   [/(\d+)\s*\/\s*(\d+)/g, "$1 বাই $2"],
   [/(\d)\s*mg\b/gi, "$1 মিলিগ্রাম"],
   [/(\d)\s*mcg\b/gi, "$1 মাইক্রোগ্রাম"],
@@ -425,8 +431,35 @@ const SPOKEN: [RegExp, string][] = [
   [/\bDr\.?\s/g, "ডাক্তার "],
   [/\bTab\.?\s/g, ""],
   [/\bCap\.?\s/g, ""],
+  [/\bA4\b/gi, "এ ফোর"],
+  [/\bA5\b/gi, "এ ফাইভ"],
   [/[·•|]/g, ", "],
 ];
+
+const NAME_TITLE = new Set(["md", "mohd", "mohammad", "muhammad", "mst", "most", "mosammat", "mrs", "mr", "ms", "dr", "sk", "miss", "baby"]);
+
+/** A stored chamber name as it should be said: add চেম্বার only when the name does not already say it. */
+export function chamberSaid(name: string): string {
+  const n = String(name ?? "").trim();
+  if (!n) return "চেম্বার";
+  return /চেম্বার|ক্লিনিক|\bchamber\b|\bclinic\b/i.test(n) ? n : `${n} চেম্বার`;
+}
+
+const latinKey = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** A run of Latin words that is a person's name, read with the clinic name list. */
+function speakNameRun(run: string): string | null {
+  const parts = run.split(/\s+/).map((w) => latinKey(w)).filter(Boolean);
+  if (parts.length < 2) return null;
+  if (!parts.every((w) => NAME_TITLE.has(w) || knownWord(w))) return null;
+  return banglaName(run);
+}
+
+function speakLatin(word: string): string {
+  const key = latinKey(word);
+  if (!key) return word;
+  return SPEECH_WORDS.get(key) ?? word;
+}
 /** Pages the doctor can open by voice. Longer names are tried first. */
 export const DOCTOR_PAGES: { id: string; path: string; title: string; keys: string[] }[] = [
   { id: "queue_setup", path: "/queue/setup", title: "ওয়েটিং স্ক্রিনের সেটআপ", keys: ["ওয়েটিং স্ক্রিন", "স্ক্রিন সেটআপ", "কিউ সেটআপ", "queue setup"] },
@@ -571,5 +604,8 @@ export function speakable(text: string): string {
     }
     return banglaNumber(n);
   });
+  t = t.replace(/[A-Za-z][A-Za-z.'’-]*(?:\s+[A-Za-z][A-Za-z.'’-]*)+/g, (run) => speakNameRun(run) ?? run);
+  t = t.replace(/[A-Za-z][A-Za-z0-9']*/g, speakLatin);
+  t = t.replace(/চেম্বার(?:\s+চেম্বার)+/g, "চেম্বার").replace(/ক্লিনিক(?:\s+ক্লিনিক)+/g, "ক্লিনিক");
   return t.replace(/\s+/g, " ").trim();
 }

@@ -103,7 +103,7 @@ class VoiceService {
 
 @Controller("voice")
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.DOCTOR, Role.ASSISTANT)
+@Roles(Role.DOCTOR, Role.ASSISTANT)
 class VoiceController {
   constructor(
     private readonly voice: VoiceService,
@@ -119,9 +119,9 @@ class VoiceController {
 
   @Get("config")
   async config(@Req() req: Authed) {
-    const role = voiceRole(req.user.role)!;
+    const role = voiceRole(req.user.role);
     const on = process.env.VOICE_ASSISTANT !== "0" && (await loadEffectiveOrgControls(this.prisma, req.user)).helperEnabled !== false;
-    if (!on) return { enabled: false };
+    if (!role || !on) return { enabled: false };
     const s = await this.voice.server();
     return {
       enabled: true,

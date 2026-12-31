@@ -20,7 +20,6 @@ import {
 import { blocklistHtml, mountBlocklist } from "./blocklist.js";
 import { mountSpotlights, spotlightSectionHtml, spotlightsOf } from "./spotlights.js";
 import { createSession } from "../../shared/session.mjs";
-import { mountVoiceAssistant } from "../../shared/voice-assistant.mjs";
 
 /** Read at call time — Electron injects CLINICAL_OS_API_URL after first paint. */
 function apiBase() {
@@ -494,20 +493,9 @@ function wireSpotlightImageField(root, copy, hooks = {}) {
   });
 }
 
-let voiceAssistant = null;
 function showApp(show) {
   document.getElementById("login-view").hidden = show;
   document.getElementById("app-view").hidden = !show;
-  voiceAssistant?.destroy();
-  voiceAssistant = null;
-  if (!show) return;
-  let slot = document.getElementById("voice-slot");
-  if (!slot) {
-    slot = document.createElement("div");
-    slot.id = "voice-slot";
-    document.getElementById("logout").before(slot);
-  }
-  voiceAssistant = mountVoiceAssistant({ api, mount: slot });
 }
 
 function resetAdminViews() {
