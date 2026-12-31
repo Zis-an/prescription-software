@@ -13,6 +13,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { app } from "electron";
+import { localLlmHost, localLlmModel } from "./llm-local";
 import { resolveBundledPython, resolveWhisperCacheDir } from "./runtime-paths";
 
 export type LocalDictateResult = {
@@ -401,6 +402,8 @@ async function spawnSidecar(): Promise<boolean> {
         CLINICAL_OS_STT_HOST: "127.0.0.1",
         CLINICAL_OS_STT_PORT: sttPort(),
         CLINICAL_OS_STT_MODEL: process.env.CLINICAL_OS_STT_MODEL || "small",
+        CLINICAL_OS_LLM_MODEL: process.env.CLINICAL_OS_LLM_MODEL || localLlmModel(),
+        CLINICAL_OS_OLLAMA_URL: process.env.CLINICAL_OS_OLLAMA_URL || localLlmHost(),
         // Embeddable Python ignores cwd for imports; keep sidecar modules discoverable.
         PYTHONPATH: [dir, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
         ...(whisperCache

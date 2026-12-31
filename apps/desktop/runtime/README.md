@@ -8,7 +8,7 @@ Populate this folder before packaging / local full AI:
 # From repo root — Python + STT wheels + portable Ollama (~minutes to hours)
 powershell -File scripts/prepare-desktop-runtime.ps1
 
-# Also pre-download Whisper + Qwen weights into runtime (large; for store builds)
+# Also pre-download Whisper + Gemma weights into runtime (large; for store builds)
 powershell -File scripts/prepare-desktop-runtime.ps1 -WithModels
 ```
 
@@ -20,7 +20,7 @@ runtime/
   ollama/          # ollama.exe + libs (portable zip)
   models/
     whisper/       # HF cache for faster-whisper
-    ollama/        # OLLAMA_MODELS blobs for qwen3:4b-instruct
+    ollama/        # OLLAMA_MODELS blobs for gemma4:e4b
 ```
 
 `electron-builder` copies `runtime/**` into `extraResources`. At boot the app prefers these paths over any system install.

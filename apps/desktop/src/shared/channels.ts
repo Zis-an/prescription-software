@@ -25,7 +25,7 @@ export const IpcChannels = {
   DICTATE_STOP: "clinical-os:dictate-stop",
   /** Live local STT level / phase while Mic is listening. */
   DICTATE_STATUS: "clinical-os:dictate-status",
-  /** Combined local AI status (Whisper + Ollama/Qwen). */
+  /** Combined local AI status (Whisper + Ollama/Gemma). */
   LOCAL_AI_STATUS: "clinical-os:local-ai-status",
   /** Local Ollama chat (assistant layer). */
   LOCAL_LLM_ASK: "clinical-os:local-llm-ask",

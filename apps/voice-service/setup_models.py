@@ -85,6 +85,10 @@ def main():
     fetch(TTS, MODELS / "tiny", "onnx/vocoder.onnx")
     if args.skip_llm:
         return
+    name, tag = U.MODEL.split(":")
+    desktop_store = Path(os.environ.get("OLLAMA_MODELS") or (Path.home() / ".ollama" / "models"))
+    if (desktop_store / "manifests" / "registry.ollama.ai" / "library" / name / tag).is_file():
+        reuse_ollama(desktop_store, MODELS / "ollama", U.MODEL)
     llm = U.Ollama(MODELS)
     if llm.ensure():
         print(f"{U.MODEL} is ready")

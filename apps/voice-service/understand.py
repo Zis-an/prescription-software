@@ -156,12 +156,67 @@ class Ollama:
             return False
         return any(t.get("name") == MODEL or t.get("model") == MODEL for t in tags)
 
+    def _desktop_store(self):
+        env = os.environ.get("OLLAMA_MODELS")
+        if env:
+            return Path(env)
+        return Path.home() / ".ollama" / "models"
+
+    def _reuse_own_model(self, dest):
+        """Make the already-downloaded Gemma visible to the desktop Ollama. No second download."""
+        name, tag = MODEL.split(":")
+        src = self.own_dir
+        dest = Path(dest)
+        rel = Path("manifests") / "registry.ollama.ai" / "library" / name / tag
+        manifest = src / rel
+        if not manifest.is_file():
+            return False
+        if src.resolve() == dest.resolve():
+            return True
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        files = [rel]
+        for layer in [data.get("config") or {}, *(data.get("layers") or [])]:
+            digest = str(layer.get("digest") or "").replace(":", "-")
+            if digest:
+                files.append(Path("blobs") / digest)
+        for item in files:
+            target = dest / item
+            source = src / item
+            if target.exists() or not source.is_file():
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(source, target)
+            except OSError:
+                shutil.copy2(source, target)
+        return (dest / rel).is_file()
+
+    def _share_with_desktop(self):
+        desktop = "http://127.0.0.1:11434"
+        try:
+            self._call(desktop, "/api/tags", timeout=2)
+        except Exception:
+            return False
+        if not self._reuse_own_model(self._desktop_store()):
+            return False
+        self.url = desktop
+        for _ in range(20):
+            if self.has_model(desktop):
+                if self.proc and self.proc.poll() is None:
+                    self.stop()
+                    self.proc = None
+                return True
+            time.sleep(0.25)
+        return False
+
     def ensure(self):
         with self.boot:
             if self.has_model():
                 return True
             if self.fixed or not (self.own_dir / "blobs").is_dir():
                 return False
+            if self._share_with_desktop():
+                return True
             own = "http://127.0.0.1:" + os.environ.get("VOICE_OLLAMA_PORT", "11500")
             if self.has_model(own):
                 self.url = own

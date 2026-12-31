@@ -8,7 +8,7 @@ This module:
   - rewrites known mishears
   - fuzzy-matches short spoken tokens onto formulary brands/generics
 
-This is lexicon catch-up, not neural fine-tuning of Whisper/Qwen.
+This is lexicon catch-up, not neural fine-tuning of Whisper/Gemma.
 """
 
 from __future__ import annotations

@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 OLLAMA_URL = os.environ.get("CLINICAL_OS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-OLLAMA_MODEL = os.environ.get("CLINICAL_OS_LLM_MODEL", "qwen3:4b-instruct")
-OLLAMA_TIMEOUT = float(os.environ.get("CLINICAL_OS_STT_LLM_TIMEOUT", "15"))
+OLLAMA_MODEL = os.environ.get("CLINICAL_OS_LLM_MODEL", "gemma4:e4b")
+OLLAMA_TIMEOUT = float(os.environ.get("CLINICAL_OS_STT_LLM_TIMEOUT", "45"))
 LLM_DISABLED = os.environ.get("CLINICAL_OS_LLM_DISABLE", "").strip() == "1"
 
 # Frequently prescribed in Bangladeshi chambers. Only names found in the
@@ -346,7 +346,7 @@ def ollama_model() -> Optional[str]:
         return None
     _model_name = (
         OLLAMA_MODEL if OLLAMA_MODEL in names
-        else next((n for n in names if "qwen" in n), names[0])
+        else next((n for n in names if "gemma" in n.lower()), names[0])
     )
     return _model_name
 
@@ -380,6 +380,7 @@ def _ask(system: str, user: str, num_predict: int = 24) -> Optional[str]:
         res = _ollama("/api/chat", {
             "model": model,
             "stream": False,
+            "think": False,
             "keep_alive": "60m",
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "options": {"temperature": 0.0, "num_predict": num_predict},

@@ -1,10 +1,16 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-31. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription, the Queue tab, adding, changing and removing Rx editor lines, custom lists and specialty forms, need the updated API, voice service and doctor panel together. Announcement start and stop, clinic words that must not be rewritten as medicine names, and the same pause and resume reading on the assistant panel, need the updated API with those panels.
+Last updated: 2026-12-31. Desktop medicine Mic and Helper now use `gemma4:e4b` on the same Ollama as the Bangla voice assistant, and reuse that model if it is already on the PC. The Bangla voice assistant adds migration `20261230210000_voice_memory` and the optional `apps/voice-service`. It is used only on the doctor and assistant panels. The doctor panel voice actions, including opening a prescription, the Queue tab, adding, changing and removing Rx editor lines, custom lists and specialty forms, need the updated API, voice service and doctor panel together. Announcement start and stop, clinic words that must not be rewritten as medicine names, and the same pause and resume reading on the assistant panel, need the updated API with those panels.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Desktop local model — Gemma instead of Qwen
+
+No database migration. Older desktop builds keep using Qwen until they are updated.
+
+- [ ] Publish a new Windows desktop release so medicine Mic and Helper use `gemma4:e4b`. Store builds that bundle a model should ship Gemma, not Qwen. A PC that already has Gemma for the voice assistant must reuse that copy.
 
 ### Bangla voice assistant — `feat/bangla-voice-assistant`
 
