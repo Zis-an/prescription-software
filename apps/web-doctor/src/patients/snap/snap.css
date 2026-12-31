@@ -1,0 +1,123 @@
+.snap {
+  display: grid;
+  gap: 12px;
+}
+
+.snap p {
+  margin: 0;
+}
+
+.snap-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-height: 200px;
+  border-radius: var(--radius);
+  background: #111;
+  color: #fff;
+}
+
+.snap-view video {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+}
+
+.snap-view p {
+  position: absolute;
+}
+
+.snap-off {
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.snap-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.snap-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.snap-pages li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 144px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.8rem;
+}
+
+.snap-pages li.is-retake {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.snap-pages img {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  background: var(--surface-2);
+}
+
+.snap-pages div {
+  display: flex;
+  gap: 2px;
+}
+
+.snap-pages div button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.snap-pages div button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.snap-pages div button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.snap-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.snap-fields label {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.snap-fields label:last-child {
+  flex-grow: 3;
+}
+
+.snap-apart {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

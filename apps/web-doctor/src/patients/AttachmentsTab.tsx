@@ -3,6 +3,7 @@ import { shortDate } from "../editor/visit/pastVisit";
 import { useDialog } from "../lib/dialog";
 import { useToast } from "../lib/toast";
 import { Modal } from "../editor/visit/Modal";
+import { SnapDialog } from "./snap/SnapDialog";
 import { attachmentBlob, canView, deleteAttachment, KIND_LABELS, listAttachments, MAX_FILE_BYTES, sizeText, uploadAttachment, type Attachment, type AttachmentKind } from "./attachments";
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -26,6 +27,7 @@ export function AttachmentsTab({ patientId, onCount }: { patientId: string; onCo
   const [kind, setKind] = useState<AttachmentKind>("report");
   const [sending, setSending] = useState("");
   const [over, setOver] = useState(false);
+  const [snapping, setSnapping] = useState(false);
   const [viewing, setViewing] = useState<Attachment | null>(null);
 
   const load = useCallback(() => {
@@ -85,6 +87,9 @@ export function AttachmentsTab({ patientId, onCount }: { patientId: string; onCo
         <button type="button" className="btn" disabled={!!sending} onClick={() => input.current?.click()}>
           {sending || "Upload files"}
         </button>
+        <button type="button" className="btn btn-secondary" title="Camera capture" disabled={!!sending} onClick={() => setSnapping(true)}>
+          Snap a report
+        </button>
         <span className="pt-muted">or drop them here. Photos, PDF or office files, up to 20 MB each.</span>
         <input ref={input} type="file" multiple hidden onChange={(e) => void add([...(e.target.files ?? [])])} />
       </div>
@@ -127,6 +132,7 @@ export function AttachmentsTab({ patientId, onCount }: { patientId: string; onCo
           ))}
         </ul>
       )}
+      {snapping && <SnapDialog patientId={patientId} kind={kind} onSaved={(row) => setRows((old) => [row, ...(old ?? [])])} onClose={() => setSnapping(false)} />}
       {viewing && <Viewer a={viewing} onClose={() => setViewing(null)} onDownload={() => save(viewing)} />}
     </div>
   );
