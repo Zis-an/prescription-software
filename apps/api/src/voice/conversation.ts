@@ -355,6 +355,8 @@ export class Conversation {
     this.talk.missed = { text, at: this.now() };
     const shape = await this.shape(null, text, {});
     if (shape) this.learn("unknown", shape, "", 1);
+    // A clinic instruction that was not understood must not turn into a medical chat.
+    if (B.clinicOrder(text)) return reply("unknown", heard, "এই কথাটা কাজ হিসেবে ধরতে পারিনি। আরেকবার বলুন।", { listen: true });
     let free = "";
     try {
       const r = await this.d.think("reply", { text, notes: this.of("note").slice(0, 10).map((m) => m.value) });

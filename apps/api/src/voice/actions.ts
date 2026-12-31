@@ -301,11 +301,15 @@ const HANDLERS: Record<string, Handler> = {
     const text = note?.text || c.slots.text || (minutes ? `The doctor will be back in ${minutes} minutes.` : "The doctor will be back shortly.");
     const textBn = note?.textBn || (note?.kind === "own" ? "" : minutes ? `ডাক্তার ${n(minutes)} মিনিটের মধ্যে ফিরবেন।` : "ডাক্তার কিছুক্ষণের মধ্যে ফিরবেন।");
     await c.api("POST", "/queue/pause", { chamberId: id, text, textBn, minutes, speak: true });
-    if (note?.kind === "prayer") return say(minutes ? `নামাজের বিরতি চলছে, ${n(minutes)} মিনিট।` : "নামাজের বিরতি চলছে।", { changed: true });
-    if (note?.kind === "emergency") return say("জরুরি রোগীর কথা স্ক্রিনে জানানো হয়েছে।", { changed: true });
-    if (note?.kind === "late") return say("দেরির কথা স্ক্রিনে জানানো হয়েছে।", { changed: true });
-    if (note?.kind === "own") return say("ঘোষণা স্ক্রিনে দেখানো হয়েছে।", { changed: true });
-    return say(minutes ? `ঠিক আছে, ${n(minutes)} মিনিটের বিরতি চলছে।` : "ঠিক আছে, আপনি না বলা পর্যন্ত বিরতি চলবে।", { changed: true });
+    const show = c.slots.show === "yes" || (/স্ক্রিন/.test(B.norm(c.text)) && /দেখা|খোল|চালা/.test(B.norm(c.text)));
+    const screen = show ? await c.api("GET", `/queue/setup?chamberId=${q(id)}`).catch(() => null) : null;
+    const client = screen?.screenKey ? { type: "open_screen" as const, screenKey: String(screen.screenKey) } : undefined;
+    const opened = client ? " স্ক্রিনে দেখাচ্ছি।" : "";
+    if (note?.kind === "prayer") return say((minutes ? `নামাজের বিরতি চলছে, ${n(minutes)} মিনিট।` : "নামাজের বিরতি চলছে।") + opened, { changed: true, client });
+    if (note?.kind === "emergency") return say("জরুরি রোগীর কথা স্ক্রিনে জানানো হয়েছে।" + opened, { changed: true, client });
+    if (note?.kind === "late") return say("দেরির কথা স্ক্রিনে জানানো হয়েছে।" + opened, { changed: true, client });
+    if (note?.kind === "own") return say("ঘোষণা স্ক্রিনে দেখানো হয়েছে।" + opened, { changed: true, client });
+    return say((minutes ? `ঠিক আছে, ${n(minutes)} মিনিটের বিরতি চলছে।` : "ঠিক আছে, আপনি না বলা পর্যন্ত বিরতি চলবে।") + opened, { changed: true, client });
   },
 
   async resume_queue(c) {

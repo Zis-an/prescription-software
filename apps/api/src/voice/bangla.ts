@@ -533,6 +533,10 @@ const HEAR: [RegExp, string][] = [
   [/সার্জেল|সারজেল/g, "সার্জেল"],
   [/ফেকসো|ফেক্সো/g, "ফেক্সো"],
   [/মোনাস|মোনাশ/g, "মোনাস"],
+  [/\b(?:burat|birat|birati|biroti|biriti)\b/gi, "বিরতি"],
+  [/বরাতি|বিরোতি|বিরতী|বিরাটি/g, "বিরতি"],
+  [/নামা[জয]\s*ের\s*বাত/g, "নামাজের বিরতি"],
+  [/নামা[জয]/g, "নামাজ"],
 ];
 
 /** Common hearing mistakes in section names and a few medicine brands. Quoted lines stay as spoken. */
@@ -916,7 +920,7 @@ export function visitTypeIn(text: string): string {
 }
 
 const ANNOUNCE: { kind: string; re: RegExp; text: string; textBn: string }[] = [
-  { kind: "prayer", re: /নামাজ/, text: "Prayer break. Visits start again shortly. Please wait.", textBn: "নামাজের বিরতি চলছে। কিছুক্ষণ পর আবার দেখা শুরু হবে। অনুগ্রহ করে অপেক্ষা করুন।" },
+  { kind: "prayer", re: /নামাজ|নামায|\bnamaz\b|\bnamaj\b/, text: "Prayer break. Visits start again shortly. Please wait.", textBn: "নামাজের বিরতি চলছে। কিছুক্ষণ পর আবার দেখা শুরু হবে। অনুগ্রহ করে অপেক্ষা করুন।" },
   { kind: "emergency", re: /জরুরি|ইমার্জেন্সি|emergency/, text: "The doctor is attending an emergency. Please wait.", textBn: "ডাক্তার একজন জরুরি রোগী দেখছেন। অনুগ্রহ করে অপেক্ষা করুন।" },
   { kind: "late", re: /দেরি|লেট/, text: "The doctor will be a little late. Please wait.", textBn: "ডাক্তার আসতে একটু দেরি হবে। অনুগ্রহ করে অপেক্ষা করুন।" },
   { kind: "break", re: /বিরতি|ব্রেক|বিশ্রাম/, text: "The doctor is on a short break. Please wait.", textBn: "ডাক্তার একটি ছোট বিরতিতে আছেন। অনুগ্রহ করে অপেক্ষা করুন।" },
@@ -947,6 +951,11 @@ export function spokenNameIn(text: string): string {
   return said && isBangla(said) && !/^(ঠিক|করো|করুন|দাও|দিন|লিখো)$/.test(said) ? said : "";
 }
 
+/** A sentence that is trying to run the clinic app, not ask a health question. */
+export function clinicOrder(text: string): boolean {
+  return /স্ক্রিন|দেখাও|বিরতি|নামাজ|নামায|কিউ|সিরিয়াল|ওয়েটিং|লাইভ\s*প্রিভিউ|burat|birati/.test(norm(text));
+}
+
 /** Clear Queue-tab sentences, read without the model. */
 function queueTalk(text: string): { code: string; slots: Record<string, string> } | null {
   const t = norm(text);
@@ -968,7 +977,7 @@ function queueTalk(text: string): { code: string; slots: Record<string, string> 
     }
     return { code: "set_pronunciation", slots: { ...who, ...(nameBn ? { nameBn } : {}) } };
   }
-  if (/(বিরতি\s*শেষ|ব্রেক\s*শেষ|আবার\s*(দেখা|সিরিয়াল)\s*(শুরু|চালু)|সিরিয়াল\s*আবার\s*চালু)/.test(t)) return { code: "resume_queue", slots: {} };
+  if (/((?:বিরতি|ব্রেক|burat|birati)\s*শেষ|আবার\s*(দেখা|সিরিয়াল)\s*(শুরু|চালু)|সিরিয়াল\s*আবার\s*চালু)/.test(t)) return { code: "resume_queue", slots: {} };
   const note = announceIn(text);
   if (note || /বিরতি\s*(নাও|দাও)|ব্রেক\s*(নাও|দাও)|সিরিয়াল\s*(বন্ধ|থাম)|পজ\s*কর/.test(t)) {
     const slots: Record<string, string> = {};
@@ -978,6 +987,7 @@ function queueTalk(text: string): { code: string; slots: Record<string, string> 
       slots.kind = note.kind;
       slots.text = note.text;
     }
+    if (/স্ক্রিন/.test(t) && /দেখা|খোল|চালা|দাও|দিন/.test(t)) slots.show = "yes";
     return { code: "pause_queue", slots };
   }
   if (/(লাইনে|সিরিয়ালে|কিউতে).*(যোগ|তোলো|ঢোকা)|যোগ\s*করে\s*সিরিয়াল|নতুন\s*রোগী.*(লাইনে|সিরিয়াল)/.test(t)) {

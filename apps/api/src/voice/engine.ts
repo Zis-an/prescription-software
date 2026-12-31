@@ -75,7 +75,7 @@ export class ApiError extends Error {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Json = any;
-export type Api = (method: "GET" | "POST" | "PATCH", path: string, body?: unknown) => Promise<Json>;
+export type Api = (method: "GET" | "POST" | "PATCH" | "PUT", path: string, body?: unknown) => Promise<Json>;
 
 /** Every action goes through the normal routes with the caller's token, so their permissions and locks apply. */
 export function apiAs(authorization: string, port: number): Api {

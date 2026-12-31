@@ -297,6 +297,12 @@ test("doctor pages are read from the words", () => {
   assert.deepEqual(B.doctorPanel("লাইভ প্রিভিউ খোলো"), { code: "open_live_screen", slots: {} });
   assert.deepEqual(B.doctorPanel("কিউ সেটআপ খোলো"), { code: "open_page", slots: { page: "queue_setup" } });
   assert.equal((B.doctorPanel("নামাজের বিরতি দাও") as { code: string; slots: { kind: string } }).slots.kind, "prayer");
+  assert.equal(B.hearFix("স্ক্রিনে দেখাও যে নামাজের burat চলছে"), "স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে");
+  assert.equal(B.hearFix("নামাজের বাত দাও"), "নামাজের বিরতি দাও");
+  assert.equal((B.doctorPanel(B.hearFix("স্ক্রিনে দেখাও যে নামাজের burat চলছে")) as { code: string; slots: { kind: string; show?: string } }).slots.kind, "prayer");
+  assert.equal((B.doctorPanel("স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে") as { slots: { show?: string } }).slots.show, "yes");
+  assert.equal(B.clinicOrder("স্ক্রিনে দেখাও যে নামাজের বিরতি চলছে"), true);
+  assert.equal(B.clinicOrder("আজ আবহাওয়া কেমন"), false);
   assert.equal(B.spokenNameIn("রহিমের উচ্চারণ রহিম"), "রহিম");
 });
 
@@ -373,6 +379,12 @@ test("a doctor can do the rest of the Queue tab by voice", async () => {
   const prayer = await w.conv().handle({ text: "নামাজের বিরতি দাও" });
   assert.match(prayer.reply, /নামাজ/);
   assert.match(String((w.writes().at(-1)?.body as { textBn?: string })?.textBn), /নামাজ/);
+  const shown = await w.conv().handle({ text: "স্ক্রিনে দেখাও যে নামাজের burat চলছে" });
+  assert.equal(shown.code, "pause_queue");
+  assert.match(shown.reply, /নামাজের বিরতি/);
+  assert.match(String((w.writes().filter((c) => c.path === "/queue/pause").at(-1)?.body as { textBn?: string })?.textBn), /নামাজ/);
+  assert.deepEqual(shown.client, { type: "open_screen", screenKey: "scr1" });
+  assert.equal(w.asked(), 0);
   const screen = await w.conv().handle({ text: "লাইভ প্রিভিউ খোলো" });
   assert.deepEqual(screen.client, { type: "open_screen", screenKey: "scr1" });
   const setup = await w.conv().handle({ text: "কিউ সেটআপ খোলো" });
