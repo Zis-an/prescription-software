@@ -264,7 +264,7 @@ export class Conversation {
     let shape: string | undefined;
 
     const pad = { lists: input.lists, forms: input.forms };
-    const panel = this.who.role === "doctor" ? B.doctorPanel(text, pad) : null;
+    const panel = this.who.role === "doctor" ? B.doctorPanel(text, pad) : this.who.role === "assistant" ? B.queueBreakTalk(text) : null;
     if (panel && "refuse" in panel) return reply("done", heard, panel.refuse);
     const example = commandsFor(this.who.role).find((c) => c.examples.some((e) => B.fold(B.norm(e)) === B.fold(B.norm(text))));
     if (panel && "code" in panel && this.cmd(panel.code)) {
@@ -292,6 +292,7 @@ export class Conversation {
         source = "example";
       }
     }
+    if (cmd && source !== "example" && !B.saidFits(cmd.code, text)) cmd = null;
     if (!cmd) return this.unknown(text, heard);
     slots = ground(cmd.code, cmd.slots, text, slots, { lists: input.lists, forms: input.forms });
 

@@ -796,6 +796,9 @@ const HANDLERS: Record<string, Handler> = {
   },
 
   async open_live_screen(c) {
+    if (c.slots.close === "yes" || /বন্ধ|সরাও|সরিয়ে/.test(B.norm(c.text))) {
+      return say("ওয়েটিং স্ক্রিন কথায় বন্ধ করা যায় না। পর্দা থেকে বন্ধ করুন।", { ok: false });
+    }
     const setup = await c.api("GET", `/queue/setup?chamberId=${q(await chamber(c))}`);
     if (!setup?.screenKey) return say("ওয়েটিং স্ক্রিনের লিংক পাইনি।", { ok: false });
     return say("ওয়েটিং স্ক্রিন খুলছি।", { client: { type: "open_screen", screenKey: setup.screenKey } });

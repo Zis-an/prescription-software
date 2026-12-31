@@ -553,8 +553,15 @@ export function hearFix(text: string): string {
 }
 
 const BRAND_HOLD = set(
-  "স্পন্দন add এড অ্যাড যোগ করো করুন দাও দিন লিখো section সেকশন সেকশনে advice অ্যাডভাইস চিফ কমপ্লেইন হিস্টরি ওষুধ ওষুধটি ট্যাবলেট ক্যাপসুল সিরাপ দিনে বার রাতে সকালে দুপুরে খাবার পরে আগে খালি পেটে সরাও সরিয়ে বাদ মুছে মুছো delete remove ডিলিট ডিলেট বদলাও বদলে ওটা শেষ শেষের বন্ধ থামাও থামান নামাজ নামাজের নামায বিরতি ব্রেক স্ক্রিন স্ক্রিনে দেখাও দেখাও সিরিয়াল কিউ চেম্বার কানের পর্দা লাল pictures পিকচার",
+  "স্পন্দন add এড অ্যাড যোগ করো করুন দাও দিন লিখো section সেকশন সেকশনে advice অ্যাডভাইস চিফ কমপ্লেইন হিস্টরি ওষুধ ওষুধটি ট্যাবলেট ক্যাপসুল সিরাপ দিনে বার রাতে সকালে দুপুরে খাবার পরে আগে খালি পেটে সরাও সরিয়ে বাদ মুছে মুছো delete remove ডিলিট ডিলেট বদলাও বদলে ওটা শেষ শেষের বন্ধ থামাও থামান নামাজ নামাজের নামায বিরতি ব্রেক বিশ্রাম স্ক্রিন স্ক্রিনে দেখাও দেখাও সিরিয়াল কিউ চেম্বার কানের পর্দা লাল pictures পিকচার প্রিভিউ লাইভ ওয়েটিং জরুরি ঘোষণা দেরি আসেনি স্কিপ বাকি নম্বর নম্বরকে পাঁচ বিশ পনেরো আশি preview waiting room screen queue live editor tab setup",
 );
+
+/** Brand repair is for a medicine order. Clinic sentences must keep their own words. */
+export function medicineTalk(text: string): boolean {
+  const t = norm(text);
+  return /ওষুধ|ঔষধ|মেডিসিন|\bmedicine\b|প্রেসক্রিপশনে|ট্যাবলেট|ক্যাপসুল|সিরাপ|মিলিগ্রাম|দিনে|বেলা|সকালে|দুপুরে|রাতে|খাবার|খালি\s*পেট|নাপা|সেকলো|সার্জেল|ফেক্সো|মোনাস/.test(t)
+    || /\b(?:napa|seclo|sergel|fexo|monas)\b/i.test(text);
+}
 
 /** Pull a heard medicine name toward a known brand when only one brand is close. Quoted pad lines stay as spoken. */
 export function repairBrands(text: string, brands: string[]): string {
@@ -568,6 +575,7 @@ export function repairBrands(text: string, brands: string[]): string {
   const fixed = held.replace(/[\p{L}\p{M}\p{N}]+/gu, (w) => {
     const n = fold(norm(w));
     if (n.length < 3 || BRAND_HOLD.has(n) || /^\d+$/.test(n)) return w;
+    if (numbersIn(w).length || small(w) !== null) return w;
     const ranked = lower
       .map((b, i) => ({ b: brands[i], s: drugScore(w, b) }))
       .filter((x) => x.s >= 0.86)
@@ -575,6 +583,7 @@ export function repairBrands(text: string, brands: string[]): string {
     if (!ranked.length) return w;
     if (ranked[1] && ranked[1].s >= ranked[0].s - 0.04) return w;
     const latinWord = /[a-z]/i.test(w);
+    if (!latinWord && !medicineTalk(text)) return w;
     if (!latinWord && ranked[0].s < 0.93) return w;
     const canon = SPEECH_WORDS.get(ranked[0].b.toLowerCase().split(/\s+/)[0] ?? "") ?? ranked[0].b;
     if (fold(norm(w)) === fold(norm(canon)) || latin(w) === ranked[0].b.toLowerCase()) return w;
@@ -739,9 +748,24 @@ function rxLinesIn(text: string, pad?: PadHint): string[] {
   return splitLines(rxLineIn(text, pad));
 }
 
+const RX_UNDO = /ওটা\s*(?:সরাও|সরিয়ে|বাদ)|শেষের?\s*(?:টা|টি|লাইন)?\s*(?:সরাও|সরিয়ে|বাদ|মুছ)|ভুল\s*(?:যোগ|হয়েছে)|আগেরটা\s*(?:সরাও|বাদ)|undo/;
+const RX_REMOVE = /সরাও|সরিয়ে\s*দাও|বাদ\s*দাও|কেটে\s*দাও|মুছে\s*দাও|মুছে\s*ফেল|মুছো|\bdelete\b|\bremove\b/;
+const RX_EDIT = /বদলাও|বদলে|পরিবর্তন|রিপ্লেস|\breplace\b|\bedit\b/;
+const PAD_CUE = /লাইন|প্যাড|প্রেসক্রিপশন|section|সেকশন/;
+
+/** A visit-type or appointment sentence that only happens to name ফলোআপ. */
+function queueNotPad(text: string): boolean {
+  const t = norm(text);
+  if (/সেকশন|লাইন|প্রেসক্রিপশন|প্যাড|লিখ|যোগ/.test(t)) return false;
+  if (/ভিজিট/.test(t) && /ফলো\s*আপ|ফলোআপ|রিপোর্ট|নতুন|টাইপ|ধরন|বদলা/.test(t)) return true;
+  if (/ফলো\s*আপ|ফলোআপ/.test(t) && /বদলা|ধরন|টাইপ/.test(t)) return true;
+  return /ফলো\s*আপ|ফলোআপ/.test(t) && /দিন\s*পর|মাস\s*পর|সপ্তাহ\s*পর|বুক|অ্যাপয়েন্টমেন্ট|আসতে|দেখাতে/.test(t);
+}
+
 /** A request to write a line on the open prescription pad. */
 export function rxAddIn(text: string, pad?: PadHint): { section: string; text: string; history?: string; meal?: string } | null {
   const said = stripWake(text);
+  if (RX_EDIT.test(norm(said)) || queueNotPad(said)) return null;
   const section = rxSectionOf(said, pad);
   if (!section) return null;
   const quoted = RX_QUOTE.test(said);
@@ -752,11 +776,6 @@ export function rxAddIn(text: string, pad?: PadHint): { section: string; text: s
   if (section.id === "diet") out.meal = MEAL_KIND.find(([re]) => re.test(norm(said)))?.[1] ?? "breakfast";
   return out;
 }
-
-const RX_UNDO = /ওটা\s*(?:সরাও|সরিয়ে|বাদ)|শেষের?\s*(?:টা|টি|লাইন)?\s*(?:সরাও|সরিয়ে|বাদ|মুছ)|ভুল\s*(?:যোগ|হয়েছে)|আগেরটা\s*(?:সরাও|বাদ)|undo/;
-const RX_REMOVE = /সরাও|সরিয়ে\s*দাও|বাদ\s*দাও|কেটে\s*দাও|মুছে\s*দাও|মুছে\s*ফেল|মুছো|\bdelete\b|\bremove\b/;
-const RX_EDIT = /বদলাও|বদলে|পরিবর্তন|রিপ্লেস|\breplace\b|\bedit\b/;
-const PAD_CUE = /লাইন|প্যাড|প্রেসক্রিপশন|section|সেকশন/;
 
 /** A request to take a pad line off, including "ওটা সরাও" after a wrong add. */
 export function rxRemoveIn(text: string, pad?: PadHint): { last?: boolean; section?: string; text?: string } | null {
@@ -775,15 +794,25 @@ export function rxRemoveIn(text: string, pad?: PadHint): { last?: boolean; secti
 /** A request to change one pad line. */
 export function rxEditIn(text: string, pad?: PadHint): { section?: string; text: string; next: string } | null {
   const said = stripWake(text);
-  if (!RX_EDIT.test(norm(said))) return null;
+  const t = norm(said);
+  if (queueNotPad(said)) return null;
+  const swapped = /(.+?)\s+কে\s+(.+)/.exec(said);
+  const asks = RX_EDIT.test(t) || (!!swapped && /করো|করুন|দাও|দিন/.test(t) && !!rxSectionOf(said, pad));
+  if (!asks) return null;
   const quotes = rxQuotes(said);
   const section = rxSectionOf(said, pad);
   if (quotes.length >= 2) return { ...(section ? { section: section.id } : {}), text: quotes[0], next: quotes[1] };
-  const m = /(.+?)\s*(?:কে|কে\s*)?(?:বদলে|বদলাও|পরিবর্তন\s*করে)\s+(.+)/.exec(said);
-  if (!m) return quotes.length === 1 && section ? { section: section.id, text: quotes[0], next: "" } : null;
+  const tail = /(.+?)\s+কে\s+(.+?)\s*(?:বদলাও|বদলে\s*দাও|পরিবর্তন\s*করো|করো|করুন)\s*$/.exec(said);
+  const m = /(.+?)\s*(?:কে\s*)?(?:বদলে|বদলাও|পরিবর্তন\s*করে)\s+(.+)/.exec(said) ?? tail;
+  if (!m) {
+    if (quotes.length === 1 && section) return { section: section.id, text: quotes[0], next: "" };
+    if (section && RX_EDIT.test(t)) return { section: section.id, text: "", next: "" };
+    return null;
+  }
   const old = rxLineIn(m[1], pad);
   const next = m[2].replace(RX_WRITE, " ").replace(/\s+/g, " ").trim();
-  if (!old || !next) return null;
+  if (!old && section && RX_EDIT.test(t)) return { section: section.id, text: "", next: "" };
+  if (!old || !next) return section && RX_EDIT.test(t) ? { section: section.id, text: old, next: "" } : null;
   return { ...(section ? { section: section.id } : {}), text: old, next };
 }
 
@@ -886,7 +915,7 @@ export function doctorPanel(text: string, pad?: PadHint): { refuse: string } | {
   }
 
   const page = pageIn(text);
-  if (page && (NAV.test(t) || /ট্যাব|পেজ|পাতা/.test(t))) return { code: "open_page", slots: { page: page.id } };
+  if (page && (NAV.test(t) || /ট্যাব|পেজ|পাতা/.test(t)) && !/বন্ধ|সরাও|সরিয়ে/.test(t)) return { code: "open_page", slots: { page: page.id } };
   return null;
 }
 
@@ -896,7 +925,7 @@ function serialWord(text: string): string {
 }
 
 const QUEUE_SKIP =
-  /^(প্রেসক্রিপশন|প্রেসক্রিপশনের|খোলো|খুলে|লিখো|শুরু|করো|ডাকো|ডাকুন|কল|ভেতরে|আসতে|বলো|আসেনি|আসে|নাই|স্কিপ|রোগী|রোগীকে|রোগীর|কে|এর|নম্বর|নাম্বার|সিরিয়াল|ভিজিট|শেষ|আবার|সামনে|প্রথমে|ফিরিয়ে|আনো|আনুন|উচ্চারণ|প্রোনাউন্স|বাংলায়|বাংলা|নাম|নামের|লিখে|দাও|দিন|করে|বদলাও|বদলে|ধরন|টাইপ|ফলোআপ|রিপোর্ট|নতুন|পেশেন্ট|যোগ|তোলো|লাইনে|কিউতে|বয়স|বছর|ফোন|মোবাইল|এখন|দেখছেন|দেখছি|আছেন|আছে|ভেতরের|পুট|ব্যাক|নেক্সট)$/;
+  /^(প্রেসক্রিপশন|প্রেসক্রিপশনের|খোলো|খুলে|লিখো|শুরু|করো|ডাকো|ডাকুন|কল|ভেতরে|আসতে|বলো|আসেনি|আসে|নাই|স্কিপ|রোগী|রোগীকে|রোগীর|রোগীটা|এই|ওই|এইটা|ওইটা|উনি|ওনি|কে|এর|নম্বর|নাম্বার|সিরিয়াল|ভিজিট|শেষ|আবার|সামনে|প্রথমে|ফিরিয়ে|আনো|আনুন|উচ্চারণ|প্রোনাউন্স|বাংলায়|বাংলা|নাম|নামের|লিখে|দাও|দিন|করে|বদলাও|বদলে|ধরন|টাইপ|ফলোআপ|রিপোর্ট|নতুন|পেশেন্ট|যোগ|তোলো|লাইনে|কিউতে|বয়স|বছর|ফোন|মোবাইল|এখন|দেখছেন|দেখছি|আছেন|আছে|ভেতরের|পুট|ব্যাক|নেক্সট)$/;
 
 function patientWords(text: string): string {
   return words(text)
@@ -937,8 +966,27 @@ export function announceIn(text: string): { kind: string; text: string; textBn: 
   }
   const own = /(?:ঘোষণা|অ্যানাউন্সমেন্ট|announcement)\s*(?:দাও|দিন|করো|করুন)?\s*(.+)$/i.exec(text.trim());
   const said = own?.[1]?.replace(/^(যে|এই|একটা)\s+/, "").trim() ?? "";
-  if (said && !/^(দাও|দিন|করো|করুন)$/.test(said)) return { kind: "own", text: said, textBn: isBangla(said) ? said : "" };
+  if (said && !/^(দাও|দিন|করো|করুন|বন্ধ|শেষ|সরাও|সরিয়ে|চলছে)$/.test(said) && !/^(বন্ধ|শেষ|সরা|চলছে)/.test(said)) {
+    return { kind: "own", text: said, textBn: isBangla(said) ? said : "" };
+  }
   return null;
+}
+
+/** The doctor is asking to put an announcement up, not merely mentioning prayer, emergency or delay. */
+export function wantsAnnounce(text: string): boolean {
+  const t = norm(text);
+  if (stopBreak(t)) return false;
+  return /দাও|দিন|করো|করুন|নাও|যাচ্ছি|স্ক্রিন|দেখাও|বলো|বলুন|জানাও|পজ|থামি|বন্ধ\s*রাখ|অ্যানাউন্স|announcement/.test(t);
+}
+
+/** A spoken pause, including the Queue examples that do not name prayer. */
+export function asksPause(text: string): boolean {
+  const t = norm(text);
+  if (stopBreak(t)) return false;
+  if ((announceIn(text) && wantsAnnounce(text)) || /বিরতি\s*(নাও|দাও)|ব্রেক\s*(নাও|দাও)|পজ\s*কর|কিউ\s*পজ/.test(t)) return true;
+  if (/(?:সিরিয়াল|কিউ).{0,16}(?:বন্ধ|থাম)/.test(t)) return true;
+  if (/রোগী\s*পাঠিও\s*না|কাউকে\s*ঢুকতে\s*দিও\s*না|বিশ্রাম\s*(?:নেব|নিচ্ছি|নেবো|নিব)/.test(t)) return true;
+  return /(?:বিরতি|ব্রেক)/.test(t) && numbersIn(text).some((x) => /মিনিট/.test(t));
 }
 
 /** Bangla spelling said for a call, after উচ্চারণ or বাংলায়. */
@@ -953,20 +1001,40 @@ export function spokenNameIn(text: string): string {
 
 /** A sentence that is trying to run the clinic app, not ask a health question. */
 export function clinicOrder(text: string): boolean {
-  return /স্ক্রিন|দেখাও|বিরতি|নামাজ|নামায|কিউ|সিরিয়াল|ওয়েটিং|লাইভ\s*প্রিভিউ|burat|birati/.test(norm(text));
+  return /স্ক্রিন|দেখাও|বিরতি|ব্রেক|বিশ্রাম|নামাজ|নামায|কিউ|সিরিয়াল|ওয়েটিং|প্রিভিউ|জরুরি|ইমার্জেন্সি|দেরি|ঘোষণা|অ্যানাউন্স|burat|birati/.test(norm(text));
 }
 
 /** Ending a break: শেষ, বন্ধ, থামাও. Starting one stays with pause. */
 function stopBreak(t: string): boolean {
-  if (/সিরিয়াল\s*(বন্ধ|থাম)|কিউ\s*(বন্ধ|থাম)/.test(t) && !/বিরতি|ব্রেক|নামাজ|নামায/.test(t)) return false;
-  return /(?:বিরতি|ব্রেক|burat|birati|নামাজ|নামায).{0,16}(?:শেষ|বন্ধ|থামা|সরা|বাতিল)|(?:শেষ|বন্ধ|থামা).{0,12}(?:বিরতি|ব্রেক|নামাজ|নামায)|আবার\s*(?:দেখা|সিরিয়াল)\s*(?:শুরু|চালু)|সিরিয়াল\s*আবার\s*চালু/.test(t);
+  if (/সিরিয়াল\s*(বন্ধ|থাম)|কিউ\s*(বন্ধ|থাম)/.test(t) && !/বিরতি|ব্রেক|বিশ্রাম|নামাজ|নামায|ঘোষণা|জরুরি|দেরি/.test(t)) return false;
+  if (/(?:প্রিভিউ|স্ক্রিন|preview|waiting)/.test(t) && /বন্ধ|সরাও|সরিয়ে/.test(t) && !/বিরতি|ব্রেক|বিশ্রাম|ঘোষণা|নামাজ|নামায/.test(t)) return false;
+  return /(?:বিরতি|ব্রেক|বিশ্রাম|burat|birati|নামাজ|নামায|ঘোষণা|অ্যানাউন্সমেন্ট|announcement|জরুরি|দেরি).{0,20}(?:শেষ|বন্ধ|থামা|সরা|বাতিল)|(?:বিরতি|ব্রেক|বিশ্রাম).{0,20}হয়ে\s*গেছে|(?:শেষ|বন্ধ|থামা|সরা).{0,16}(?:বিরতি|ব্রেক|বিশ্রাম|নামাজ|নামায|ঘোষণা|জরুরি|দেরি)|আবার\s*.{0,16}(?:দেখা|সিরিয়াল|লাইন)\s*(?:শুরু|চালু)|(?:সিরিয়াল|লাইন|কিউ)\s*(?:আবার\s*)?চালু|কিউ\s*রিজিউম|রিজিউম\s*কর|ফিরে\s*এসেছি/.test(t);
+}
+
+/** Whether the words support the command the model or a learned phrase picked. */
+export function saidFits(code: string, text: string): boolean {
+  const t = norm(text);
+  if (code === "pause_queue") return asksPause(text);
+  if (code === "resume_queue") return stopBreak(t);
+  if (code === "open_live_screen") return /লাইভ\s*প্রিভিউ|live\s*preview|প্রিভিউ|ওয়েটিং\s*(?:রুম\s*)?স্ক্রিন|waiting\s*room|(?:^|\s)স্ক্রিন(?:\s|$)/.test(t);
+  if (code === "add_queue_patient") return /(লাইনে|সিরিয়ালে|কিউতে).*(যোগ|তোলো|ঢোকা)|যোগ\s*করে\s*সিরিয়াল|নতুন\s*রোগী.*(লাইনে|সিরিয়াল)/.test(t);
+  if (code === "add_rx_item") return !queueNotPad(text) && !RX_EDIT.test(t);
+  if (code === "set_visit_type") return !!visitTypeIn(text) && /(বদলা|ধরন|টাইপ|change|করে\s*দাও|করো)/.test(t);
+  return true;
+}
+
+/** Break and announcement sentences, for the assistant panel as well as the doctor. */
+export function queueBreakTalk(text: string): { code: string; slots: Record<string, string> } | null {
+  const got = queueTalk(text);
+  return got && (got.code === "pause_queue" || got.code === "resume_queue") ? got : null;
 }
 
 /** Clear Queue-tab sentences, read without the model. */
 function queueTalk(text: string): { code: string; slots: Record<string, string> } | null {
   const t = norm(text);
-  if (/লাইভ\s*প্রিভিউ|live\s*preview|ওয়েটিং\s*(রুম\s*)?স্ক্রিন\s*(খোল|দেখা|চালা)|waiting\s*room/.test(t) && !/সেটআপ|setup/.test(t)) {
-    return { code: "open_live_screen", slots: {} };
+  if (/লাইভ\s*প্রিভিউ|live\s*preview|প্রিভিউ|ওয়েটিং\s*(রুম\s*)?স্ক্রিন|waiting\s*room|(?:^|\s)স্ক্রিন\s*(?:খোল|দেখা|চালা|বন্ধ|সরা)/.test(t) && !/সেটআপ|setup/.test(t)) {
+    if (/বন্ধ|সরাও|সরিয়ে|শেষ\s*কর/.test(t)) return { code: "open_live_screen", slots: { close: "yes" } };
+    if (/খোল|দেখা|চালা|প্রিভিউ|waiting\s*room/.test(t)) return { code: "open_live_screen", slots: {} };
   }
   if (/(কিউ|সিরিয়াল|স্ক্রিন|ওয়েটিং).*(সেটআপ|setup)|সেটআপ\s*(খোল|দেখা)/.test(t)) return { code: "open_page", slots: { page: "queue_setup" } };
   if (/(এখন|এইমাত্র).*(কাকে|কে).*দেখ|ভেতরে\s*কে|এখন\s*কে\s*(আছেন|ভেতরে)|কাকে\s*দেখছেন|now\s*seeing/.test(t)) return { code: "now_seeing", slots: {} };
@@ -985,7 +1053,7 @@ function queueTalk(text: string): { code: string; slots: Record<string, string> 
   }
   if (stopBreak(t)) return { code: "resume_queue", slots: {} };
   const note = announceIn(text);
-  if (note || /বিরতি\s*(নাও|দাও)|ব্রেক\s*(নাও|দাও)|সিরিয়াল\s*(বন্ধ|থাম)|পজ\s*কর/.test(t)) {
+  if (asksPause(text)) {
     const slots: Record<string, string> = {};
     const min = numbersIn(text).find((x) => /মিনিট/.test(norm(text)));
     if (min) slots.minutes = String(min.n);
@@ -1005,6 +1073,7 @@ function queueTalk(text: string): { code: string; slots: Record<string, string> 
     return { code: "add_queue_patient", slots };
   }
   const kind = visitTypeIn(text);
+  if (kind && /ভিজিট/.test(t) && /(বদলা|ধরন|টাইপ|change|করে\s*দাও|করো|করুন)/.test(t)) return { code: "set_visit_type", slots: { ...queueWho(text), kind } };
   if (kind && /(বদলা|ধরন|টাইপ|change)/.test(t)) return { code: "set_visit_type", slots: { ...queueWho(text), kind } };
   return null;
 }
