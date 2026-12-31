@@ -9,6 +9,7 @@ import { useDialog } from "../lib/dialog";
 import { useT } from "../lib/i18n";
 import { useToast } from "../lib/toast";
 import { ScanButton } from "../scan/ScanButton";
+import { ExportDialog } from "./ExportDialog";
 import { readFilter } from "./finder";
 import { FinderPanel } from "./FinderPanel";
 import { isPatientBarcode, patientCode } from "./patientCode";
@@ -38,6 +39,7 @@ export function PatientsPage() {
   const [q, setQ] = useState(params.get("q") ?? "");
   const [created, setCreated] = useState(() => createdOf(params));
   const [finder, setFinder] = useState(() => readFilter(params.get("f")));
+  const [exporting, setExporting] = useState(false);
   const [finding, setFinding] = useState(!!finder);
   const finderKey = finder ? JSON.stringify(finder) : "";
   const today = clinicToday();
@@ -172,6 +174,9 @@ export function PatientsPage() {
           >
             {finding ? "Close finder" : "Patient finder"}
           </button>
+          <button type="button" className="btn btn-secondary" disabled={loading || rows.length === 0} title="Export this list for Excel" onClick={() => setExporting(true)}>
+            Export
+          </button>
           <ScanButton onPatient={(p) => open(p.id)} />
         </form>
       </header>
@@ -186,6 +191,8 @@ export function PatientsPage() {
           }}
         />
       )}
+
+      {exporting && <ExportDialog total={total} ask={{ q: query, created, finder }} onClose={() => setExporting(false)} />}
 
       {error && (
         <p className="pt-error" role="alert">

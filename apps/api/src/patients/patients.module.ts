@@ -16,7 +16,7 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from "@nestjs/common";
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from "class-validator";
 import { Prisma, Role, User } from "@prisma/client";
 import { asDate, clinicDay, isoDay } from "../appointments/follow-up";
 import { OPEN_STATUSES, shownStatus } from "../appointments/status";
@@ -31,6 +31,7 @@ import { RealtimeService } from "../realtime/realtime.service";
 import { syncBookedSerials } from "../queue/booked-serial";
 import { BIRTH_PRECISIONS, birthFields } from "./birth";
 import { BirthService } from "./birth.service";
+import { EXPORT_COLUMNS, EXPORT_MAX, exportRow, IDENTIFYING, type ExportColumn } from "./export";
 import { finderWhere, parseFinder } from "./finder";
 import { FinderController } from "./finder.controller";
 import { CLINICAL_FIELDS, minePatient, ownPatients, patientSearchWhere, patientWhereFor } from "./patient-access";
@@ -45,6 +46,36 @@ const SIGNED = ["SIGNED", "SUPERSEDED"] as const;
 
 /** The moment a clinic (Bangladesh) day starts, for the UTC timestamps in the database. */
 const dayStart = (day: string, plusDays = 0) => Prisma.sql`(${asDate(day)}::date + ${plusDays}::int - interval '6 hours')`;
+
+/** When the doctor last saw the patient, as `s.last_seen`: signed for, or given a serial they came for. */
+const lastSeen = (doctorId: string) => Prisma.sql`CROSS JOIN LATERAL (
+    SELECT GREATEST(
+      (SELECT max(r.signed_at) FROM prescriptions r
+        WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId} AND r.status IN ('SIGNED', 'SUPERSEDED')),
+      (SELECT max(q.created_at) FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
+        WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
+          AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')))
+    ) AS last_seen
+  ) s`;
+
+type MineQuery = { q?: string; from?: string; to?: string; f?: unknown };
+
+/** The doctor's own patients that the Patients list is asked for: search, created days and finder. */
+function mineWhere(doctorId: string, ask: MineQuery) {
+  const filter = parseFinder(ask.f);
+  const from = isoDay(ask.from || ask.to);
+  const to = isoDay(ask.to || ask.from);
+  if ((ask.from || ask.to) && (!from || !to || to < from)) throw new BadRequestException("Dates must be YYYY-MM-DD, the first one first");
+  const term = (ask.q || "").trim();
+  // % and _ are typed as themselves, not as wildcards.
+  const no = patientNoFrom(term);
+  const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+  const parts = [minePatient(doctorId)];
+  if (term) parts.push(Prisma.sql`(p.name ILIKE ${like} OR p.name_bn ILIKE ${like} OR p.phone ILIKE ${like} OR p.patient_no = ${no}::int)`);
+  if (from && to) parts.push(Prisma.sql`p.created_at >= ${dayStart(from)} AND p.created_at < ${dayStart(to, 1)}`);
+  if (filter) parts.push(finderWhere(filter, doctorId, clinicDay(new Date())));
+  return { where: Prisma.join(parts, " AND "), no, from, filtered: !!(term || from || filter) };
+}
 
 const CONTACT_FIELDS = ["kinName", "kinRelation", "kinPhone", "occupation", "email", "nationalId"] as const;
 
@@ -100,6 +131,14 @@ class UpdatePatientDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) referredBy?: string[];
   /** Move the patient to another chamber; null clears it. */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() chamberId?: string | null;
+}
+
+class ExportDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(EXPORT_COLUMNS.length) @IsIn(EXPORT_COLUMNS, { each: true }) columns!: ExportColumn[];
+  @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @IsOptional() @IsString() from?: string;
+  @IsOptional() @IsString() to?: string;
+  @IsOptional() @IsObject() f?: Record<string, unknown>;
 }
 
 @Controller("patients")
@@ -247,21 +286,9 @@ class PatientsController {
     @Query("f") finder?: string
   ) {
     const doctorId = req.user.id;
-    const filter = parseFinder(finder);
-    const from = isoDay(fromRaw || toRaw);
-    const to = isoDay(toRaw || fromRaw);
-    if ((fromRaw || toRaw) && (!from || !to || to < from)) throw new BadRequestException("Dates must be YYYY-MM-DD, the first one first");
+    const { where, no, from } = mineWhere(doctorId, { q, from: fromRaw, to: toRaw, f: finder });
     const takeN = Math.min(100, Math.max(1, Math.trunc(Number(take)) || 25));
     const pageN = Math.max(1, Math.trunc(Number(page)) || 1);
-    const term = (q || "").trim();
-    // % and _ are typed as themselves, not as wildcards.
-    const no = patientNoFrom(term);
-    const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
-    const found = term
-      ? Prisma.sql`${minePatient(doctorId)} AND (p.name ILIKE ${like} OR p.name_bn ILIKE ${like} OR p.phone ILIKE ${like} OR p.patient_no = ${no}::int)`
-      : minePatient(doctorId);
-    const inDays = from && to ? Prisma.sql`${found} AND p.created_at >= ${dayStart(from)} AND p.created_at < ${dayStart(to, 1)}` : found;
-    const where = filter ? Prisma.sql`${inDays} AND ${finderWhere(filter, doctorId, clinicDay(new Date()))}` : inDays;
     const newest = from ? Prisma.sql`p.created_at DESC,` : Prisma.empty;
 
     const [counted, seen] = await this.prisma.$transaction([
@@ -269,15 +296,7 @@ class PatientsController {
       this.prisma.$queryRaw<Array<{ id: string; last_seen: Date | null }>>`
         SELECT p.id, s.last_seen
         FROM patients p
-        CROSS JOIN LATERAL (
-          SELECT GREATEST(
-            (SELECT max(r.signed_at) FROM prescriptions r
-              WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId} AND r.status IN ('SIGNED', 'SUPERSEDED')),
-            (SELECT max(q.created_at) FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
-              WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
-                AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')))
-          ) AS last_seen
-        ) s
+        ${lastSeen(doctorId)}
         WHERE ${where}
         ORDER BY (p.patient_no = ${no}::int) IS TRUE DESC, ${newest} COALESCE(s.last_seen, p.created_at) DESC, p.id
         LIMIT ${takeN} OFFSET ${(pageN - 1) * takeN}`,
@@ -323,6 +342,42 @@ class PatientsController {
       take: takeN,
       pageCount: Math.max(1, Math.ceil(total / takeN)),
     };
+  }
+
+  /** The Patients list as rows for a file: only the columns asked for leave the server, and each export is logged. */
+  @Post("export")
+  @Roles(Role.DOCTOR)
+  async export(@Req() req: { user: User }, @Body() dto: ExportDto) {
+    const doctorId = req.user.id;
+    const { where, filtered } = mineWhere(doctorId, dto);
+    const seen = await this.prisma.$queryRaw<Array<{ id: string; last_seen: Date | null }>>`
+      SELECT p.id, s.last_seen FROM patients p ${lastSeen(doctorId)}
+      WHERE ${where} ORDER BY COALESCE(s.last_seen, p.created_at) DESC, p.id LIMIT ${EXPORT_MAX + 1}`;
+    if (seen.length > EXPORT_MAX) throw new BadRequestException(`One file holds up to ${EXPORT_MAX} patients. Narrow the list first, for example by created date.`);
+    const patients = await this.prisma.patient.findMany({
+      where: { id: { in: seen.map((s) => s.id) } },
+      include: {
+        chamber: { select: { name: true } },
+        prescriptions: {
+          where: { doctorId, status: { in: [...SIGNED] } },
+          orderBy: { signedAt: "desc" },
+          take: 1,
+          select: { diagnosis: true, chiefComplaint: true, lines: { orderBy: { sortOrder: "asc" }, select: { brand: true, strength: true } } },
+        },
+        _count: { select: { prescriptions: { where: { doctorId, status: "SIGNED" } } } },
+      },
+    });
+    const byId = new Map(patients.map((p) => [p.id, p]));
+    const today = clinicDay(new Date());
+    const columns = EXPORT_COLUMNS.filter((c) => dto.columns.includes(c));
+    const rows = seen.flatMap((s) => {
+      const p = byId.get(s.id);
+      return p ? [exportRow(columns, p, s.last_seen, today)] : [];
+    });
+    await this.prisma.auditLog.create({
+      data: { actorId: doctorId, action: "patient.export", entityType: "Patient", meta: { columns, count: rows.length, filtered, identifying: columns.some((c) => IDENTIFYING.includes(c)) } },
+    });
+    return { columns, rows };
   }
 
   /**

@@ -23,7 +23,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 5 | Contact & identity | Father/spouse, NID, email | One contact person with relation and phone; NID hidden from lists and shared pages | S | Done |
 | 6 | Patient messages | SMS settings, reminder, report | Bangla/English templates with live preview and SMS count; booking, reminder and follow-up; a log with status | L | On hold: no SMS company chosen yet |
 | 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | Done |
-| 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | To do |
+| 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | Done |
 | 9 | Dental work & dues | Treatment payment | Linked to the tooth chart; planned/done; estimate, discount, instalments, balance, receipt | L | To do |
 | 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | To do |
 | 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |

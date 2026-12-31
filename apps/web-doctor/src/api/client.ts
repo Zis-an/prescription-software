@@ -1,3 +1,4 @@
+import type { ExportColumn } from "../patients/exportFile";
 import type { Finder, SavedSearch } from "../patients/finder";
 import { ageYearsOf } from "../../../shared/age.mjs";
 import type {
@@ -597,6 +598,13 @@ export async function listMyPatients(
     })),
   };
 }
+
+/** The list as rows for a file; only these columns are sent. The server logs it. */
+export const exportPatients = (columns: ExportColumn[], ask: { q: string; created: { from: string; to: string } | null; finder: Finder | null }) =>
+  request<{ columns: ExportColumn[]; rows: Array<Array<string | number | null>> }>("/patients/export", {
+    method: "POST",
+    body: JSON.stringify({ columns, ...(ask.q.trim() ? { q: ask.q.trim() } : {}), ...ask.created, ...(ask.finder ? { f: ask.finder } : {}) }),
+  });
 
 /** What this doctor has written before in a finder field, most used first. */
 export const finderSuggestions = (field: string, q: string) => request<string[]>(`/patient-finder/suggest?${new URLSearchParams({ field, q })}`);
