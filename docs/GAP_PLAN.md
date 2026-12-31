@@ -2,7 +2,7 @@
 
 Closes the gaps found in the comparison with our other product (DigitalRx web).
 
-**Branch:** `feat/clinic-essentials`, cut from `main` and level with `feat/rx-suggestion-box`.
+**Branch:** merged to `main` from `feat/clinic-essentials`.
 
 ## Rules for every step
 
