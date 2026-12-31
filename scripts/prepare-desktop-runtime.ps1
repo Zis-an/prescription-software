@@ -72,7 +72,7 @@ if (-not $SkipPython) {
   if ($LASTEXITCODE -ne 0) { throw "pip install STT requirements failed" }
 
   # sounddevice needs PortAudio DLL — pip wheel usually bundles; verify import.
-  & $pyExe -c "import faster_whisper, fastapi, sounddevice; print('python-stt-ok')"
+  & $pyExe -c "import faster_whisper, fastapi, sounddevice, av; from importlib.metadata import version; assert int(version('av').split('.')[0]) < 19; print('python-stt-ok')"
   if ($LASTEXITCODE -ne 0) { throw "bundled Python STT imports failed" }
   Write-Host "  Python runtime OK: $pyExe"
 }
