@@ -1,0 +1,57 @@
+# Gap plan: Clinical OS
+
+Closes the gaps found in the comparison with our other product (DigitalRx web).
+
+**Branch:** `feat/clinic-essentials`, cut from `main` and level with `feat/rx-suggestion-box`.
+
+## Rules for every step
+
+1. **Take the idea, not the screen.** No DigitalRx code, wording or layout is copied. Each step says what ours does better.
+2. **Our own titles.** Each feature has its own name. The common name is kept as a hint or a search word, so doctors still find it.
+3. **Optional by default.** A doctor who does not need a feature sees no extra field.
+4. **Old data keeps working.** Saved prescriptions, offline copies and older desktop apps must open and sync.
+5. **One step, one commit.** Each has tests, passes type checks and builds, and is ticked here.
+
+## Steps
+
+| # | Our title | Common name | What ours does better | Size | Status |
+|---|---|---|---|---|---|
+| 1 | Body measures on print | Weight/height header | Uses what was measured at this visit first, then the patient record | S | Done |
+| 2 | Treatment plan heading | Plan of treatment | Prints under its own heading, also when Advice is hidden | S | Done |
+| 3 | Age & birth record | Age, DOB | One box takes `5m`, `2y 3m`, `12d`, `35` or a date of birth; the age then grows by itself | M | To do |
+| 4 | Route & supply | Route, total quantity | Route on every medicine, not only injections; quantity worked out from dose and days, and can be changed | M | To do |
+| 5 | Contact & identity | Father/spouse, NID, email | One contact person with relation and phone; NID hidden from lists and shared pages | S | To do |
+| 6 | Patient messages | SMS settings, reminder, report | Bangla/English templates with live preview and SMS count; booking, reminder and follow-up; a log with status | L | To do |
+| 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | To do |
+| 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | To do |
+| 9 | Dental work & dues | Treatment payment | Linked to the tooth chart; planned/done; estimate, discount, instalments, balance, receipt | L | To do |
+| 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | To do |
+| 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |
+| 12 | Baseline tests | Baseline investigation chart | Marks a result as baseline and shows change from it in the present Summary grid | S | To do |
+| 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | To do |
+| 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | To do |
+| 15 | Receipt design | Money receipt settings | Logo, header, footer and shown fields, with a live preview | S | To do |
+| 16 | Snap a report | Camera capture | Take several pages, retake, then save to Attachments | S | To do |
+| 17 | Practice insights | Reports | Adds complaints, age and sex, new/returning, and messages | M | To do |
+
+## Order
+
+- **Release A, safety and paper:** 1–5
+- **Release B, reaching patients and using data:** 6–8
+- **Release C, specialties:** 9–12
+- **Release D, small conveniences:** 13–17
+
+## Design notes
+
+**3. Age & birth record.** The patient gets `birth_date` and `birth_precision` (`exact`, `day`, `month`, `year`). A typed age is stored as an estimated birth date; only an `exact` date prints as "Date of birth". `age_years` stays, kept in step by the API, so older apps and reports still work. Patients saved before this keep their stored age until someone edits it: we do not know when it was written.
+
+**4. Route & supply.** Both are optional fields on the medicine line inside the prescription content, so no database change is needed. Quantity is worked out only when it is certain (tablets, capsules, suppositories, vials and ampoules with a slot dose and a fixed duration). For syrups, drops, inhalers, creams, "as needed" and "continue" the doctor types it.
+
+**6. Patient messages.** Built and tested with the console provider. Nothing is sent to real patients until SMS credit is configured. Bulk messages come last, only to patients who agreed, with a check screen before sending.
+
+**8. Data export.** Doctor only, own patients only, and recorded in the audit log.
+
+## Open decisions (needed before the step, not now)
+
+- **6:** SMS provider and who pays for the credit.
+- **10 and 11:** a named doctor to check the vaccine schedule and monitoring intervals.
