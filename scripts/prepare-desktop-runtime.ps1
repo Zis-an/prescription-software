@@ -10,7 +10,7 @@ param(
   [string]$PythonVersion = "3.12.6",
   [string]$OllamaVersion = "0.40.22",
   [string]$WhisperModel = "small",
-  [string]$LlmModel = "qwen3:4b-instruct"
+  [string]$LlmModel = "gemma4:e4b"
 )
 
 $ErrorActionPreference = "Stop"

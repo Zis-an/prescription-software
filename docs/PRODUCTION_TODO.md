@@ -1,10 +1,16 @@
 # Production deployment to-do list
 
-Last updated: 2026-12-30. The queue voice now uses a natural Bangla voice made by the API (new package `msedge-tts` and `apps/api/assets/names`).
+Last updated: 2026-12-31. Desktop medicine Mic and Helper now use `gemma4:e4b`, and reuse that model if it is already on the PC.
 
 This is the single source of truth for production deployment tasks. Add tasks whenever a change needs a production action. Move a pending task to **Completed** only after verifying it on the production server, and record the date, deployed commit, and evidence. Never store secrets here.
 
 ## Pending for the next production deployment
+
+### Desktop local model — Gemma instead of Qwen
+
+No database migration. Older desktop builds keep using Qwen until they are updated.
+
+- [ ] Publish a new Windows desktop release so medicine Mic and Helper use `gemma4:e4b`. Store builds that bundle a model should ship Gemma, not Qwen. A PC that already has Gemma must reuse that copy.
 
 ### Natural Bangla queue voice
 

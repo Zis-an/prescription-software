@@ -1,7 +1,7 @@
-﻿# Smoke-test local Ollama LLM (Qwen3 4B Instruct) for Clinical OS assistant layer.
+﻿# Smoke-test local Ollama LLM (Gemma 4 E4B) for Clinical OS assistant layer.
 # No product wiring — latency / readiness only. Run on feat/local-ai-agent (or after merge).
 param(
-  [string]$Model = "qwen3:4b-instruct",
+  [string]$Model = "gemma4:e4b",
   [string]$HostUrl = "http://127.0.0.1:11434",
   [switch]$PullOnly,
   [switch]$SkipPull
@@ -115,6 +115,7 @@ Write-Host ("warm_total_ms: {0}" -f (NsToMs ([double]$resp2.total_duration)))
 $chatBody = @{
   model    = $Model
   stream   = $false
+  think    = $false
   messages = @(
     @{
       role    = "system"

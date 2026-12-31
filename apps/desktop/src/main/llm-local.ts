@@ -1,18 +1,20 @@
 /**
- * Local LLM assistant layer via Ollama + qwen3:4b-instruct.
- * First desktop run: ensure Ollama is installed, serve is up, model is pulled.
+ * Local LLM assistant layer via Ollama + gemma4:e4b.
+ * First desktop run: ensure Ollama is installed, serve is up, model is ready.
+ * Reuses a Gemma already on this PC (including the voice-assistant store) so it is not downloaded twice.
  * Not used by the browser web app — desktop only.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import os from "node:os";
 import path from "node:path";
 import { app } from "electron";
 import { resolveBundledOllama, resolveOllamaModelsDir } from "./runtime-paths";
 
-const DEFAULT_MODEL = "qwen3:4b-instruct";
-const OLLAMA_HOST = "http://127.0.0.1:11434";
+const DEFAULT_MODEL = "gemma4:e4b";
+const DEFAULT_HOST = "http://127.0.0.1:11434";
 const PORTABLE_ZIP_URL =
   "https://github.com/ollama/ollama/releases/download/v0.40.22/ollama-windows-amd64.zip";
 
@@ -42,6 +44,8 @@ let status: LocalLlmStatus = {
 
 let ensuring: Promise<boolean> | null = null;
 let serveProc: ChildProcess | null = null;
+let ollamaHost = DEFAULT_HOST;
+let serveModelsDir = "";
 
 function llmDisabled(): boolean {
   return String(process.env.CLINICAL_OS_LLM_DISABLE || "").trim() === "1";
@@ -49,6 +53,86 @@ function llmDisabled(): boolean {
 
 function modelName(): string {
   return String(process.env.CLINICAL_OS_LLM_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+}
+
+export function localLlmModel(): string {
+  return modelName();
+}
+
+export function localLlmHost(): string {
+  return ollamaHost;
+}
+
+function manifestRel(model: string): string {
+  const [name, tag = "latest"] = model.split(":");
+  return path.join("manifests", "registry.ollama.ai", "library", name, tag);
+}
+
+function storeHasModel(store: string, model: string): boolean {
+  return Boolean(store) && fs.existsSync(path.join(store, manifestRel(model)));
+}
+
+function candidateStores(): string[] {
+  const home = process.env.USERPROFILE || os.homedir();
+  const local = process.env.LOCALAPPDATA || "";
+  const voiceHome = process.env.CLINICAL_OS_VOICE_HOME || "";
+  const dirs = [
+    process.env.CLINICAL_OS_OLLAMA_MODELS || "",
+    process.env.OLLAMA_MODELS || "",
+    resolveOllamaModelsDir(),
+    home ? path.join(home, ".ollama", "models") : "",
+    voiceHome ? path.join(voiceHome, "models", "ollama") : "",
+    local ? path.join(local, "ClinicalOS", "voice", "models", "ollama") : "",
+    path.resolve(__dirname, "..", "..", "..", "voice-service", "models", "ollama"),
+  ];
+  return [...new Set(dirs.filter((dir) => dir && fs.existsSync(dir)))];
+}
+
+function findLocalStore(model: string): string | null {
+  return candidateStores().find((dir) => storeHasModel(dir, model)) || null;
+}
+
+function linkOrCopy(src: string, dest: string): void {
+  if (fs.existsSync(dest)) return;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    fs.linkSync(src, dest);
+  } catch {
+    fs.copyFileSync(src, dest);
+  }
+}
+
+/** Copy or hard-link one Ollama model from a store that already has it. No network pull. */
+function importModel(from: string, to: string, model: string): boolean {
+  if (!from || !to) return false;
+  if (path.resolve(from) === path.resolve(to)) return storeHasModel(to, model);
+  const srcManifest = path.join(from, manifestRel(model));
+  if (!fs.existsSync(srcManifest)) return false;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(srcManifest, "utf8")) as {
+      config?: { digest?: string };
+      layers?: Array<{ digest?: string }>;
+    };
+    const digests = [parsed.config?.digest, ...(parsed.layers || []).map((layer) => layer.digest)].filter(
+      (digest): digest is string => Boolean(digest)
+    );
+    for (const digest of digests) {
+      const blob = digest.replace(":", "-");
+      const srcBlob = path.join(from, "blobs", blob);
+      if (fs.existsSync(srcBlob)) linkOrCopy(srcBlob, path.join(to, "blobs", blob));
+    }
+    linkOrCopy(srcManifest, path.join(to, manifestRel(model)));
+    return storeHasModel(to, model);
+  } catch (ex) {
+    console.warn("[llm] could not reuse local model files", ex);
+    return false;
+  }
+}
+
+function runningStore(): string {
+  if (serveModelsDir) return serveModelsDir;
+  const home = process.env.USERPROFILE || os.homedir();
+  return process.env.OLLAMA_MODELS || path.join(home, ".ollama", "models");
 }
 
 function vendorDir(): string {
@@ -138,10 +222,10 @@ function httpJson<T>(
   });
 }
 
-async function ollamaTags(): Promise<string[]> {
+async function ollamaTags(host = ollamaHost): Promise<string[]> {
   const res = await httpJson<{ models?: Array<{ name?: string }> }>(
     "GET",
-    `${OLLAMA_HOST}/api/tags`,
+    `${host}/api/tags`,
     undefined,
     3_000
   );
@@ -154,10 +238,9 @@ function modelPresent(tags: string[], want: string): boolean {
   const wBase = w.split(":")[0];
   return tags.some((t) => {
     const n = t.toLowerCase();
-    if (n === w) return true;
-    if (n.startsWith(`${w}`)) return true;
+    if (n === w || n.startsWith(`${w}`)) return true;
     const nBase = n.split(":")[0];
-    return nBase === wBase && (n.includes("4b") || w.includes("4b"));
+    return nBase === wBase && n.includes(":") && w.includes(":");
   });
 }
 
@@ -251,12 +334,14 @@ async function installOllamaIfNeeded(): Promise<string | null> {
 }
 
 async function ensureServe(exe: string): Promise<boolean> {
-  const tags = await ollamaTags();
-  if (tags.length || (await httpJson("GET", `${OLLAMA_HOST}/api/tags`, undefined, 2_000)).ok) {
+  const tags = await ollamaTags(DEFAULT_HOST);
+  if (tags.length || (await httpJson("GET", `${DEFAULT_HOST}/api/tags`, undefined, 2_000)).ok) {
+    ollamaHost = DEFAULT_HOST;
     return true;
   }
   setStatus({ phase: "starting", ready: false, message: "Starting bundled Ollama…" });
-  const modelsDir = resolveOllamaModelsDir();
+  const modelsDir = findLocalStore(modelName()) || resolveOllamaModelsDir();
+  serveModelsDir = modelsDir;
   try {
     serveProc = spawn(exe, ["serve"], {
       windowsHide: true,
@@ -266,6 +351,7 @@ async function ensureServe(exe: string): Promise<boolean> {
         ...process.env,
         OLLAMA_MODELS: modelsDir,
         OLLAMA_HOST: "127.0.0.1:11434",
+        OLLAMA_MAX_LOADED_MODELS: "1",
       },
       cwd: path.dirname(exe),
     });
@@ -275,7 +361,10 @@ async function ensureServe(exe: string): Promise<boolean> {
   }
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 500));
-    if ((await httpJson("GET", `${OLLAMA_HOST}/api/tags`, undefined, 2_000)).ok) return true;
+    if ((await httpJson("GET", `${DEFAULT_HOST}/api/tags`, undefined, 2_000)).ok) {
+      ollamaHost = DEFAULT_HOST;
+      return true;
+    }
   }
   return false;
 }
@@ -291,13 +380,44 @@ async function ensureModel(exe: string): Promise<boolean> {
     );
     return true;
   }
+  const local = findLocalStore(want);
+  if (local) {
+    setStatus({
+      phase: "starting",
+      ready: false,
+      message: `Using ${want} already on this PC…`,
+    });
+    const dest = runningStore();
+    if (importModel(local, dest, want)) {
+      for (let i = 0; i < 20; i++) {
+        tags = await ollamaTags();
+        if (modelPresent(tags, want)) {
+          fs.writeFileSync(
+            markerPath("model-ready.json"),
+            JSON.stringify({ model: want, at: new Date().toISOString(), reused: local }),
+            "utf8"
+          );
+          return true;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+  }
+  if (local) {
+    setStatus({
+      phase: "error",
+      ready: false,
+      message: `${want} is already on this PC, but Ollama on ${ollamaHost} could not see it`,
+    });
+    return false;
+  }
   setStatus({
     phase: "pulling-model",
     ready: false,
-    message: `Downloading ${want} (one-time, ~2.5 GB)…`,
+    message: `Downloading ${want} (one-time, ~6.5 GB)…`,
   });
   try {
-    const modelsDir = resolveOllamaModelsDir();
+    const modelsDir = serveModelsDir || resolveOllamaModelsDir();
     await new Promise<void>((resolve, reject) => {
       const proc = spawn(exe, ["pull", want], {
         windowsHide: true,
@@ -423,10 +543,11 @@ export async function localLlmAsk(opts: {
     error?: string;
   }>(
     "POST",
-    `${OLLAMA_HOST}/api/chat`,
+    `${ollamaHost}/api/chat`,
     {
       model: modelName(),
       stream: false,
+      think: false,
       messages: [
         { role: "system", content: system },
         { role: "user", content: String(opts.user || "").slice(0, 6000) },
@@ -447,7 +568,9 @@ export async function localLlmAsk(opts: {
       engine: "ollama",
     };
   }
-  const text = String(res.data.message?.content || "").trim();
+  const text = String(res.data.message?.content || "")
+    .replace(/<think>[\s\S]*?<\/think>/g, "")
+    .trim();
   if (!text) {
     return { ok: false, text: "", error: "Empty LLM response", engine: "ollama" };
   }

@@ -105,7 +105,7 @@ export interface ClinicalOSDesktopApi {
     elapsed_ms?: number;
     partial?: string;
   }>;
-  /** Whisper + Ollama/Qwen readiness (desktop bootstrap). */
+  /** Whisper + Ollama/Gemma readiness (desktop bootstrap). */
   localAiStatus?: () => Promise<{
     stt: {
       enabled: boolean;
@@ -123,7 +123,7 @@ export interface ClinicalOSDesktopApi {
       error?: string;
     };
   }>;
-  /** Local Qwen (Ollama) assistant wording / support explain. */
+  /** Local Gemma (Ollama) assistant wording / support explain. */
   localLlmAsk?: (opts: {
     system?: string;
     user: string;
