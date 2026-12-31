@@ -133,6 +133,9 @@ model User {
   doctorItems            DoctorItem[]
   rxDrafts               RxDraft[]
   patientSearches        PatientSearch[]
+  treatments             PatientTreatment[]
+  treatmentPayments      TreatmentPayment[]     @relation("TreatmentPaymentDoctor")
+  treatmentCollected     TreatmentPayment[]     @relation("TreatmentPaymentCollector")
   appointments           Appointment[]       @relation("DoctorAppointments")
   subscriptionsActivated Subscription[]      @relation("SubscriptionActivator")
   accountsSetting        DoctorAccountsSetting?
@@ -385,6 +388,7 @@ model Chamber {
   queuePause         QueuePause?
   certificates       PatientCertificate[]
   assistantPresence  AssistantPresence?
+  treatmentPayments TreatmentPayment[]
 
   @@map("chambers")
 }
@@ -472,6 +476,8 @@ model Patient {
   attachments        PatientAttachment[]
   certificates       PatientCertificate[]
   rxDrafts           RxDraft[]
+  treatments        PatientTreatment[]
+  treatmentPayments TreatmentPayment[]
 
   @@index([phone])
   @@index([name])
@@ -627,6 +633,65 @@ model PatientSearch {
   @@map("patient_searches")
 }
 
+/// One piece of dental work: planned, then done. What the patient owes is worked
+/// out from these and TreatmentPayment (treatments/treatments-math.ts), never stored.
+model PatientTreatment {
+  id          String    @id @default(uuid())
+  doctorId    String    @map("doctor_id")
+  patientId   String    @map("patient_id")
+  name        String
+  /// "UR6", "LLC": quadrant and tooth, as on the tooth chart
+  teeth       String[]  @default([])
+  /// Whole taka, for all its teeth together
+  priceBdt    Int       @default(0) @map("price_bdt")
+  discountBdt Int       @default(0) @map("discount_bdt")
+  /// planned | started | done | cancelled
+  status      String    @default("planned")
+  note        String?
+  doneOn      DateTime? @map("done_on") @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  doctor  User    @relation(fields: [doctorId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, doctorId])
+  @@index([doctorId, name])
+  @@map("patient_treatments")
+}
+
+/// Money for dental work, in as many parts as the patient likes. Never deleted: a wrong one is voided.
+model TreatmentPayment {
+  id            String                @id @default(uuid())
+  receiptNo     String                @unique @map("receipt_no")
+  doctorId      String                @map("doctor_id")
+  patientId     String                @map("patient_id")
+  chamberId     String?               @map("chamber_id")
+  /// payment | refund
+  kind          String                @default("payment")
+  amountBdt     Int                   @map("amount_bdt")
+  /// cash | bkash | nagad | card | bank | other
+  method        String                @default("cash")
+  note          String?
+  paidOn        DateTime              @map("paid_on") @db.Date
+  /// What was left to pay after this one, as printed on its receipt
+  balanceBdt    Int                   @map("balance_bdt")
+  status        VisitFeeReceiptStatus @default(ISSUED)
+  voidReason    String?               @map("void_reason")
+  collectedById String                @map("collected_by_id")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  doctor      User     @relation("TreatmentPaymentDoctor", fields: [doctorId], references: [id])
+  collectedBy User     @relation("TreatmentPaymentCollector", fields: [collectedById], references: [id])
+  patient     Patient  @relation(fields: [patientId], references: [id])
+  chamber     Chamber? @relation(fields: [chamberId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, doctorId])
+  @@index([doctorId, paidOn, status])
+  @@map("treatment_payments")
+}
+
 model Prescription {
   id            String             @id @default(uuid())
   patientId     String             @map("patient_id")
@@ -757,6 +822,8 @@ model VisitFeeReceipt {
   patient     Patient    @relation(fields: [patientId], references: [id])
   queueItem   QueueItem? @relation(fields: [queueItemId], references: [id], onDelete: SetNull)
   collectedBy User       @relation("VisitFeeCollector", fields: [collectedById], references: [id])
+  // Partial unique index visit_fee_receipts_issued_queue_item_key lives in SQL:
+  // one ISSUED receipt per queue_item_id.
 
   @@index([doctorId, visitDate, status])
   @@index([chamberId, visitDate, status])

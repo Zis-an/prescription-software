@@ -607,11 +607,23 @@ export class VisitFeesService {
         ...(query.chamberId ? { chamberId: query.chamberId } : {}),
       },
     });
+    // Dental payments have their own receipts and are not part of the visit-fee day close.
+    const dental = await this.prisma.treatmentPayment.groupBy({
+      by: ["kind"],
+      where: {
+        doctorId: user.id,
+        status: VisitFeeReceiptStatus.ISSUED,
+        paidOn: { gte: asDate(from), lte: asDate(to) },
+        ...(query.chamberId ? { chamberId: query.chamberId } : {}),
+      },
+      _sum: { amountBdt: true },
+    });
     return {
       period,
       on,
       from,
       to,
+      dentalBdt: dental.reduce((n, d) => n + (d.kind === "refund" ? -1 : 1) * (d._sum.amountBdt ?? 0), 0),
       ...this.sum(rows),
       closedDays: closes.length,
       byChamber: [...byChamberMap.values()].sort((a, b) => b.feeTotalBdt - a.feeTotalBdt),

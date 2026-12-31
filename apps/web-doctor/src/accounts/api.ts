@@ -67,6 +67,8 @@ export type IncomeSnapshot = {
   tenderedTotalBdt: number;
   changeTotalBdt: number;
   closedDays: number;
+  /** Dental payments less refunds; not in feeTotalBdt or the day close. */
+  dentalBdt?: number;
   byChamber: Array<{ chamberId: string; chamberName: string; receiptCount: number; feeTotalBdt: number }>;
   byDay: Array<{ day: string; receiptCount: number; feeTotalBdt: number }>;
 };

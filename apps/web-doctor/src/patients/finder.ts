@@ -3,7 +3,7 @@
  * The server checks and runs them (apps/api/src/patients/finder.ts); keep the two in step.
  */
 
-export type FinderField = "dx" | "cc" | "rx" | "inv" | "result" | "allergy" | "condition" | "age" | "sex" | "blood" | "address" | "ref" | "chamber" | "seen" | "missed";
+export type FinderField = "dx" | "cc" | "rx" | "inv" | "result" | "allergy" | "condition" | "age" | "sex" | "blood" | "address" | "ref" | "chamber" | "seen" | "missed" | "dues";
 export type FinderRule = { field: FinderField; not?: true; text?: string; min?: number; max?: number; within?: number };
 export type Finder = { any?: true; rules: FinderRule[] };
 export type SavedSearch = { id: string; name: string; filter: Finder };
@@ -16,7 +16,7 @@ type FieldInfo = {
   /** The two ways to ask: as it is, and "not". */
   ask: [string, string];
   /** What is filled in: typed text, a number range, a choice, or only a time. */
-  kind: "text" | "result" | "range" | "pick" | "time";
+  kind: "text" | "result" | "range" | "amount" | "pick" | "time";
   /** The time box: "any" may be left open, "must" may not. */
   time?: "any" | "must";
   hint?: string;
@@ -38,6 +38,7 @@ export const FIELDS: Record<FinderField, FieldInfo> = {
   chamber: { label: "Chamber", group: "About the patient", ask: ["is", "is not"], kind: "pick" },
   seen: { label: "Last visit", group: "Visits", ask: ["was in", "was not in"], kind: "time", time: "must" },
   missed: { label: "Missed appointment", group: "Visits", ask: ["yes", "no"], kind: "time", time: "any" },
+  dues: { label: "Dental dues", group: "Visits", ask: ["owes", "does not owe"], kind: "amount" },
 };
 export const FIELD_KEYS = Object.keys(FIELDS) as FinderField[];
 

@@ -37,6 +37,7 @@ import { LabsModule } from "./labs/labs.module";
 import { ReleasesModule } from "./releases/releases.module";
 import { SyncModule } from "./sync/sync.module";
 import { UsersModule } from "./users/users.module";
+import { TreatmentsModule } from "./treatments/treatments.module";
 import { VisitFeesModule } from "./visit-fees/visit-fees.module";
 
 @Module({
@@ -52,6 +53,7 @@ import { VisitFeesModule } from "./visit-fees/visit-fees.module";
     DoctorItemsModule,
     RxDraftsModule,
     AppointmentsModule,
+    TreatmentsModule,
     AnatomyModule,
     PrintProfilesModule,
     PrintModule,

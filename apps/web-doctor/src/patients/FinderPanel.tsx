@@ -174,12 +174,12 @@ function RuleRow({ rule, chambers, onChange, onRemove }: { rule: FinderRule; cha
           ))}
         </select>
       )}
-      {(info.kind === "range" || info.kind === "result") && (
+      {(info.kind === "range" || info.kind === "result" || info.kind === "amount") && (
         <span className="fd-range">
           <NumberInput label="From" value={rule.min} onChange={(min) => set({ min })} />
           to
           <NumberInput label="To" value={rule.max} onChange={(max) => set({ max })} />
-          {info.kind === "range" ? "years" : ""}
+          {info.kind === "range" ? "years" : info.kind === "amount" ? "Tk" : ""}
         </span>
       )}
       {info.time && (

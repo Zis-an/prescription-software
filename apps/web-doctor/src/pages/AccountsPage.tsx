@@ -282,6 +282,7 @@ export function AccountsPage() {
                 <div className="accounts-kpi"><span>{income.from} → {income.to}</span><strong>{money(income.feeTotalBdt)}</strong></div>
                 <div className="accounts-kpi"><span>Receipts</span><strong>{income.receiptCount}</strong></div>
                 <div className="accounts-kpi"><span>Closed days</span><strong>{income.closedDays}</strong></div>
+                {income.dentalBdt ? <div className="accounts-kpi"><span>Dental payments (separate)</span><strong>{money(income.dentalBdt)}</strong></div> : null}
               </div>
               <table className="accounts-table">
                 <thead><tr><th>Chamber</th><th>Receipts</th><th>Income</th></tr></thead>

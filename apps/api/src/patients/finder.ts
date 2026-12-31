@@ -12,7 +12,7 @@ const RX_FIELDS = ["dx", "cc", "rx", "inv"] as const;
 /** On the patient record, looked for as text. */
 const PATIENT_FIELDS = ["allergy", "condition", "address", "ref"] as const;
 const PICK_FIELDS = ["sex", "blood", "chamber"] as const;
-const FIELDS = [...RX_FIELDS, ...PATIENT_FIELDS, ...PICK_FIELDS, "result", "age", "seen", "missed"] as const;
+const FIELDS = [...RX_FIELDS, ...PATIENT_FIELDS, ...PICK_FIELDS, "result", "age", "seen", "missed", "dues"] as const;
 
 type Field = (typeof FIELDS)[number];
 export type SuggestField = (typeof RX_FIELDS)[number] | (typeof PATIENT_FIELDS)[number] | "result";
@@ -56,7 +56,7 @@ function rule(raw: unknown): FinderRule {
   const ranged = out.min !== undefined || out.max !== undefined;
   if (field === "age" && !ranged) throw bad("age needs a number");
   if (field === "seen" && !out.within) throw bad("last visit needs a number of days");
-  if (!["age", "seen", "missed"].includes(field) && !words(out.text).some((w) => plain(w.replace(/\*+$/, "")))) throw bad("a rule is empty");
+  if (!["age", "seen", "missed", "dues"].includes(field) && !words(out.text).some((w) => plain(w.replace(/\*+$/, "")))) throw bad("a rule is empty");
   if (out.min !== undefined && out.max !== undefined && out.min > out.max) throw bad("the first number must be the smaller one");
   return out;
 }
@@ -176,6 +176,16 @@ function ruleSql(r: FinderRule, doctorId: string, today: string): Prisma.Sql {
           SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
           WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
             AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')) ${recent(Prisma.sql`q.created_at`)}))`;
+    case "dues": {
+      // The same sum as summary() in treatments/treatments-math.ts.
+      const balance = Prisma.sql`(
+        COALESCE((SELECT sum(t.price_bdt - t.discount_bdt) FROM patient_treatments t
+          WHERE t.patient_id = p.id AND t.doctor_id = ${doctorId} AND t.status <> 'cancelled'), 0)
+        - COALESCE((SELECT sum(CASE WHEN y.kind = 'refund' THEN -y.amount_bdt ELSE y.amount_bdt END) FROM treatment_payments y
+          WHERE y.patient_id = p.id AND y.doctor_id = ${doctorId} AND y.status = 'ISSUED'), 0))`;
+      const ranged = r.min !== undefined || r.max !== undefined;
+      return ranged ? Prisma.sql`(${balance} > 0 AND ${between(balance, r)})` : Prisma.sql`${balance} > 0`;
+    }
     case "missed":
       // The same rule as shownStatus (appointments/status.ts): the day passed without the patient.
       return Prisma.sql`EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.doctor_id = ${doctorId}
