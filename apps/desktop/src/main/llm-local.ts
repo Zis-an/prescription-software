@@ -2,9 +2,10 @@
  * Local LLM assistant layer via Ollama + gemma4:e4b.
  * First desktop run: ensure Ollama is installed, serve is up, model is ready.
  * Reuses a Gemma already on this PC (including the voice-assistant store) so it is not downloaded twice.
+ * The retired Qwen model is removed when it is still installed, so only Gemma remains.
  * Not used by the browser web app — desktop only.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -369,6 +370,30 @@ async function ensureServe(exe: string): Promise<boolean> {
   return false;
 }
 
+const RETIRED_MODELS = ["qwen3:4b-instruct"];
+
+/** Drop the old Clinical OS model so Ollama keeps only Gemma. */
+function dropRetiredModels(exe: string): void {
+  let tags: string[] = [];
+  try {
+    tags = execFileSync(exe, ["list"], { encoding: "utf8", windowsHide: true, timeout: 15_000 })
+      .split(/\r?\n/)
+      .map((line) => line.trim().split(/\s+/)[0] || "")
+      .filter(Boolean);
+  } catch {
+    return;
+  }
+  for (const name of RETIRED_MODELS) {
+    if (!tags.some((t) => t.toLowerCase() === name)) continue;
+    try {
+      execFileSync(exe, ["rm", name], { windowsHide: true, timeout: 60_000, stdio: "ignore" });
+      console.info(`[llm] removed retired model=${name}`);
+    } catch (ex) {
+      console.warn(`[llm] could not remove retired model ${name}`, ex);
+    }
+  }
+}
+
 async function ensureModel(exe: string): Promise<boolean> {
   const want = modelName();
   let tags = await ollamaTags();
@@ -499,6 +524,7 @@ export async function ensureLocalLlm(): Promise<boolean> {
       return false;
     }
     if (!(await ensureModel(exe))) return false;
+    dropRetiredModels(exe);
     setStatus({
       phase: "ready",
       ready: true,
