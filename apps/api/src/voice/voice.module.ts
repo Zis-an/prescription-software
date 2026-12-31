@@ -131,6 +131,9 @@ class VoiceController {
       // Hands-free listening sends every sentence heard to be checked, so a shared server takes it only when allowed.
       serverWake: !!s?.asr && (process.env.VOICE_SERVER_WAKE ?? ((process.env.NODE_ENV || "").toLowerCase() === "production" ? "0" : "1")) === "1",
       commands: commandsFor(role).map((c) => ({ code: c.code, title: c.title, example: c.examples[0] })),
+      hints: role === "doctor"
+        ? ["একাউন্ট ট্যাব টা খোলো", "কারা অপেক্ষা করছে", "পরের রোগীকে ডাকো", "এই রোগীর প্রেসক্রিপশন খোলো"]
+        : commandsFor(role).slice(0, 3).map((c) => c.examples[0]),
       credits: CREDITS,
     };
   }

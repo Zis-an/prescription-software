@@ -148,6 +148,8 @@ function world(answers: Record<string, { code: string; slots?: Record<string, st
     if (path === "/visit-fees/collect") return {};
     if (path === "/patients") return { id: "p9", ...(body as object) };
     if (path.startsWith("/medicines/search")) return [{ id: "m1", brand: "Napa", generic: "Paracetamol", strength: "500 mg", form: "Tablet" }, { id: "m2", brand: "Napa", generic: "Paracetamol", strength: "665 mg", form: "Tablet" }];
+    if (path.startsWith("/appointments")) return [{ patient: P[1], visitType: "followup", time: "10:00", status: "confirmed" }];
+    if (path.startsWith("/library")) return [{ id: "l1", title: "Diabetes care" }];
     throw new ApiError(403, "Forbidden");
   };
   const think: Think = async (op, body) => {
@@ -163,7 +165,7 @@ function world(answers: Record<string, { code: string; slots?: Record<string, st
     patients: async () => P, patient: async (id) => P.find((p) => p.id === id) ?? null, brands: async () => ["Napa"],
   };
   const conv = (role: "doctor" | "assistant" | "admin" = "doctor", more: Partial<Deps> = {}) => new Conversation({ id: "u1", role, clinicId: "k1" }, { ...deps, ...more });
-  return { conv, calls, store, asked: () => asked, writes: () => calls.filter((c) => c.m !== "GET") };
+  return { conv, calls, store, rows, asked: () => asked, writes: () => calls.filter((c) => c.m !== "GET") };
 }
 
 test("a question is answered at once", async () => {
@@ -237,6 +239,12 @@ test("doctor pages are read from the words", () => {
   assert.deepEqual(B.doctorPanel("চেম্বার এড করো"), { code: "add_chamber", slots: {} });
   assert.equal(B.chamberNameIn("উত্তরা নামে নতুন চেম্বার যোগ করো"), "উত্তরা");
   assert.match(String((B.doctorPanel("চেম্বার ডিলিট করো") as { refuse: string }).refuse), /মুছে/);
+  assert.deepEqual(B.doctorPanel("সিরিয়ালের পাতা খোলো"), { code: "open_page", slots: { page: "queue" } });
+  assert.deepEqual(B.doctorPanel("রোগীদের পাতা খোলো"), { code: "open_page", slots: { page: "patients" } });
+  assert.deepEqual(B.doctorPanel("কারা অপেক্ষা করছে"), { code: "list_waiting", slots: {} });
+  assert.equal((B.doctorPanel("রহিমকে ডাকো") as { code: string }).code, "call_patient");
+  assert.equal((B.doctorPanel("রহিমের প্রেসক্রিপশন খোলো") as { code: string }).code, "open_rx");
+  assert.equal((B.doctorPanel("পরের রোগীকে ডাকো") as { code?: string } | null)?.code ?? null, null);
 });
 
 test("a doctor can open a tab and add a chamber", async () => {
@@ -255,6 +263,30 @@ test("a doctor can open a tab and add a chamber", async () => {
   assert.deepEqual(w.writes()[0], { m: "POST", path: "/chambers", body: { name: "উত্তরা" } });
   assert.equal(done.client?.type, "open_page");
   assert.equal((await w.conv().handle({ text: "লগআউট করো" })).reply.includes("লগআউট"), true);
+});
+
+test("a doctor can run the day's queue by voice", async () => {
+  const w = world();
+  const names = await w.conv().handle({ text: "কারা অপেক্ষা করছে" });
+  assert.match(names.reply, /রহিম/);
+  assert.equal(w.asked(), 0);
+  const called = await w.conv().handle({ text: "রহিমকে ডাকো" });
+  assert.match(called.reply, /ডাকা/);
+  assert.equal(w.writes()[0].path, "/queue/call");
+  const rx = await w.conv().handle({ text: "রহিমের প্রেসক্রিপশন খোলো" });
+  assert.deepEqual(rx.client, { type: "open_rx", patientId: "p1" });
+  const unpaid = await w.conv().handle({ text: "কারা টাকা দেয়নি" });
+  assert.match(unpaid.reply, /বাকি/);
+  const follow = await w.conv().handle({ text: "আজকের ফলোআপ কারা" });
+  assert.match(follow.reply, /সালমা/);
+  const lib = await w.conv().handle({ text: "লাইব্রেরিতে ডায়াবেটিস খোঁজো" });
+  assert.match(lib.reply, /Diabetes care/);
+  assert.match(String(lib.client?.type === "open_page" ? lib.client.path : ""), /library/);
+  w.rows[0].status = "current";
+  const done = await w.conv().handle({ text: "ভিজিট শেষ" });
+  assert.equal(done.status, "confirm");
+  await w.conv().handle({ text: "হ্যাঁ" });
+  assert.deepEqual(w.writes().at(-1), { m: "PATCH", path: "/queue/q1", body: { status: "done" } });
 });
 
 test("medicines go to the open editor only", async () => {

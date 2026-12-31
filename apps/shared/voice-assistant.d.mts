@@ -9,7 +9,8 @@ export type VoiceClientAction =
     }
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
-  | { type: "switch_chamber"; chamberId: string };
+  | { type: "switch_chamber"; chamberId: string }
+  | { type: "open_rx"; patientId: string };
 
 export type VoiceActResult = { ok: boolean; reply?: string };
 export type VoiceContext = { chamberId?: string | null; patientId?: string | null; editor?: boolean };

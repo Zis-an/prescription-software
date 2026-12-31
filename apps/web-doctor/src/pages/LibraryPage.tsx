@@ -42,8 +42,14 @@ export function LibraryPage() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [kind, setKind] = useState<LibraryKind | "">("");
-  const [q, setQ] = useState("");
-  const [qDebounced, setQDebounced] = useState("");
+  const [q, setQ] = useState(() => searchParams.get("q") ?? "");
+  const [qDebounced, setQDebounced] = useState(() => (searchParams.get("q") ?? "").trim());
+
+  useEffect(() => {
+    const fromUrl = searchParams.get("q");
+    if (fromUrl == null) return;
+    setQ(fromUrl);
+  }, [searchParams]);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [catalog, setCatalog] = useState<LibraryItem[]>([]);
   const [loading, setLoading] = useState(true);

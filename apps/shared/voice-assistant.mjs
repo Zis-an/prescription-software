@@ -396,7 +396,8 @@ export function mountVoiceAssistant(o) {
     ui.main.hidden = view !== "talk";
     ui.side.hidden = view === "talk";
     if (!last) {
-      b.append(el("p", { class: "muted" }, "যেমন বলতে পারেন:"), el("ul", {}, cfg.commands.slice(0, 3).map((c) => el("li", {}, c.example))));
+      const hints = (cfg.hints && cfg.hints.length ? cfg.hints : cfg.commands.slice(0, 3).map((c) => c.example));
+      b.append(el("p", { class: "muted" }, "যেমন বলতে পারেন:"), el("ul", {}, hints.map((c) => el("li", {}, c))));
       return;
     }
     if (last.heard) b.append(el("p", { class: "heard" }, last.heard));

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { mountVoiceAssistant, type VoiceActResult, type VoiceClientAction, type VoiceContext } from "../../../shared/voice-assistant.mjs";
-import { activeChamberId, request } from "../api/client";
+import { activeChamberId, getPatient, request } from "../api/client";
+import { handOff } from "../editor/visit/handoff";
 import { useAuth } from "../lib/auth";
 import { refreshQueue } from "../queue/store";
 
@@ -21,7 +22,7 @@ function context(): VoiceContext {
   return { chamberId: activeChamberId(), patientId: /\/patients\/([^/?#]+)/.exec(window.location.pathname + window.location.hash)?.[1] };
 }
 
-const SAFE_PATH = /^\/(rx-editor|patients(?:\/[^/?#]+)?|queue(?:\/setup)?|appointments|reports|library|assistants|chambers|profile|my-items|billing|accounts|print-profiles)$/;
+const SAFE_PATH = /^\/(rx-editor|patients(?:\/[^/?#]+)?|queue(?:\/setup)?|appointments|reports|library|assistants|chambers|profile|my-items|billing|accounts|print-profiles)(?:\?q=[^#]*)?$/;
 
 /** The Bangla voice assistant's button in the header. */
 export function VoiceAssistant() {
@@ -53,6 +54,14 @@ export function VoiceAssistant() {
         if (a.type === "switch_chamber") {
           auth.current.setChamber(a.chamberId);
           window.dispatchEvent(new CustomEvent("cos:chambers-changed"));
+          return { ok: true };
+        }
+        if (a.type === "open_rx") {
+          if (editor?.context().patientId === a.patientId) return { ok: true };
+          const patient = await getPatient(a.patientId).catch(() => null);
+          if (!patient) return { ok: false, reply: "এই রোগীকে পাওয়া যায়নি।" };
+          handOff({ patient, repeat: null });
+          nav.current("/rx-editor", { state: { voiceRx: patient.id } });
           return { ok: true };
         }
         if (editor) return editor.act(a);

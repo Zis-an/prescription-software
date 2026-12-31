@@ -685,6 +685,96 @@
    "tests": [
     "প্রিন্ট প্রোফাইলের তালিকা দেখাও"
    ]
+  },
+  {
+   "code": "current_chamber",
+   "title": "এখন কোন চেম্বার",
+   "roles": ["doctor"],
+   "desc": "Doctor: say which chamber is open now",
+   "slots": [],
+   "confirm": false,
+   "examples": ["এখন কোন চেম্বার খোলা", "চালু চেম্বার কোনটা"],
+   "tests": ["আমি এখন কোন চেম্বারে আছি"]
+  },
+  {
+   "code": "list_waiting",
+   "title": "কারা অপেক্ষা করছেন",
+   "roles": ["doctor"],
+   "desc": "Doctor: name the patients still waiting",
+   "slots": [],
+   "confirm": false,
+   "examples": ["কারা অপেক্ষা করছে", "লাইনে কারা আছে", "অপেক্ষমাণ রোগীদের নাম বলো"],
+   "tests": ["ওয়েটিং রুমে কার কার নাম আছে"]
+  },
+  {
+   "code": "unpaid_today",
+   "title": "কার টাকা বাকি",
+   "roles": ["doctor"],
+   "desc": "Doctor: list today's unpaid visit fees",
+   "slots": [],
+   "confirm": false,
+   "examples": ["কারা টাকা দেয়নি", "ফি বাকি কার", "আজ কার টাকা বাকি"],
+   "tests": ["কোন রোগীর ভিজিট ফি এখনো জমা হয়নি"]
+  },
+  {
+   "code": "today_followups",
+   "title": "আজকের ফলোআপ",
+   "roles": ["doctor"],
+   "desc": "Doctor: list today's follow-up appointments",
+   "slots": [],
+   "confirm": false,
+   "examples": ["আজকের ফলোআপ কারা", "আজ ফলোআপ আছে?", "আজকের ফলোআপ তালিকা"],
+   "tests": ["আজ কারা ফলোআপে আসবে"]
+  },
+  {
+   "code": "search_library",
+   "title": "লাইব্রেরিতে খোঁজা",
+   "roles": ["doctor"],
+   "desc": "Doctor: search the library and open it",
+   "slots": ["query"],
+   "confirm": false,
+   "examples": ["লাইব্রেরিতে ডায়াবেটিস খোঁজো", "লাইব্রেরি সার্চ করো হাইপারটেনশন"],
+   "tests": ["লাইব্রেরিতে অ্যানাটমি খুঁজে দাও"]
+  },
+  {
+   "code": "call_patient",
+   "title": "নাম বা সিরিয়াল ধরে ডাকা",
+   "roles": ["doctor"],
+   "desc": "Doctor: call a named or numbered waiting patient into the room",
+   "slots": ["patient", "serial"],
+   "confirm": false,
+   "examples": ["রহিমকে ডাকো", "পাঁচ নম্বরকে ডাকো", "সালমাকে ভেতরে আসতে বলো"],
+   "tests": ["বারো নম্বর সিরিয়ালকে রুমে আনো"]
+  },
+  {
+   "code": "finish_visit",
+   "title": "ভিজিট শেষ",
+   "roles": ["doctor"],
+   "desc": "Doctor: mark the patient in the room as done. Confirm first",
+   "slots": [],
+   "confirm": true,
+   "examples": ["ভিজিট শেষ", "দেখা শেষ", "রোগী শেষ"],
+   "tests": ["এই রোগীর দেখা শেষ করে দাও"]
+  },
+  {
+   "code": "mark_not_here",
+   "title": "রোগী আসেননি",
+   "roles": ["doctor"],
+   "desc": "Doctor: mark a waiting patient as not here. Confirm first",
+   "slots": ["patient", "serial"],
+   "confirm": true,
+   "examples": ["রহিম আসেনি", "পাঁচ নম্বর আসেনি", "এই রোগীকে স্কিপ করো"],
+   "tests": ["সাত নম্বর উপস্থিত নাই"]
+  },
+  {
+   "code": "open_rx",
+   "title": "প্রেসক্রিপশন খোলা",
+   "roles": ["doctor"],
+   "desc": "Doctor: open a patient's prescription in the editor",
+   "slots": ["patient"],
+   "confirm": false,
+   "examples": ["এই রোগীর প্রেসক্রিপশন খোলো", "রহিমের প্রেসক্রিপশন লিখো", "সালমার প্রেসক্রিপশন শুরু করো"],
+   "tests": ["করিমের প্রেসক্রিপশন খুলে দাও"]
   }
  ],
  "other": {

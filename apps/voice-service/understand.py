@@ -42,6 +42,7 @@ FIELDS = {
     "person": "name of the staff member asked about, without suffixes. Empty if none",
     "page": "doctor page id: rx, queue, appointments, patients, reports, library, print_profiles, assistants, chambers, accounts, profile, billing, my_items, queue_setup",
     "chamber": "chamber name as spoken, without the word চেম্বার. Empty if no name was said",
+    "query": "library search words, without the word লাইব্রেরি",
 }
 ENUMS = {
     "role": ["doctor", "assistant", "all"],

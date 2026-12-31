@@ -1,6 +1,6 @@
 /** What each voice command does, and the Bangla sentence that answers it. */
 import { clinicDay, isoDay } from "../appointments/follow-up";
-import { englishName, isBangla } from "../queue/bangla-names";
+import { englishName, isBangla, romanize } from "../queue/bangla-names";
 import * as B from "./bangla";
 import type { VoiceRole } from "./commands";
 import { ApiError, type Api, type Json, type Slots } from "./engine";
@@ -14,7 +14,8 @@ export type ClientAction =
   | { type: "add_medicine"; med: Med; dose: string; timing: string; duration: string; blank?: boolean }
   | { type: "sign_print"; patientId: string }
   | { type: "open_page"; path: string; chamberId?: string }
-  | { type: "switch_chamber"; chamberId: string };
+  | { type: "switch_chamber"; chamberId: string }
+  | { type: "open_rx"; patientId: string };
 
 export type Outcome =
   | { kind: "say"; reply: string; items?: string[]; patient?: Person; changed?: boolean; client?: ClientAction; ok?: boolean }
@@ -154,6 +155,13 @@ function pickRow<T>(c: Ctx, rows: T[], of: (r: T) => { serial: number; patient: 
   }
   const f = (c.focus && rows.find((r) => of(r).patient.id === c.focus)) || rows.find((r) => of(r).status === "current");
   return f ?? ask("patient", "কোন রোগী? নাম বা সিরিয়াল নম্বর বলুন।");
+}
+
+/** Today's queue row for a named or numbered call. `empty`: return null instead of asking. */
+function queueRow(c: Ctx, rows: Json[], empty = false): Json | null {
+  const live = rows.filter((r: Json) => r.status !== "skipped");
+  if (empty && !c.picked.patient && !B.intOf(c.slots.serial, 1, 9999) && !heardName(c)) return null;
+  return pickRow<Json>(c, live, (r) => r);
 }
 
 function dateSlot(c: Ctx): string | null {
@@ -395,7 +403,11 @@ const HANDLERS: Record<string, Handler> = {
   },
 
   async sign_print(c) {
-    if (!c.editor || !c.focus) return say("আগে রোগীর প্রেসক্রিপশনটি খুলুন।", { ok: false });
+    if (!c.editor || !c.focus) {
+      const p = c.focus ? await c.patient(c.focus) : await focusOf(c);
+      if (p) return say(`${who(p)} এর প্রেসক্রিপশনের পাতা খুলছি। খোলা হলে আবার সাইন করতে বলুন।`, { ok: false, patient: p, client: { type: "open_rx", patientId: p.id } });
+      return say("আগে রোগীর প্রেসক্রিপশনটি খুলুন।", { ok: false });
+    }
     const p = await c.patient(c.focus);
     return confirm("sign_print", `${p ? `${B.of(who(p))} ` : ""}প্রেসক্রিপশনটি সাইন করে প্রিন্ট করব?`, { patientId: c.focus });
   },
@@ -578,6 +590,89 @@ const HANDLERS: Record<string, Handler> = {
     });
   },
 
+  async current_chamber(c) {
+    const list: Json[] = await c.api("GET", "/chambers");
+    const hit = list.find((x) => x.id === c.chamberId) ?? list[0];
+    if (!hit) return say("এখন কোনো চেম্বার খোলা নেই।", { ok: false });
+    return say(`এখন ${hit.name} চেম্বার খোলা আছে।`);
+  },
+
+  async list_waiting(c) {
+    const rows = waiting((await board(c)).rows);
+    if (!rows.length) return say("এখন আর কেউ অপেক্ষা করছেন না।", { client: { type: "open_page", path: "/queue" } });
+    const line = rows.slice(0, 8).map((r) => `${n(r.serial)} নম্বর ${who(r.patient)}`).join(", ");
+    return say(`অপেক্ষা করছেন: ${line}।`, { items: rows.slice(0, 20).map((r) => `${r.serial} · ${r.patient.name}`), client: { type: "open_page", path: "/queue" } });
+  },
+
+  async unpaid_today(c) {
+    const desk = await c.api("GET", `/visit-fees/desk?chamberId=${q(await chamber(c))}`);
+    const due = (desk.queue ?? []).filter((r: Json) => !r.paid && r.status !== "skipped");
+    if (!due.length) return say("আজকের কারো ভিজিটের টাকা বাকি নেই।", { client: { type: "open_page", path: "/accounts" } });
+    return say(`টাকা বাকি আছে: ${due.slice(0, 8).map((r: Json) => `${n(r.serial)} নম্বর ${who(r.patient)}`).join(", ")}।`, {
+      items: due.map((r: Json) => `${r.serial} · ${r.patient.name}`),
+      client: { type: "open_page", path: "/accounts" },
+    });
+  },
+
+  async today_followups(c) {
+    const list: Json[] = await c.api("GET", `/appointments?date=${c.today}`);
+    const due = list.filter((a) => a.visitType === "followup" || a.status === "followup");
+    const show = due.length ? due : list;
+    if (!show.length) return say("আজ কোনো ফলোআপ নেই।", { client: { type: "open_page", path: "/appointments" } });
+    const label = due.length ? "ফলোআপ" : "অ্যাপয়েন্টমেন্ট";
+    return say(`আজ ${n(show.length)}টি ${label}: ${show.slice(0, 6).map((a) => who(a.patient)).join(", ")}।`, {
+      items: show.slice(0, 15).map((a) => a.patient.name),
+      client: { type: "open_page", path: "/appointments" },
+    });
+  },
+
+  async search_library(c) {
+    const query = (c.slots.query || "").trim();
+    if (!query) return say("লাইব্রেরি খুলছি।", { client: { type: "open_page", path: "/library" } });
+    const search = query.split(/\s+/).map((w) => (isBangla(w) ? romanize(w) : w)).join(" ").trim() || query;
+    const raw = await c.api("GET", `/library?q=${q(search)}&take=8`);
+    const list: Json[] = Array.isArray(raw) ? raw : raw.items ?? [];
+    const path = `/library?q=${q(search)}`;
+    if (!list.length) return say(`লাইব্রেরিতে ${query} পাইনি।`, { ok: false, client: { type: "open_page", path } });
+    return say(`লাইব্রেরিতে পেয়েছি: ${list.slice(0, 4).map((x) => x.title).join(", ")}।`, {
+      items: list.map((x) => x.title),
+      client: { type: "open_page", path },
+    });
+  },
+
+  async call_patient(c) {
+    const b = await board(c);
+    if (b.pause) return say("এখন বিরতি চলছে। আগে বিরতি শেষ করুন।", { ok: false });
+    const row = queueRow(c, b.rows);
+    if (!row) return say("এই রোগী আজকের সিরিয়ালে নেই।", { ok: false });
+    if (row.status === "done") return say(`${who(row.patient)} এর ভিজিট শেষ হয়ে গেছে।`, { ok: false });
+    if (row.status === "current") return say(`${who(row.patient)} এখন ভেতরে আছেন।`, { patient: row.patient });
+    const now = inRoom(b.rows);
+    const data = { chamberId: c.chamberId, id: row.id, currentId: now?.id ?? null };
+    if (now && now.id !== row.id) return confirm("call_patient", `${B.of(who(now.patient))} ভিজিট শেষ করে ${n(row.serial)} নম্বর, ${B.to(who(row.patient))} ডাকব?`, data);
+    return RUN.call_patient(c, data);
+  },
+
+  async finish_visit(c) {
+    const b = await board(c);
+    const now = inRoom(b.rows);
+    if (!now) return say("এখন ভেতরে কোনো রোগী নেই।", { ok: false });
+    return confirm("finish_visit", `${B.of(who(now.patient))} ভিজিট শেষ করব?`, { id: now.id, spoken: who(now.patient) });
+  },
+
+  async mark_not_here(c) {
+    const b = await board(c);
+    const waitingRows = b.rows.filter((r: Json) => r.status === "waiting");
+    const row = queueRow(c, waitingRows, true) ?? waitingRows.find((r: Json) => r.patient.id === c.focus) ?? null;
+    if (!row) return say("কোন রোগী আসেননি, নাম বা সিরিয়াল বলুন।", { ok: false });
+    return confirm("mark_not_here", `${n(row.serial)} নম্বর, ${B.to(who(row.patient))} আসেননি বলে রাখব?`, { id: row.id, spoken: who(row.patient) });
+  },
+
+  async open_rx(c) {
+    const p = c.slots.patient || c.picked.patient ? await findPatient(c) : (await focusOf(c)) ?? (await findPatient(c));
+    return say(`${who(p)} এর প্রেসক্রিপশনের পাতা খুলছি।`, { patient: p, client: { type: "open_rx", patientId: p.id } });
+  },
+
   async list_print_profiles(c) {
     const raw = await c.api("GET", "/print-profiles");
     const list: Json[] = Array.isArray(raw) ? raw : raw.items ?? [];
@@ -637,6 +732,18 @@ const RUN: Record<string, (c: Pick<Ctx, "api">, d: Record<string, Json>) => Prom
   async add_chamber(c, d) {
     const created = await c.api("POST", "/chambers", d);
     return say(`${created.name} চেম্বার যোগ হয়েছে।`, { changed: true, client: { type: "open_page", path: "/chambers", chamberId: created.id } });
+  },
+  async call_patient(c, d) {
+    const r = await c.api("POST", "/queue/call", d);
+    return say(`${n(r.serial)} নম্বর, ${B.to(who(r.patient))} ডাকা হয়েছে।`, { changed: true, patient: r.patient });
+  },
+  async finish_visit(c, d) {
+    await c.api("PATCH", `/queue/${d.id}`, { status: "done" });
+    return say(`${d.spoken} এর ভিজিট শেষ।`, { changed: true });
+  },
+  async mark_not_here(c, d) {
+    await c.api("PATCH", `/queue/${d.id}`, { status: "skipped" });
+    return say(`${d.spoken} কে আসেননি বলে রাখা হয়েছে।`, { changed: true });
   },
 };
 

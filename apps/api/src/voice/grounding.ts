@@ -168,6 +168,11 @@ export function ground(code: string, fields: string[], text: string, model: Slot
   set("amount", amountIn(text));
   if (fields.includes("page")) set("page", B.pageIn(text)?.id ?? null);
   if (fields.includes("chamber") && !out.chamber) set("chamber", B.chamberNameIn(text) || null);
+  if (fields.includes("query") && !out.query) {
+    const drop = new Set("লাইব্রেরি লাইব্রেরিতে খোঁজো খুঁজে খুঁজো সার্চ করো দাও দেখাও".split(" ").map(B.fold));
+    const q = B.words(text).filter((w) => !drop.has(B.fold(w))).join(" ");
+    set("query", q || null);
+  }
   set("unassigned", has(t, "চেম্বার") && has(t, "নেই", "নাই", "হয়নি", "হয় নি") ? "yes" : null);
   if (fields.includes("age")) {
     const ws = B.words(text);

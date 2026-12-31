@@ -436,13 +436,13 @@ export const DOCTOR_PAGES: { id: string; path: string; title: string; keys: stri
   { id: "assistants", path: "/assistants", title: "সহকারী", keys: ["সহকারী", "অ্যাসিস্ট্যান্ট", "এসিস্ট্যান্ট", "assistant"] },
   { id: "chambers", path: "/chambers", title: "চেম্বার", keys: ["চেম্বার", "chamber"] },
   { id: "accounts", path: "/accounts", title: "অ্যাকাউন্ট", keys: ["অ্যাকাউন্ট", "একাউন্ট", "আকাউন্ট", "অাকাউন্ট", "হিসাব", "account"] },
-  { id: "patients", path: "/patients", title: "রোগী", keys: ["রোগী তালিকা", "রোগীদের তালিকা", "পেশেন্ট তালিকা", "পেশেন্টস", "patients"] },
+  { id: "patients", path: "/patients", title: "রোগী", keys: ["রোগী তালিকা", "রোগীদের তালিকা", "রোগীদের পাতা", "রোগী ট্যাব", "রোগী পাতা", "পেশেন্ট তালিকা", "পেশেন্টস", "patients"] },
   { id: "reports", path: "/reports", title: "রিপোর্ট", keys: ["রিপোর্ট", "report"] },
   { id: "library", path: "/library", title: "লাইব্রেরি", keys: ["লাইব্রেরি", "library"] },
   { id: "profile", path: "/profile", title: "প্রোফাইল", keys: ["প্রোফাইল", "profile"] },
   { id: "billing", path: "/billing", title: "বিলিং", keys: ["বিলিং", "সাবস্ক্রিপশন", "billing"] },
-  { id: "queue", path: "/queue", title: "সিরিয়াল", keys: ["কিউ", "সিরিয়াল ট্যাব", "সিরিয়াল পাতা", "queue"] },
-  { id: "rx", path: "/rx-editor", title: "প্রেসক্রিপশন", keys: ["প্রেসক্রিপশন", "এডিটর", "আরএক্স", "rx editor"] },
+  { id: "queue", path: "/queue", title: "সিরিয়াল", keys: ["কিউ", "সিরিয়াল ট্যাব", "সিরিয়াল পাতা", "সিরিয়ালের পাতা", "আজকের সিরিয়াল", "queue"] },
+  { id: "rx", path: "/rx-editor", title: "প্রেসক্রিপশন", keys: ["প্রেসক্রিপশনের পাতা", "প্রেসক্রিপশন", "এডিটর", "আরএক্স", "rx editor"] },
 ];
 
 const hasKey = (text: string, key: string) => {
@@ -510,14 +510,50 @@ export function doctorPanel(text: string): { refuse: string } | { code: string; 
     return { code: "list_my_assistants", slots: {} };
   }
   if (/প্রিন্ট\s*প্রোফাইল/.test(t) && /তালিকা|কয়টা|কোন\s*কোন|লিস্ট/.test(t)) return { code: "list_print_profiles", slots: {} };
-  if (/(চার্ট|খাতা).*(খোল|দেখাও|যাও)/.test(t) || /(খোল|দেখাও).*(চার্ট|খাতা)/.test(t)) {
-    const name = words(text).filter((w) => !/^(চার্ট|খাতা|খোলো|খুলে|দেখাও|যাও|রোগীর|রোগী|এর|র)$/.test(w)).join(" ");
+  if (/(চার্ট|খাতা|রোগীর\s*পাতা|পেশেন্টের\s*পাতা).*(খোল|দেখাও|যাও)/.test(t) || /(খোল|দেখাও).*(চার্ট|খাতা|রোগীর\s*পাতা)/.test(t)) {
+    const name = words(text).filter((w) => !/^(চার্ট|খাতা|খোলো|খুলে|দেখাও|যাও|রোগীর|রোগী|পেশেন্টের|পাতা|এর|র)$/.test(w)).join(" ");
     return { code: "open_patient", slots: name ? { patient: name } : {} };
+  }
+
+  if (/কোন\s*চেম্বার|চালু\s*চেম্বার|এখনকার\s*চেম্বার/.test(t) && !ADD.test(t) && !/যাও|বদলা|সুইচ/.test(t)) return { code: "current_chamber", slots: {} };
+  if (/(কারা|কে\s*কে|নাম).*(অপেক্ষা|লাইনে|ওয়েটিং)|অপেক্ষা.*(কারা|নাম)|লাইনে\s*কারা/.test(t)) return { code: "list_waiting", slots: {} };
+  if (/টাকা\s*দেয়নি|ফি\s*বাকি|বাকি\s*ফি|কে\s*টাকা\s*দেয়নি|কারা\s*বাকি/.test(t)) return { code: "unpaid_today", slots: {} };
+  if (/ফলোআপ|ফলো\s*আপ/.test(t) && /আজ|কারা|তালিকা|আছে/.test(t)) return { code: "today_followups", slots: {} };
+  if (/লাইব্রেরি/.test(t) && /খোঁজ|খুঁজ|সার্চ/.test(t)) {
+    const query = words(text).filter((w) => !/^(লাইব্রেরি|লাইব্রেরিতে|খোঁজো|খুঁজে|সার্চ|করো|দাও|দেখাও)$/.test(w)).join(" ");
+    return { code: "search_library", slots: query ? { query } : {} };
+  }
+  if (/(আসেনি|আসে\s*নাই|উপস্থিত\s*নাই|স্কিপ|নট\s*হিয়ার)/.test(t)) {
+    const serial = serialWord(text);
+    const name = patientWords(text);
+    return { code: "mark_not_here", slots: { ...(serial ? { serial } : {}), ...(name ? { patient: name } : {}) } };
+  }
+  if (/ভিজিট\s*শেষ|দেখা\s*শেষ|রোগী\s*শেষ|কাজ\s*শেষ\s*করো/.test(t)) return { code: "finish_visit", slots: {} };
+  if (/(ডাকো|ডাকুন|কল\s*করো|ভেতরে\s*আসতে)/.test(t) && !/পরের|নেক্সট|\bnext\b/.test(t)) {
+    const serial = serialWord(text);
+    const name = patientWords(text);
+    if (serial || name) return { code: "call_patient", slots: { ...(serial ? { serial } : {}), ...(name ? { patient: name } : {}) } };
+  }
+  if (/প্রেসক্রিপশন/.test(t) && /খোল|লিখ|শুরু/.test(t)) {
+    const name = patientWords(text);
+    if (name) return { code: "open_rx", slots: { patient: name } };
+    if (!NAV.test(t) || /এই\s*রোগী|ওর|তার/.test(t)) return { code: "open_rx", slots: {} };
   }
 
   const page = pageIn(text);
   if (page && (NAV.test(t) || /ট্যাব|পেজ|পাতা/.test(t))) return { code: "open_page", slots: { page: page.id } };
   return null;
+}
+
+function serialWord(text: string): string {
+  const hit = numbersIn(text)[0];
+  return hit && /নম্বর|নাম্বার|সিরিয়াল/.test(norm(text)) ? String(hit.n) : "";
+}
+
+function patientWords(text: string): string {
+  return words(text)
+    .filter((w) => !/^(প্রেসক্রিপশন|প্রেসক্রিপশনের|খোলো|খুলে|লিখো|শুরু|করো|ডাকো|ডাকুন|কল|ভেতরে|আসতে|বলো|আসেনি|আসে|নাই|স্কিপ|রোগী|রোগীকে|রোগীর|কে|এর|নম্বর|নাম্বার|সিরিয়াল|ভিজিট|শেষ)$/.test(w) && !/^[0-9০-৯]+$/.test(w))
+    .join(" ");
 }
 
 /** What the voice should read for a reply shown on screen. */

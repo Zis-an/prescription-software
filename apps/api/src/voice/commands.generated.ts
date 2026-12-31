@@ -32,4 +32,13 @@ export const COMMANDS: VoiceCommand[] = [
   {"code": "open_patient", "title": "রোগীর পাতা", "roles": ["doctor"], "slots": ["patient"], "confirm": false, "examples": ["রহিমের চার্ট খোলো", "সালমার খাতা দেখাও"]},
   {"code": "list_my_assistants", "title": "সহকারীর তালিকা", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["আমার সহকারী কারা", "সহকারীদের তালিকা দেখাও"]},
   {"code": "list_print_profiles", "title": "প্রিন্ট প্রোফাইলের তালিকা", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["প্রিন্ট প্রোফাইলগুলো বলো", "কয়টা প্রিন্ট প্রোফাইল আছে"]},
+  {"code": "current_chamber", "title": "এখন কোন চেম্বার", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["এখন কোন চেম্বার খোলা", "চালু চেম্বার কোনটা"]},
+  {"code": "list_waiting", "title": "কারা অপেক্ষা করছেন", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["কারা অপেক্ষা করছে", "লাইনে কারা আছে", "অপেক্ষমাণ রোগীদের নাম বলো"]},
+  {"code": "unpaid_today", "title": "কার টাকা বাকি", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["কারা টাকা দেয়নি", "ফি বাকি কার", "আজ কার টাকা বাকি"]},
+  {"code": "today_followups", "title": "আজকের ফলোআপ", "roles": ["doctor"], "slots": [], "confirm": false, "examples": ["আজকের ফলোআপ কারা", "আজ ফলোআপ আছে?", "আজকের ফলোআপ তালিকা"]},
+  {"code": "search_library", "title": "লাইব্রেরিতে খোঁজা", "roles": ["doctor"], "slots": ["query"], "confirm": false, "examples": ["লাইব্রেরিতে ডায়াবেটিস খোঁজো", "লাইব্রেরি সার্চ করো হাইপারটেনশন"]},
+  {"code": "call_patient", "title": "নাম বা সিরিয়াল ধরে ডাকা", "roles": ["doctor"], "slots": ["patient", "serial"], "confirm": false, "examples": ["রহিমকে ডাকো", "পাঁচ নম্বরকে ডাকো", "সালমাকে ভেতরে আসতে বলো"]},
+  {"code": "finish_visit", "title": "ভিজিট শেষ", "roles": ["doctor"], "slots": [], "confirm": true, "examples": ["ভিজিট শেষ", "দেখা শেষ", "রোগী শেষ"]},
+  {"code": "mark_not_here", "title": "রোগী আসেননি", "roles": ["doctor"], "slots": ["patient", "serial"], "confirm": true, "examples": ["রহিম আসেনি", "পাঁচ নম্বর আসেনি", "এই রোগীকে স্কিপ করো"]},
+  {"code": "open_rx", "title": "প্রেসক্রিপশন খোলা", "roles": ["doctor"], "slots": ["patient"], "confirm": false, "examples": ["এই রোগীর প্রেসক্রিপশন খোলো", "রহিমের প্রেসক্রিপশন লিখো", "সালমার প্রেসক্রিপশন শুরু করো"]},
 ];
