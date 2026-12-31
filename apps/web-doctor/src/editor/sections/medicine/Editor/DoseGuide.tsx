@@ -149,6 +149,6 @@ function Row({ label, on, action, children }: { label: string; on?: boolean; act
 }
 
 const sigOf = (line: RxLine, patch: DosePatch) => {
-  const p = rxSigPartsBn({ ...line, timing: "", duration: "", ...patch });
+  const p = rxSigPartsBn({ ...line, timing: "", duration: "", route: undefined, supply: undefined, ...patch });
   return [p.dose, p.timing, p.duration].filter(Boolean).join(", ");
 };

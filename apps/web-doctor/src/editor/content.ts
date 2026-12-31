@@ -86,6 +86,10 @@ export type RxLine = {
   timing: string;
   duration: string;
   note?: string;
+  /** How it is given: a key of ROUTES (sections/medicine/supply.ts) or typed text. */
+  route?: string;
+  /** How much to buy: "auto" is worked out from the dose and days, other text is as typed. */
+  supply?: string;
   doseSource: DoseSource;
   confirmed: boolean;
   allergyOverride?: string;

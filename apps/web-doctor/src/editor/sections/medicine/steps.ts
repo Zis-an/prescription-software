@@ -50,7 +50,8 @@ export function newStep(line: RxLine): RxStep {
  * step's own sig.
  */
 export function stepAsLine(line: RxLine, step: RxStep): RxLine {
-  const { alternates: _a, steps: _s, note: _n, ...rest } = line;
+  // The route is on the first row and the supply is for the whole course.
+  const { alternates: _a, steps: _s, note: _n, route: _r, supply: _q, ...rest } = line;
   return {
     ...rest,
     ...(step.med ? { medicineId: undefined, ...medOf(step.med) } : {}),

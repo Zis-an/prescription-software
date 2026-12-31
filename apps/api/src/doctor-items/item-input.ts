@@ -33,7 +33,7 @@ function recentDoses(v: unknown): Obj[] | undefined {
   if (!Array.isArray(v)) return undefined;
   return v
     .map((r) => obj(r) ?? {})
-    .map((r) => compact({ dose: str(r.dose, 120), unit: str(r.unit, 40), timing: str(r.timing, 120), duration: str(r.duration, 120) }))
+    .map((r) => compact({ dose: str(r.dose, 120), unit: str(r.unit, 40), timing: str(r.timing, 120), duration: str(r.duration, 120), route: str(r.route, 80), supply: str(r.supply, 80) }))
     .filter((r) => r.dose)
     .slice(0, MAX_RECENT_DOSES);
 }
@@ -73,6 +73,8 @@ export function cleanData(kind: ItemKind, v: unknown): Obj {
         timing: str(o.timing, 120),
         duration: str(o.duration, 120),
         note: str(o.note, 500),
+        route: str(o.route, 80),
+        supply: str(o.supply, 80),
         recent: recentDoses(o.recent),
       });
       // No dose but a recent list: the doctor removed their default.

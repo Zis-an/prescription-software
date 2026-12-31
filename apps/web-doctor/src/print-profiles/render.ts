@@ -394,7 +394,9 @@ function renderRx(d: SheetData, st: SectionStyle, c: Ctx): string {
           : stepDose(esc(r.text)),
       )
       .join("");
-    return `<div class="pp-med-head">${entity}${generic}</div>${sig}${steps}`;
+    // Beside the name: the instruction columns are too narrow for it, and a profile can hide them.
+    const total = m.quantity ? ` ${span("pp-med-total", join(textCss(p.dose, o), "white-space:nowrap"), esc(`– ${m.quantity}`))}` : "";
+    return `<div class="pp-med-head">${entity}${generic}${total}</div>${sig}${steps}`;
   });
   return renderItems(meds, st, c, "pp-meds");
 }

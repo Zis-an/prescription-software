@@ -17,6 +17,7 @@ import { figures, formSheet, sectionFormLines } from "../sections/specialties/fo
 import { VITALS_LINE_INDEX } from "../sections/onExamination/model";
 import { addDays } from "../sections/followUp/model";
 import { formLabel, medName, rxSigPartsBn, rxStepRowsBn } from "../sections/medicine/format";
+import { supplyBn } from "../sections/medicine/supply";
 import { markAt, segsOf, type Seg } from "../sections/shared/highlight";
 import { todayIso } from "../sections/shared/padFormat";
 
@@ -182,7 +183,7 @@ export function legacyText(c: RxContentV2, today = todayIso()): LegacyText {
 function instructionsWithSteps(l: RxLine): string | undefined {
   const { then, rows } = rxStepRowsBn(l);
   const steps = rows.length ? [then.trim() && `${then.trim()},`, ...rows.map((r) => r.text)].filter(Boolean).join(" ") : "";
-  return [l.note?.trim(), steps].filter(Boolean).join("; ") || undefined;
+  return [l.note?.trim(), steps, supplyBn(l)].filter(Boolean).join("; ") || undefined;
 }
 
 /** A medication line in the sign API's shape. */
@@ -255,6 +256,7 @@ export function printData(opts: {
       dose: p.dose,
       frequency: p.timing,
       duration: p.duration,
+      quantity: supplyBn(l),
       instruction: l.note ?? "",
       instructionBn: l.note ?? "",
       hl: l.hl,

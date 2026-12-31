@@ -220,3 +220,12 @@ describe("marker colours", () => {
     assert.ok(!("hl" in c.cc[0]) && !("hl" in c.cc[1]));
   });
 });
+
+it("keeps a medicine's route and supply, and names the route in the plain lines", () => {
+  const line = { brand: "Ceftron", form: "inj", strength: "1 g", generic: "", dose: "1+0+1", unit: "vial", timing: "", duration: "5d", doseSource: "manual", confirmed: true };
+  const c = parseContentV2({ ...empty(), rx: [{ ...line, route: "iv", supply: "auto", evil: 1 }, line] });
+  assert.equal(c.rx[0].route, "iv");
+  assert.equal(c.rx[0].supply, "auto");
+  assert.ok(!("evil" in c.rx[0]) && !("route" in c.rx[1]));
+  assert.deepEqual(toLegacy(c).lines.map((l) => l.dose), ["1+0+1 vial, iv", "1+0+1 vial"]);
+});

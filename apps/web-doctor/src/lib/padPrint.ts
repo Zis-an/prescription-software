@@ -292,7 +292,8 @@ export function buildPayload(ctx: PadCtx) {
         duration: m.durationDays
           ? formatDurationDays(m.durationDays, loc)
           : String(m.duration || ""),
-        quantity: "",
+        /** The total to buy: "মোট ১৫ টি". */
+        quantity: String(m.quantity || ""),
         instruction: String(m.instruction || ""),
         instructionBn: String(m.instructionBn || ""),
         /** Highlight colours of the name and the remarks. */

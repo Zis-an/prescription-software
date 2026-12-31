@@ -5,6 +5,7 @@ import { timingBn } from "./timing";
 import { durationBn } from "./dose";
 import { needsDoseCheck } from "./model";
 import { stepAsLine } from "./steps";
+import { routeBn, supplyBn } from "./supply";
 
 export const UNIT_BN: Record<string, string> = {
   tablet: "টি",
@@ -27,9 +28,13 @@ export function formLabel(form: string): string {
   return label ? `${label}.` : "";
 }
 
-/** The three parts of the Bangla sig: dose with unit, when, how long. */
+/** A step added but not filled in yet (no dose, duration or medicine of its own) is not printed. */
+const printedSteps = (line: RxLine) => (line.steps ?? []).filter((st) => st.dose.trim() || st.duration.trim() || st.med);
+
+/** The three parts of the Bangla sig: dose with unit and route, when, how long. */
 export function rxSigPartsBn(line: RxLine): { dose: string; timing: string; duration: string } {
-  const dose = line.dose ? `${toBnDigits(line.dose)} ${UNIT_BN[line.unit] ?? line.unit}`.trim() : "";
+  const amount = line.dose ? `${toBnDigits(line.dose)} ${UNIT_BN[line.unit] ?? line.unit}`.trim() : "";
+  const dose = [amount, routeBn(line.route)].filter(Boolean).join(", ");
   const timing = timingBn(line.timing);
   const preset = RX_DURATIONS.find((o) => o.value === line.duration)?.labelBn;
   const duration = preset ?? durationBn(line.duration) ?? line.duration;
@@ -74,8 +79,7 @@ export const withJoiner = (text: string, joiner: string) => [text, joiner.trim()
  * `then` is the joiner the first dose row ends with.
  */
 export function rxStepRowsBn(line: RxLine): { then: string; rows: DoseRow[] } {
-  // A step added but not filled in yet (no dose, duration or medicine of its own) is not printed.
-  const steps = (line.steps ?? []).filter((st) => st.dose.trim() || st.duration.trim() || st.med);
+  const steps = printedSteps(line);
   const rows = steps.flatMap((st, k): DoseRow[] => {
     const sig = withJoiner(rxSigWithNoteBn(stepAsLine(line, st)), steps[k + 1]?.joiner ?? "");
     return [...(st.med ? [{ text: medName(st.med), kind: "med" as const }] : []), ...(sig ? [{ text: sig, kind: "sig" as const }] : [])];
@@ -83,11 +87,16 @@ export function rxStepRowsBn(line: RxLine): { then: string; rows: DoseRow[] } {
   return { then: steps[0]?.joiner ?? "", rows };
 }
 
-/** Every dose row of a line, the first one included: for the pad and plain text. */
+/** Every dose row of a line, the first one included, then the total to buy: for the pad and plain text. */
 export function rxDoseRowsBn(line: RxLine): DoseRow[] {
   const { then, rows } = rxStepRowsBn(line);
   const first = withJoiner(rxSigWithNoteBn(line), rows.length ? then : "");
-  return [...(first ? [{ text: first, kind: "sig" as const }] : []), ...rows];
+  const all: DoseRow[] = [...(first ? [{ text: first, kind: "sig" as const }] : []), ...rows];
+  const total = supplyBn(line);
+  const last = all[all.length - 1];
+  if (total && last?.kind === "sig") all[all.length - 1] = { ...last, text: `${last.text}, ${total}` };
+  else if (total) all.push({ text: total, kind: "sig" });
+  return all;
 }
 
 export function formatMedicine(c: RxContentV2): PadGroup[] {

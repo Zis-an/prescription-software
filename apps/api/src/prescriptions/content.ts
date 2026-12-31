@@ -56,6 +56,10 @@ export type RxLine = {
   timing: string;
   duration: string;
   note?: string;
+  /** How it is given: a key of ROUTES (doctor app, sections/medicine/supply.ts) or typed text. */
+  route?: string;
+  /** How much to buy: "auto" is worked out from the dose and days, other text is as typed. */
+  supply?: string;
   doseSource: DoseSource;
   confirmed: boolean;
   allergyOverride?: string;
@@ -343,6 +347,8 @@ export function parseContentV2(raw: unknown): RxContentV2 {
         timing: str(o.timing, 120) ?? "",
         duration: str(o.duration, 120) ?? "",
         note: str(o.note, MAX_NOTE),
+        route: str(o.route, 80),
+        supply: str(o.supply, 80),
         doseSource: oneOf(o.doseSource, DOSE_SOURCES) ?? "manual",
         confirmed: o.confirmed === true,
         allergyOverride: str(o.allergyOverride, MAX_NOTE),
@@ -572,7 +578,7 @@ export function toLegacy(c: RxContentV2, today: string): LegacyFields {
         ].join(" / "),
         generic: l.generic || undefined,
         strength: l.strength || undefined,
-        dose: [l.dose, l.unit].filter(Boolean).join(" ") || undefined,
+        dose: [[l.dose, l.unit].filter(Boolean).join(" "), l.route].filter(Boolean).join(", ") || undefined,
         frequency: l.timing || undefined,
         duration: l.duration || undefined,
         instructions: withSteps(l),

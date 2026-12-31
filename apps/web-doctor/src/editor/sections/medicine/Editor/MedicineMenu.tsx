@@ -248,7 +248,7 @@ function ChildDose({ line, weightKg, apply }: { line: RxLine; weightKg: number |
 
 /** "১ + ১ + ১ টি (১১ দিন)" over "খাবার পরে", as DigitalRx shows it. */
 function SigText({ line, r }: { line: RxLine; r: DoseRegimen }) {
-  const p = rxSigPartsBn({ ...line, ...r });
+  const p = rxSigPartsBn({ ...line, route: undefined, supply: undefined, steps: undefined, ...r });
   return (
     <>
       <span className="rxe-sugg-dose">
