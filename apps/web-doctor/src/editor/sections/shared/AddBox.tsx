@@ -44,6 +44,7 @@ export const AddBox = observer(function AddBox({
   onAdd,
   onRemove,
   chipsLabel = "Common",
+  chips = true,
   autoFocus = true,
   catalog,
   dictate,
@@ -58,6 +59,8 @@ export const AddBox = observer(function AddBox({
   /** Takes a ticked suggestion's item out of the section (the ✕ on it). */
   onRemove?: (s: Suggestion) => void;
   chipsLabel?: string;
+  /** False: no quick-pick chips under the box; its list still opens on a click. */
+  chips?: boolean;
   autoFocus?: boolean;
   /** Catalogue sections to suggest from (FEATURE_PLAN §7.3). */
   catalog?: { sections: TermSection[]; subType?: string };
@@ -242,7 +245,7 @@ export const AddBox = observer(function AddBox({
         </FloatList>
       )}
 
-      {quick.length > 0 && (
+      {chips && quick.length > 0 && (
         <div className="rxe-quick">
           <span className="rxe-quick-label">
             {useCat ? (recent.length ? "Your recent, then top presets" : "Top presets") : chipsLabel}

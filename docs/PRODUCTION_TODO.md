@@ -87,7 +87,8 @@ No migration or seed is needed. An older API still works with the new panel, usi
 This PR adds no database migration of its own.
 
 - [ ] Load the new preset terms by seeding the database. Docker seeds on every API start; check the logs for seeding errors or a skipped seed. For a non-Docker deployment, run `npm run prisma:seed` in `apps/api` (or `npx prisma db seed`).
-- [ ] Print a prescription with eye glass, physiotherapy and diet items.
+- [ ] Print a prescription with eye glass, physiotherapy, diet and vaccination items.
+- [ ] Deploy the API before the doctor panel: an older API drops the Vaccination section of a prescription and does not record the given doses.
 - [ ] Add findings on the dental chart, save, and reopen the prescription.
 - [ ] Search and add items in a few prescription sections, including with the mic.
 

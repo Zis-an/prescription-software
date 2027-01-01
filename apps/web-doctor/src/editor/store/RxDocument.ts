@@ -56,7 +56,9 @@ export class RxDocument {
         ? l.findIndex((x) => same(x.label, it.label) && (x as { subType?: string }).subType === (item as { subType?: string }).subType)
         : key === "diet"
           ? l.findIndex((x) => same(x.label, it.label) && (x as { meal?: string }).meal === (item as { meal?: string }).meal)
-          : l.findIndex((x) => same(x.label, it.label));
+          : key === "vax"
+            ? l.findIndex((x) => same(x.label, it.label) && (x as { dose?: number }).dose === (item as { dose?: number }).dose)
+            : l.findIndex((x) => same(x.label, it.label));
   }
 
   findItem<K extends ListKey>(key: K, item: ItemOf<K>): ItemOf<K> | undefined {

@@ -33,6 +33,7 @@ import { publicAge } from "../patients/birth";
 import { patientWhereFor } from "../patients/patient-access";
 import { maskPhone } from "../common/mask-phone";
 import { isUniqueViolation } from "../common/queue-serial";
+import { recordVaccines } from "../vaccines/from-prescription";
 import { ContentError, parseContentV2, toLegacy, type RxContentV2 } from "./content";
 
 class MedLineDto {
@@ -203,6 +204,7 @@ class PrescriptionsController {
               data: { status: PrescriptionStatus.SUPERSEDED },
             });
           }
+          await recordVaccines(tx, { doctorId: req.user.id, patientId: dto.patientId, content, previousId: dto.previousId });
           return tx.prescription.create({
             data: {
               patientId: dto.patientId,

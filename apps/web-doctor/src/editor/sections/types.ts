@@ -21,8 +21,8 @@ import type { EditorSpecialty } from "./specialties/doctorSpecialty";
 // Keys
 // ---------------------------------------------------------------------------
 
-/** Client section keys, in default pad order. Glasses, physiotherapy and diet are for some specialties and have no shortcut. */
-export type SectionKey = "cc" | "hx" | "oe" | "inv" | "dx" | "rx" | "glass" | "physio" | "diet" | "plan" | "adv" | "fu";
+/** Client section keys, in default pad order. Glasses, physiotherapy and diet are for some specialties, vaccination for who ticks it; they have no shortcut. */
+export type SectionKey = "cc" | "hx" | "oe" | "inv" | "dx" | "rx" | "glass" | "physio" | "diet" | "vax" | "plan" | "adv" | "fu";
 
 /** Optional sections that exist but are hidden and unplanned (FEATURE_PLAN §4, §13 #1). */
 export type OptionalSectionKey = "ref";

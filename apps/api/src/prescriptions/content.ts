@@ -83,7 +83,21 @@ export type PlanItem = {
 } & Marked;
 export type PhysioItem = { termId?: string; label: string; region?: string; side?: Side; dose?: string; frequency?: string; duration?: Dur; note?: string } & Marked;
 /** A food in its meal; `meal` is a key of `MEALS`. */
-export type DietItem = { termId?: string; label: string; labelBn?: string; meal: string; time?: string; amount?: string; unit?: string; note?: string } & Marked;
+export type DietItem = { termId?: string; label: string; labelBn?: string; meal: string; time?: string; amount?: string; unit?: string; note?: string } & Marked;/** A vaccine given at this visit, or advised (sections/vaccination). Given ones go to the Immunisation record when signed. */
+export type VaxItem = {
+  /** Made once in the editor: also the id of the record. */
+  id?: string;
+  label: string;
+  /** Code and dose in the vaccine schedule; none for a vaccine typed by name. */
+  code?: string;
+  dose?: number;
+  status: "given" | "advised";
+  /** The day given, or the day it is due. */
+  date?: string;
+  brand?: string;
+  batchNo?: string;
+  note?: string;
+} & Marked;
 export type AdvItem = { termId?: string; label: string; labelBn?: string; note?: string } & Marked;
 export type FuContent = { date?: string; days?: number; texts: string[]; tests?: string[] };
 export type CustomItem = { label: string; note?: string } & Marked;
@@ -100,6 +114,7 @@ export type RxContentV2 = {
   plan: PlanItem[];
   physio: PhysioItem[];
   diet: DietItem[];
+  vax: VaxItem[];
   adv: AdvItem[];
   fu: FuContent | null;
   groupsApplied: string[];
@@ -124,6 +139,8 @@ const HX_SUBTYPES: HxSubType[] = ["medical", "surgical", "drug", "allergy", "fam
 const VITALS: VitalKey[] = ["height", "weight", "bmi", "bp", "pulse", "temp", "spo2", "rr", "rbs"];
 const DOSE_SOURCES: DoseSource[] = ["brand", "generic", "standard", "group", "manual"];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const VACCINE_CODE = /^[a-z0-9]{2,20}$/;
 const SIDES = ["L", "R", "B"] as const;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Meals of the diet chart, in the order of the day (the doctor app's sections/dietChart/model.ts). */
@@ -415,6 +432,27 @@ export function parseContentV2(raw: unknown): RxContentV2 {
       } as DietItem);
     }),
   );
+  const vax = labelled(
+    list(c.vax).map((v) => {
+      const o = obj(v);
+      if (!o) return null;
+      const id = str(o.id, 36);
+      const code = str(o.code, 20);
+      const dose = num(o.dose);
+      return compact({
+        id: id && UUID.test(id) ? id.toLowerCase() : undefined,
+        label: str(o.label, 120) ?? "",
+        code: code && VACCINE_CODE.test(code) ? code : undefined,
+        dose: dose != null && Number.isInteger(dose) && dose >= 1 && dose <= 20 ? dose : undefined,
+        status: oneOf(o.status, ["given", "advised"] as const) ?? "advised",
+        date: isoDate(o.date),
+        brand: str(o.brand, 120),
+        batchNo: str(o.batchNo, 60),
+        note: str(o.note, 500),
+        ...hl(o),
+      } as VaxItem);
+    }),
+  );
   const adv = labelled(
     list(c.adv).map((v) => {
       const o = obj(v);
@@ -450,6 +488,7 @@ export function parseContentV2(raw: unknown): RxContentV2 {
     plan,
     physio,
     diet,
+    vax,
     adv,
     fu,
     groupsApplied: list(c.groupsApplied, 50).map((g) => str(g, 80)).filter((g): g is string => !!g),
@@ -563,14 +602,18 @@ export function toLegacy(c: RxContentV2, today: string): LegacyFields {
       const time = foods.find((d) => d.time)?.time;
       return [`${name}${time ? ` (${time})` : ""}: ${foods.map((d) => withNote([(bn && d.labelBn) || d.label, d.amount, d.unit].filter(Boolean).join(" "), d.note)).join("; ")}`];
     });
+  const vax = c.vax.map((v) => {
+    const how = v.status === "given" ? [v.date ? `given ${dmy(v.date)}` : "given", v.brand, v.batchNo && `batch ${v.batchNo}`].filter(Boolean).join(", ") : v.date ? `due ${dmy(v.date)}` : "";
+    return withNote(`Vaccination: ${v.label}${v.dose ? ` ${v.dose}` : ""}${how ? `: ${how}` : ""}`, v.note);
+  });
   // Same words as the doctor app (editor/sections/followUp/format.ts).
   const fuTexts = [...(c.fu?.texts ?? []), ...(c.fu?.tests?.length ? [`পরীক্ষা করে আনবেন: ${c.fu.tests.join(", ")}`] : [])];
   const followUpDate = c.fu?.date ?? (c.fu?.days ? addDays(today, c.fu.days) : "");
   return {
     chiefComplaint: cc.join("\n"),
     diagnosis: dx.join("\n"),
-    advice: [...physio, ...diet(false), ...plan, ...c.adv.map((a) => withNote(a.label, a.note))].join("\n"),
-    adviceBn: [...physio, ...diet(true), ...plan, ...c.adv.map((a) => withNote(a.labelBn || a.label, a.note)), ...fuTexts].join("\n"),
+    advice: [...physio, ...diet(false), ...vax, ...plan, ...c.adv.map((a) => withNote(a.label, a.note))].join("\n"),
+    adviceBn: [...physio, ...diet(true), ...vax, ...plan, ...c.adv.map((a) => withNote(a.labelBn || a.label, a.note)), ...fuTexts].join("\n"),
     followUpDate,
     lines: c.rx.map((l) =>
       compact({

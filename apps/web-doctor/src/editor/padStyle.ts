@@ -11,7 +11,7 @@ import type { BodySection, BuiltinSection, ListMarker, PartStyle, PrintProfileCo
 import { lenMm } from "../print-profiles/units.ts";
 import type { SectionKey } from "./sections/types";
 
-/** The profile section each pad section prints as. Plan, glasses, physiotherapy and diet print in the Advice style. */
+/** The profile section each pad section prints as. Plan, glasses, physiotherapy, diet and vaccination print in the Advice style. */
 const PRINTS_AS: Record<SectionKey, BuiltinSection> = {
   cc: "chiefComplaint",
   hx: "history",
@@ -22,6 +22,7 @@ const PRINTS_AS: Record<SectionKey, BuiltinSection> = {
   glass: "advice",
   physio: "advice",
   diet: "advice",
+  vax: "advice",
   plan: "advice",
   adv: "advice",
   fu: "followUp",

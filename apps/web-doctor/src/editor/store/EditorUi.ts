@@ -186,7 +186,7 @@ export class EditorUi {
    * even where the doctor does not use that section: it prints.
    */
   columns(written: (key: SectionKey) => boolean): SectionKey[][] {
-    const visible = (list: SectionKey[]) => list.filter((k) => !this.layout.hidden.includes(k) || (!!getSection(k).specialties && written(k)));
+    const visible = (list: SectionKey[]) => list.filter((k) => !this.layout.hidden.includes(k) || ((!!getSection(k).specialties || !getSection(k).visibleByDefault) && written(k)));
     const left = visible(this.layout.left);
     const right = visible(this.layout.right);
     return this.layout.columns === 1 ? [[...left, ...right]] : [left, right];
