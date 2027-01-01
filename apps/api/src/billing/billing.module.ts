@@ -38,7 +38,6 @@ import { PaymentRetryService } from "./payment-retry.service";
 import { BillingCheckoutController } from "./billing-checkout.controller";
 import { BillingCheckoutService } from "./billing-checkout.service";
 import {
-  ALL_FEATURES_ON,
   asPlanFeatures,
   PLAN_FEATURE_KEYS,
   type PlanFeatures,
@@ -153,7 +152,7 @@ class BillingController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN)
   async createPlan(@Body() dto: CreatePlanDto) {
-    const features = asPlanFeatures(dto.features, ALL_FEATURES_ON);
+    const features = asPlanFeatures(dto.features);
     const row = await this.prisma.subscriptionPlan.create({
       data: {
         name: dto.name.trim(),

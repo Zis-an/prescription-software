@@ -43,6 +43,7 @@ const FEATURE_LABELS = {
   visitFees: "Visit fees",
   assistantPresence: "Assistant presence",
   dayClose: "Day close",
+  advancedReports: "Advanced reports",
 };
 
 function setMsg(el, text, kind) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { periods, soFar, startOf, topDiagnoses } from "./periods";
+import { periods, soFar, startOf, topNames } from "./periods";
 
 test("weeks start on Saturday", () => {
   assert.equal(startOf("week", "2026-12-28"), "2026-12-26"); // Monday
@@ -32,7 +32,7 @@ test("the 31st is compared with the whole of a shorter month", () => {
 });
 
 test("diagnoses are counted once a prescription, without codes and notes", () => {
-  assert.deepEqual(topDiagnoses(["Hypertension [I10]\nDiabetes (type 2)", "hypertension", null, "Diabetes\nDiabetes (left)"]), [
+  assert.deepEqual(topNames(["Hypertension [I10]\nDiabetes (type 2)", "hypertension", null, "Diabetes\nDiabetes (left)"]), [
     { name: "Diabetes", count: 2 },
     { name: "Hypertension", count: 2 },
   ]);

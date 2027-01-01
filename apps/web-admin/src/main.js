@@ -806,6 +806,7 @@ const PLAN_FEATURE_KEYS = [
   "visitFees",
   "assistantPresence",
   "dayClose",
+  "advancedReports",
 ];
 
 const PLAN_FEATURE_LABELS = {
@@ -835,6 +836,7 @@ const PLAN_FEATURE_LABELS = {
   visitFees: "Visit fees",
   assistantPresence: "Assistant presence",
   dayClose: "Day close",
+  advancedReports: "Advanced reports",
 };
 
 /** Same switch shown in Doctor features and Clinic ops. */
@@ -868,6 +870,7 @@ const DOCTOR_FLAG_FIELDS = [
   "dentalChartEnabled",
   "dietChartEnabled",
   "physiotherapyEnabled",
+  "advancedReportsEnabled",
   ...MIRROR_FLAGS,
 ];
 

@@ -32,7 +32,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | Done |
 | 15 | Receipt design | Money receipt settings | Logo, header, footer and shown fields, with a live preview | S | Done |
 | 16 | Snap a report | Camera capture | Take several pages, retake, then save to Attachments | S | Done |
-| 17 | Practice insights | Reports | Adds complaints, age and sex, new/returning, and messages | M | To do |
+| 17 | Practice insights | Reports | Adds complaints, age and sex, new/returning, and messages | M | Done; messages wait for step 6 |
 
 ## Order
 
@@ -68,6 +68,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 **15. Receipt design.** Under Accounts, one design per doctor and chamber, also used by the assistant and for dental receipts. Status, number, date, patient and amount cannot be hidden, and an unpaid slip always says it is not a receipt. If the server does not answer, the design used last prints.
 
 **16. Snap a report.** In the Attachments tab. Up to 30 pages, saved as one PDF made on this device, or as separate photos. Without a camera the same dialog takes photo files. Browsers open the camera only on https.
+
+**17. Practice insights.** The Reports page has two tabs. **Overview** is in every plan: four counts by day, week or month, top diagnoses and medicines. **Advanced** is in the plans with the "Advanced reports" switch (Pro and Clinic Plus at first; an admin changes it per plan): any dates up to a year, new and returning patients, age and sex, top complaints, diagnoses, medicines and tests, busiest days and hours, follow-ups kept or missed, income, chambers compared, print and Excel. Other plans see what it holds and a link to the plans; the API refuses it too. "First visit" means this doctor had not prescribed for the patient before in any chamber. The age is the one at the visit. Income is counted as in Accounts. Message figures come with step 6.
 
 ## Open decisions (needed before the step, not now)
 

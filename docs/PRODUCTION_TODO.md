@@ -10,6 +10,8 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 - [ ] Apply migration `20270101100000_long_term_medicines` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.
 - [ ] Deploy the API before or together with the doctor panel, and publish a new Windows desktop release. An older API answers the new tab with an error; the rest of the panel keeps working.
+- [ ] Apply migration `20270101110000_advanced_reports_plans`: it turns Advanced reports on for Pro and Clinic Plus and off for every other plan, custom plans included. Then check each plan in Admin and tick "Advanced reports" where it is sold.
+- [ ] Publish the admin panel and the store with the API, so the new switch can be changed and is listed. Save plans only from the new admin panel.
 
 ### Clinic essentials — PR 34
 

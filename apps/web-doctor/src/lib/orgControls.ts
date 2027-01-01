@@ -40,6 +40,7 @@ export type OrgPublic = {
     visitFees: boolean;
     assistantPresence: boolean;
     dayClose: boolean;
+    advancedReports: boolean;
   };
   /** Free plan: screens stay visible, clinical actions stay locked. */
   tourMode: boolean;
@@ -93,6 +94,8 @@ const DEFAULTS: OrgPublic = {
     visitFees: true,
     assistantPresence: true,
     dayClose: true,
+    // Sold with some plans: locked until the server says it is there.
+    advancedReports: false,
   },
   tourMode: false,
   maintenanceMode: false,
@@ -326,6 +329,7 @@ export async function loadOrgPublic(): Promise<OrgPublic> {
           visitFees: body.features?.visitFees !== false,
           assistantPresence: body.features?.assistantPresence !== false,
           dayClose: body.features?.dayClose !== false,
+          advancedReports: body.features?.advancedReports === true,
         },
         tourMode: body.tourMode === true,
         maintenanceMode: body.maintenanceMode === true,

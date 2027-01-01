@@ -1,4 +1,4 @@
-/* The basic report page. Uses the app tokens from styles/app.css. */
+/* The reports page. Uses the app tokens from styles/app.css. */
 
 .rp {
   display: grid;
@@ -93,37 +93,6 @@
   margin-left: 6px;
   color: var(--muted);
   font-weight: 400;
-}
-
-.rp-now {
-  /* As tall as the readout, so pointing at a bar moves nothing. */
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.rp-now > strong {
-  font-size: 1.9rem;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-.rp-now small {
-  display: block;
-  color: var(--muted);
-}
-
-.rp-tip {
-  margin-left: auto;
-  color: var(--muted);
-  text-align: right;
-}
-
-.rp-tip b {
-  display: block;
-  color: var(--ink);
-  font-size: 1rem;
 }
 
 .rp-plot {
@@ -253,4 +222,369 @@
 
 .rp-numbers th {
   font-weight: 600;
+}
+
+/* Who the patients were. Checked for colour blindness; every colour also has its name beside it. */
+.rp .is-female {
+  background: #00805c;
+}
+
+.rp .is-male {
+  background: #c77d1e;
+}
+
+.rp .is-other {
+  background: #6b62b5;
+}
+
+.rp .is-first {
+  background: var(--brand);
+}
+
+.rp .is-returning {
+  background: #7fb5a5;
+}
+
+.rp-split {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+  margin: 12px 0;
+}
+
+.rp-split i {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+.rp-split i:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.rp-split i:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.rp-split i:only-child {
+  border-radius: 4px;
+}
+
+.rp-parts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rp-parts li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto 44px;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-parts i,
+.rp-ages thead i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.rp-parts small {
+  color: var(--muted);
+  text-align: right;
+}
+
+.rp .rp-note {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.rp-ages {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-ages th {
+  padding: 4px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.rp-ages th:first-child {
+  width: 60px;
+}
+
+.rp-ages thead th {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.rp-ages thead i {
+  margin-right: 6px;
+}
+
+.rp-ages td {
+  padding: 4px 8px 4px 0;
+}
+
+.rp-ages td span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* Room for the number after the longest bar. */
+  padding-right: 32px;
+}
+
+.rp-ages td i {
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+}
+
+.rp-ages td b {
+  margin-right: -32px;
+  font-weight: 600;
+}
+
+.rp-tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.rp-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rp-tabs .is-on {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.rp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.rp-do {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.rp-dates {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-dates input {
+  height: var(--control-h);
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+}
+
+.rp-figures {
+  display: grid;
+  gap: 14px;
+}
+
+.rp-figures[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.rp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+}
+
+.rp-tile {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+button.rp-tile {
+  cursor: pointer;
+}
+
+button.rp-tile:hover {
+  border-color: var(--line-strong);
+}
+
+.rp-tile.is-on {
+  border-color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.rp-tile strong {
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.rp-tile small {
+  color: var(--muted);
+}
+
+.rp .rp-part {
+  margin: 8px 0 -4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.rp-bars-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  /* As tall as the readout, so pointing at a bar moves nothing. */
+  min-height: 24px;
+}
+
+.rp-bars-head span {
+  color: var(--muted);
+}
+
+.rp-bars-head b {
+  color: var(--ink);
+}
+
+.rp-heat {
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-heat th {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.rp-heat tbody td {
+  min-width: 34px;
+  height: 24px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.rp-heat .is-dark {
+  color: #fff;
+}
+
+.rp-booked + .rp-booked {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.rp-booked h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.rp-booked h3 small {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.rp-booked p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--muted);
+}
+
+.rp-booked b {
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.rp-booked .is-missed b {
+  color: var(--danger);
+}
+
+.rp-locked {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 36px 18px;
+  color: var(--ink-2);
+}
+
+.rp-locked svg {
+  color: var(--muted);
+}
+
+.rp-locked h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.rp-locked .btn {
+  text-decoration: none;
+}
+
+.rp-locked ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 720px) {
+  .rp-tiles {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .rp-tile {
+    padding: 10px 12px;
+  }
+
+  .rp-tile strong {
+    font-size: 1.35rem;
+  }
+
+  .rp-units button {
+    padding: 0 7px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
 }

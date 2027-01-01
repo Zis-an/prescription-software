@@ -299,6 +299,10 @@ class OrgControlsDto {
   dayCloseEnabled?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  advancedReportsEnabled?: boolean;
+
+  @IsOptional()
   @IsObject()
   featureScopeLocks?: FeatureScopeLocks;
 
@@ -441,6 +445,7 @@ export type OrgControls = {
   visitFeesEnabled: boolean;
   assistantPresenceEnabled: boolean;
   dayCloseEnabled: boolean;
+  advancedReportsEnabled: boolean;
   featureScopeLocks: FeatureScopeLocks;
   maintenanceMode: boolean;
   bannerMessage: string;
@@ -515,6 +520,7 @@ const DEFAULTS: OrgControls = {
   visitFeesEnabled: true,
   assistantPresenceEnabled: true,
   dayCloseEnabled: true,
+  advancedReportsEnabled: true,
   featureScopeLocks: { clinics: {}, doctors: {} },
   maintenanceMode: false,
   bannerMessage: "",
@@ -912,7 +918,7 @@ class OrgController {
         subscriptionBanner =
           "Clinic subscription inactive — contact Super Admin after payment.";
       } else {
-        planFeatures = asPlanFeatures(sub.plan.features, ALL_FEATURES_ON);
+        planFeatures = asPlanFeatures(sub.plan.features);
         tourMode = sub.plan.id === FREE_PLAN_ID || sub.plan.priceBdt === 0;
         if (tourMode) {
           subscriptionBanner =
@@ -1018,6 +1024,7 @@ class OrgController {
       visitFeesEnabled: dto.visitFeesEnabled ?? current.visitFeesEnabled,
       assistantPresenceEnabled: dto.assistantPresenceEnabled ?? current.assistantPresenceEnabled,
       dayCloseEnabled: dto.dayCloseEnabled ?? current.dayCloseEnabled,
+      advancedReportsEnabled: dto.advancedReportsEnabled ?? current.advancedReportsEnabled,
       featureScopeLocks: dto.featureScopeLocks != null ? asScopeLocks(dto.featureScopeLocks) : current.featureScopeLocks,
       maintenanceMode: dto.maintenanceMode ?? current.maintenanceMode,
       bannerMessage:
@@ -1531,7 +1538,7 @@ export async function loadEffectiveOrgControls(
 
   const sub = await getActiveClinicSubscription(prisma, user.clinicId);
   const plan = sub
-    ? asPlanFeatures(sub.plan.features, ALL_FEATURES_ON)
+    ? asPlanFeatures(sub.plan.features)
     : ALL_FEATURES_OFF;
   const planned = {
     ...controls,
@@ -1563,6 +1570,7 @@ export async function loadEffectiveOrgControls(
     visitFeesEnabled: controls.visitFeesEnabled && plan.visitFees,
     assistantPresenceEnabled: controls.assistantPresenceEnabled && plan.assistantPresence,
     dayCloseEnabled: controls.dayCloseEnabled && plan.dayClose,
+    advancedReportsEnabled: controls.advancedReportsEnabled && plan.advancedReports,
   };
   return applyScopeLocks(planned, user);
 }

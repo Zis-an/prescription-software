@@ -47,8 +47,8 @@ export function soFar(unit: Unit, today: string): { now: Period; before: Period 
   return { now: { from, to: today }, before: { from: prev, to: end > last ? last : end } };
 }
 
-/** The most frequent names in lists of diagnosis lines, without notes, sides and codes. */
-export function topDiagnoses(texts: (string | null)[], take = 5): { name: string; count: number }[] {
+/** The most frequent names in lists of diagnosis or complaint lines, without notes, sides and codes. */
+export function topNames(texts: (string | null)[], take = 5): { name: string; count: number }[] {
   const seen = new Map<string, { name: string; count: number }>();
   for (const text of texts) {
     const names = new Map<string, string>();
