@@ -245,6 +245,7 @@ export function putItem(kind: ItemKind, key: string, data: Record<string, unknow
     useCount: Math.max(prev?.useCount ?? 0, counts.useCount ?? 0),
     lastUsedAt: [prev?.lastUsedAt, counts.lastUsedAt].filter(Boolean).sort().pop() ?? null,
     updatedAt: at,
+    byUse: undefined,
     ...(prev?.adminAdjust ? { adminAdjust: prev.adminAdjust } : {}),
     ...(prev?.pinned ? { pinned: true } : {}),
   };
@@ -258,7 +259,7 @@ export function putItem(kind: ItemKind, key: string, data: Record<string, unknow
 export function putData(list: { it: DoctorItem; data: Record<string, unknown> }[]): void {
   if (!doctorId || !list.length) return;
   const at = new Date().toISOString();
-  const changed = list.map(({ it, data }) => ({ ...(items.get(id(it.kind, it.key)) ?? it), data, updatedAt: at }));
+  const changed = list.map(({ it, data }) => ({ ...(items.get(id(it.kind, it.key)) ?? it), data, updatedAt: at, byUse: undefined }));
   for (const it of changed) items.set(id(it.kind, it.key), it);
   void idbWrite(changed).catch(() => undefined);
   emit();
@@ -280,7 +281,7 @@ export function deleteItems(list: Pick<DoctorItem, "kind" | "key">[]): void {
 export function restoreItems(list: DoctorItem[]): void {
   if (!doctorId || !list.length) return;
   const at = new Date().toISOString();
-  const back = list.map((it) => ({ ...it, updatedAt: at, deleted: undefined }));
+  const back = list.map((it) => ({ ...it, updatedAt: at, deleted: undefined, byUse: undefined }));
   for (const it of back) items.set(id(it.kind, it.key), it);
   void idbWrite(back).catch(() => undefined);
   emit();
@@ -300,7 +301,7 @@ export function countUses(uses: { kind: ItemKind; key: string; data: Record<stri
   if (!doctorId || !uses.length) return;
   const at = new Date().toISOString();
   const changed = uses.map(({ kind, key, data }) => {
-    const it = addUse(items.get(id(kind, key)) ?? { kind, key, data, useCount: 0, lastUsedAt: null, updatedAt: at }, at);
+    const it = addUse(items.get(id(kind, key)) ?? { kind, key, data, useCount: 0, lastUsedAt: null, updatedAt: at, byUse: true }, at);
     items.set(id(kind, key), it);
     return it;
   });

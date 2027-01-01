@@ -16,6 +16,8 @@ export type DoctorItem = {
   /** Last edit, on any computer: the latest edit wins. */
   updatedAt: string;
   deleted?: boolean;
+  /** Made here by a use, not by an edit: the server's copy of the data, with the place the doctor gave it, wins. */
+  byUse?: boolean;
   /** Admin nudge for this doctor (M-05), added to the decayed use. Set only by the server. */
   adminAdjust?: number;
   /** Admin pin (M-05): first in its list. Set only by the server. */
@@ -112,7 +114,8 @@ export function mergeItem(local: DoctorItem | undefined, server: DoctorItem): Do
   const uses = { useCount, lastUsedAt, ...higherScore(local, server) };
   // Admin pin / boost is the server's alone, whichever copy of the data wins.
   const admin = { adminAdjust: server.adminAdjust ?? 0, pinned: !!server.pinned };
-  if (local.updatedAt > server.updatedAt) return { ...local, ...uses, ...admin };
+  const edited = local.updatedAt > server.updatedAt && (!local.byUse || server.deleted);
+  if (edited) return { ...local, ...uses, ...admin };
   if (server.deleted) return null;
   return { ...server, ...uses, ...admin, deleted: undefined };
 }

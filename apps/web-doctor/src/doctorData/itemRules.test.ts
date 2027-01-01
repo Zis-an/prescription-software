@@ -77,6 +77,15 @@ describe("mergeItem", () => {
     assert.equal(m?.useCount, 9);
   });
 
+  it("keeps the server's place for an item first made here by a use", () => {
+    const placed = item({ kind: "med", key: "m1", data: { brand: "Napa", pos: 2 }, useCount: 7 });
+    const used = item({ kind: "med", key: "m1", data: { brand: "Napa" }, updatedAt: "2026-12-16T12:00:00Z" });
+    assert.deepEqual(mergeItem({ ...used, byUse: true }, placed)?.data, { brand: "Napa", pos: 2 });
+    assert.equal(mergeItem({ ...used, byUse: true }, placed)?.byUse, undefined);
+    // An edit made here, such as taking the place away, still wins.
+    assert.deepEqual(mergeItem(used, placed)?.data, { brand: "Napa" });
+  });
+
   it("drops a deleted item unless edited here later", () => {
     assert.equal(mergeItem(item(), item({ deleted: true, updatedAt: "2026-12-16T11:00:00Z" })), null);
     assert.equal(mergeItem(undefined, item({ deleted: true })), null);
