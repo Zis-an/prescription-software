@@ -23,6 +23,7 @@ export const NoteInput = observer(function NoteInput({
   placeholder = "Optional note, prints under the item",
   suggest,
   compact = false,
+  ownLabel = false,
   width,
   tint,
 }: {
@@ -33,6 +34,8 @@ export const NoteInput = observer(function NoteInput({
   /** Section key (as in doctorData/learn.ts) and item whose notes to offer. */
   suggest?: { section: string; item: string };
   compact?: boolean;
+  /** `label` names the box by itself: a form field, not the note of an item. */
+  ownLabel?: boolean;
   /** Fixed width in a row; without it the box takes the room left. */
   width?: number;
   /** The note's highlight colour. */
@@ -82,7 +85,7 @@ export const NoteInput = observer(function NoteInput({
         id={id}
         ref={box as RefObject<HTMLInputElement>}
         className={`rxe-input${compact && value ? " is-set" : ""}`}
-        aria-label={compact ? (suggest ? `${label} for ${suggest.item}` : label) : undefined}
+        aria-label={compact ? (suggest && !ownLabel ? `${label} for ${suggest.item}` : label) : undefined}
         {...(compact && suggest ? { rows: 1 } : {})}
         style={tint ? { backgroundColor: tint } : undefined}
         value={text}

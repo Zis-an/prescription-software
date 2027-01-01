@@ -11,7 +11,7 @@ import { getOrgPublicCached, loadOrgPublic } from "../../lib/orgControls";
 import { localPatient, localRxForPatient, markLocalRxSuperseded, upsertLocalRx } from "../../lib/ehr";
 import { withLocalRx } from "../../lib/ehrRules";
 import { useToast } from "../../lib/toast";
-import { resolveDefaultProfile } from "../../print-profiles/api";
+import { cachedDefaultProfile, resolveDefaultProfile } from "../../print-profiles/api";
 import { builtInConfig } from "../../print-profiles/defaults";
 import { tweakedConfig, type PrintTweaks } from "../../print-profiles/once";
 import { downloadPdf } from "../../print-profiles/pdf";
@@ -23,6 +23,8 @@ import { countUses } from "../../doctorData/items";
 import { todayIso } from "../sections/shared/padFormat";
 import { notesInSection } from "../sections/shared/recentTerms";
 import { newUses } from "../../doctorData/learn";
+import { SPECIALTY_FORMS } from "../sections/specialties/forms";
+import { formTexts } from "../sections/specialties/forms/learned";
 import { fitsOneChild } from "../sections/medicine/childDose";
 import { rememberDose } from "../sections/medicine/model";
 import { useEditor } from "../store/context";
@@ -439,7 +441,20 @@ export function useVisitActions() {
           visit.setSaved(saved);
           drafts.signed();
           content.rx.filter((l) => !fitsOneChild(visit.patient?.ageYears, l)).forEach(rememberDose);
-          countUses(newUses(content, { previous, patient: visit.patient, knownNotes: notesInSection }));
+          const lists = cachedDefaultProfile(signChamberId)?.config.body.sections ?? [];
+          countUses(
+            newUses(content, {
+              previous,
+              patient: visit.patient,
+              knownNotes: notesInSection,
+              customTitle: (id) => {
+                // An untitled section reads "Notes" on the pad (ProfileListCard.tsx).
+                const list = lists.find((s) => s.id === id);
+                return list && (list.title || "Notes");
+              },
+              formTexts: (c) => formTexts(c, SPECIALTY_FORMS),
+            }),
+          );
           markQueueDoneLocal(visit);
           return saved;
         };

@@ -6,6 +6,10 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 ## Pending for the next production deployment
 
+### Suggestions in custom sections and specialty forms
+
+- [ ] No migration. Deploy the API before the doctor panel and the Windows desktop release: an older API refuses these items, so they would not sync.
+
 ### Disease-control log
 
 - [ ] Apply migration `20270101100000_long_term_medicines` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.

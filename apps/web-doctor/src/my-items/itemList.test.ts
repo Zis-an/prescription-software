@@ -39,6 +39,17 @@ describe("itemSections", () => {
     assert.equal(removedText(rows[1]), "1 note for “DM” removed.");
   });
 
+  it("lists custom sections and specialty fields, each saying where it is from", () => {
+    const rows = build({
+      terms: [term("custom.exercise plan", "Walking")],
+      notes: [note("custom.exercise plan", "Walking", "30 min"), note("form.cardiac-exam.murmur", "Murmur", "pansystolic")],
+    });
+    assert.deepEqual(rows("custom").map((r) => [r.label, r.sub, r.notes.length]), [["Walking", "Exercise plan", 1]]);
+    const [murmur] = rows("form");
+    assert.equal(murmur.label, "Murmur");
+    assert.ok(murmur.sub);
+  });
+
   it("finds the item of a note when the name is very long", () => {
     const long = "x".repeat(150);
     assert.equal(build({ terms: [term("adv", long)], notes: [note("adv", long, "daily")] })("adv").length, 1);

@@ -41,6 +41,7 @@ export const AddBox = observer(function AddBox({
   recentKey,
   common,
   placeholder,
+  label = placeholder,
   onAdd,
   onRemove,
   chipsLabel = "Common",
@@ -55,7 +56,10 @@ export const AddBox = observer(function AddBox({
   recentKey: string;
   common: Suggestion[];
   placeholder: string;
-  onAdd: (s: Suggestion) => void;
+  /** Name of the box for screen readers, when the placeholder does not say it. */
+  label?: string;
+  /** `typed`: the text as written, not a suggestion. */
+  onAdd: (s: Suggestion & { typed?: boolean }) => void;
   /** Takes a ticked suggestion's item out of the section (the ✕ on it). */
   onRemove?: (s: Suggestion) => void;
   chipsLabel?: string;
@@ -172,7 +176,7 @@ export const AddBox = observer(function AddBox({
           type="text"
           value={query}
           placeholder={placeholder}
-          aria-label={placeholder}
+          aria-label={label}
           aria-expanded={open && options.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"

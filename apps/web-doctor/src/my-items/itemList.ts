@@ -3,6 +3,7 @@
 import { labelKey, type DoctorItem } from "../doctorData/itemRules.ts";
 import { HX_SUBTYPES } from "../editor/sections/history/meta.ts";
 import { RX_DURATIONS, RX_TIMING } from "../editor/sections/medicine/meta.ts";
+import { SPECIALTY_FORMS } from "../editor/sections/specialties/forms/index.ts";
 import { DURATION_UNIT_OPTIONS } from "../editor/sections/shared/fields.ts";
 
 export type ItemRow = {
@@ -33,6 +34,9 @@ const TERM_SECTIONS = [
   { key: "diet", label: "Diet chart" },
   { key: "fu", label: "Follow-up" },
   { key: "rxnote", label: "Rx remarks" },
+  // "custom.<title>" and "form.<form>.<field>" (doctorData/learn.ts).
+  { key: "custom", label: "Custom sections" },
+  { key: "form", label: "Specialty forms" },
 ];
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -41,6 +45,8 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function subTypeLabel(prefix: string): string | undefined {
   if (prefix === "plan.physio") return "Physiotherapy";
+  if (prefix.startsWith("custom.")) return capital(prefix.slice(7));
+  if (prefix.startsWith("form.")) return SPECIALTY_FORMS.find((f) => f.id === prefix.split(".")[1])?.title;
   return prefix.startsWith("hx.") ? HX_SUBTYPES.find((t) => t.key === prefix.slice(3))?.label : undefined;
 }
 

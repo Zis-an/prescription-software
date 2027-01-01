@@ -6,10 +6,10 @@ Status: **Open** (not started), **Fixing**, **Fixed**.
 
 | # | Issue | Area | Status | Confirmed in the app |
 |---|---|---|---|---|
-| 1 | Opening a draft from the Drafts list uses the wrong ID | Prescription editor, drafts | Open | No, found by reading the code |
+| 1 | Opening a draft from the Drafts list uses the wrong ID | Prescription editor, drafts | Fixed, to test in the app | No, found by reading the code |
 | 2 | No follow-up reminder SMS | Messages | Open, needs a decision | Not applicable, missing feature |
 | 3 | The past-prescriptions script fills only notes and remarks | Suggestions | Open, needs a decision | No, found by reading the code |
-| 4 | Custom sections and specialty fields do not learn or suggest | Suggestions | Open | No, found by reading the code |
+| 4 | Custom sections and specialty fields do not learn or suggest | Suggestions | Fixed, to test in the app | No, found by reading the code |
 | 5 | My items should show every preset, template and medicine, and let the doctor order them | My items | Open, needs a mockup | Not applicable, new request |
 
 ---
@@ -87,27 +87,29 @@ New saves teach terms, notes, remarks, medicines and doses. The script for older
 
 Saving a prescription teaches the standard sections only. `usesIn` does not read `content.custom` or `content.specialty`, so doctors retype the same text there on every visit. The text itself is saved on the prescription correctly.
 
+**Fixed on 2027-01-02.** Deploy the API before the doctor app: an older API refuses these items.
+
 ### 4a. Custom sections
 
 These are the list sections a doctor adds in their print profile (Body, "+ List section"). The box on the pad (`editor/components/ProfileListCard.tsx`) is a plain input with no suggestions.
 
-- [ ] Learn each item and its note when the prescription is saved.
-- [ ] Suggest the doctor's own items and notes in the box, like the other sections.
-- [ ] Choose the key. The section ID belongs to one print profile, so the same section in another chamber's profile would start empty. Using the section title would share them, but renaming the section would lose them.
-- [ ] Allow the key on the server. `cleanKey` in `apps/api/src/doctor-items/item-input.ts` accepts only small letters and dots before the first `|`, so an ID with digits or a dash, or a Bangla title, is refused.
+- [x] Learn each item and its note when the prescription is saved.
+- [x] Suggest the doctor's own items and notes in the box, like the other sections.
+- [x] The key is the section title, so chambers whose print profiles use the same title share the items. Renaming a section starts an empty list.
+- [x] Allow the key on the server. `cleanKey` in `apps/api/src/doctor-items/item-input.ts` accepts only small letters and dots before the first `|`, so an ID with digits or a dash, or a Bangla title, is refused.
 
 ### 4b. Specialty fields
 
 These are the forms for eye, ENT, cardiology, breast, gynaecology and others (`editor/sections/specialties`). They offer fixed options where there are any, but never what the doctor typed before.
 
-- [ ] Learn typed text only: `text` fields, and typed values in `pick` and `chips` fields with `free`. Skip numbers, dates, results, diagrams and the fixed options.
-- [ ] Leave out fields marked `visit`, and go through the other text fields one by one. Some are about one patient ("Married for", "Age of last child") and must not be suggested for another.
-- [ ] Keep suggestions separate for each form and field, for example the cardiology murmur.
+- [x] Learn typed text only: text fields, and typed values in dropdowns. The fixed options are skipped. "Other" text in chip fields is not learned.
+- [x] Only the fields listed in `specialties/forms/learned.ts` are learned. Facts about one patient, measurements, dates and doses are left out.
+- [x] Keep suggestions separate for each form and field, for example the cardiology murmur.
 
 ### For both
 
-- [ ] Keep the current rules: no patient names or phone numbers, nothing over 200 characters, and only new items count when a prescription is corrected.
-- [ ] Show them in My items, so the doctor can remove one.
+- [x] Keep the current rules: no patient names or phone numbers, nothing over 200 characters, and only new items count when a prescription is corrected.
+- [x] Show them in My items, so the doctor can remove one.
 - [ ] Test on a second computer that the suggestions sync.
 - [ ] Decide with issue 3 whether older prescriptions should fill these too.
 
@@ -139,7 +141,7 @@ One page where the doctor sees everything the editor can suggest, and decides it
 | Usual doses | Yes | No |
 | Presets and medicines never used | No | No |
 | Templates and groups | No, only in the editor | No, most used first |
-| Custom section items | No (issue 4) | No |
+| Custom section items | Yes | No |
 
 Bound medicines are already locked on this page and come first in search, online and offline (`medicineOrder.ts` in the doctor app, `medicine-order.ts` in the API). A bound medicine the doctor never used is not on the page yet.
 
@@ -150,7 +152,7 @@ Bound medicines are already locked on this page and come first in search, online
 - [ ] Show the whole medicine list with search, loading more rows as needed. It is too long to draw at once.
 - [ ] Show every bound medicine first with a lock, used or not.
 - [ ] Let the doctor order every section, not only medicines. Ordering a preset saves the doctor's own entry and never changes the shared preset.
-- [ ] Keep the place on the server: `cleanData` in `apps/api/src/doctor-items/item-input.ts` keeps `pos` for medicines only, and templates have no place of their own.
+- [ ] Keep the place on the server: `cleanData` in `apps/api/src/doctor-items/item-input.ts` now keeps `pos` for medicines, terms and notes, but templates have no place of their own.
 - [ ] Use the same order in the editor's suggestions, online and offline.
 - [ ] Keep "Go back to most used first" for each section.
 
@@ -198,7 +200,7 @@ Positions belong to the doctor's account, not to the PC or the chamber. They do 
 
 - [ ] Changes not yet sent (offline) are lost if the PC is cleaned. Tell the doctor when changes are still waiting to sync.
 - [ ] While "My items" is locked by the plan or admin, the server accepts these changes without saving them (`sync.module.ts`, `doctorItem.*`), so they exist only on that PC. Say so on the page, and send them once it is unlocked.
-- [ ] On a cleaned PC, a prescription saved before the items finish loading creates a new local copy without the position. `mergeItem` keeps that copy because it is newer, so that PC loses the position. The server still has it. Found by reading the code.
+- [x] Fixed: on a cleaned PC, a prescription saved before the items finish loading created a local copy without the position, and that PC lost it. The position from the server is now kept.
 
 ### Medicine remarks and section notes
 
@@ -206,7 +208,7 @@ They follow the same rule as other items: the doctor's position first, then the 
 
 The score works today. Each saved prescription adds 1 to every remark and note on it, and the lists are ordered by it. An item's own notes come before notes written for other items in the section. Remarks are one list for all medicines.
 
-- [ ] Let the doctor position remarks, and the notes of each item. The server drops `pos` for both today (`cleanData`).
+- [ ] Let the doctor position remarks, and the notes of each item. The server now keeps `pos` for both (`cleanData`).
 - [ ] Use those positions in the editor: the remark and note menus, and the note box.
 - [ ] Show the number of uses beside each note in My items. Terms and remarks show it already.
 - [ ] Keep an item's own notes before the section's other notes, whatever their scores.
