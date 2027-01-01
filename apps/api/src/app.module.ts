@@ -41,6 +41,7 @@ import { TreatmentsModule } from "./treatments/treatments.module";
 import { BaselinesModule } from "./baselines/baselines.module";
 import { ReceiptDesignModule } from "./receipt-design/receipt-design.module";
 import { VaccinesModule } from "./vaccines/vaccines.module";
+import { LongTermModule } from "./long-term/long-term.module";
 import { VisitFeesModule } from "./visit-fees/visit-fees.module";
 import { VoiceModule } from "./voice/voice.module";
 
@@ -59,6 +60,7 @@ import { VoiceModule } from "./voice/voice.module";
     AppointmentsModule,
     TreatmentsModule,
     VaccinesModule,
+    LongTermModule,
     ReceiptDesignModule,
     BaselinesModule,
     AnatomyModule,

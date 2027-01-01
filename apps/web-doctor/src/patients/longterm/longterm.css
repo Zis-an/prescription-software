@@ -1,0 +1,233 @@
+/* Disease-control log: a tab of the patient page and a dialog of the editor. */
+
+.lt-bar,
+.lt-act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lt-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.lt-card > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 14px;
+}
+
+.lt-card h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.lt-card header p,
+.lt-what {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lt-card header p span {
+  color: var(--muted);
+}
+
+.lt-tests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0 14px 12px;
+  list-style: none;
+}
+
+.lt-tests li {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.lt-tests .is-soon {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.lt-tests .is-late {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.lt-tests .is-soon > span {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.lt-tests .is-late > span {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.lt-log {
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+}
+
+.lt-log li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.lt-day {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lt-line-act {
+  display: flex;
+  gap: 10px;
+}
+
+.lt-stopped > summary {
+  padding: 6px 0;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lt-stopped .lt-card + .lt-card {
+  margin-top: 12px;
+}
+
+.lt-picks {
+  display: grid;
+  gap: 6px;
+}
+
+.lt-picks > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lt-picks button {
+  min-height: 30px;
+  padding: 2px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.lt-picks .is-on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.lt-done,
+.lt-repeat {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.lt-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.lt-done small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+.lt-repeat > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 52px 92px auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lt-repeat input,
+.lt-repeat select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+}
+
+.pt-link.lt-remove {
+  margin-right: auto;
+  color: var(--danger);
+}
+
+/* Beside the patient's name in the editor. */
+.rxe-longterm {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rxe-longterm.is-soon {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.rxe-longterm.is-late {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+@media (max-width: 720px) {
+  .lt-log li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .lt-what {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .lt-repeat > div {
+    grid-template-columns: auto 52px minmax(0, 1fr) auto;
+  }
+
+  .lt-repeat > div > input:first-child {
+    grid-column: 1 / -1;
+  }
+}

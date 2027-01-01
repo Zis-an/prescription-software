@@ -16,6 +16,7 @@ import {
 import { askedLastTime } from "../sections/investigation/Editor/AskedLastTime";
 import { useEditor } from "../store/context";
 import { useVisitActions } from "./actions";
+import { LongTermButton } from "./LongTerm";
 import { patientFacts, shortDate } from "./pastVisit";
 
 /**
@@ -94,6 +95,7 @@ export const PatientBar = observer(function PatientBar() {
           <span className="rxe-patient-facts">{patientFacts(p)}</span>
           {p.phone && <span className="rxe-patient-facts">{p.phone}</span>}
           {visit.queueRow && <span className="rxe-serial-tag">Serial {visit.queueRow.serial}</span>}
+          <LongTermButton key={p.id} />
         </div>
         <div className="rxe-patientbar-line is-small">
           {p.allergies.length > 0 && <span className="rxe-allergy">Allergic to {p.allergies.join(", ")}</span>}

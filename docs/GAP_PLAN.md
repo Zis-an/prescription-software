@@ -26,7 +26,7 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | Done |
 | 9 | Dental work & dues | Treatment payment | Linked to the tooth chart; planned/done; estimate, discount, instalments, balance, receipt | L | Done |
 | 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | Built; a doctor must check the schedule |
-| 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |
+| 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | Done |
 | 12 | Baseline tests | Baseline investigation chart | Marks a result as baseline and shows change from it in the present Summary grid | S | Done |
 | 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | Done |
 | 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | Done |
@@ -57,6 +57,8 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 
 **10. Immunisation record.** The schedule is one file, `apps/web-doctor/src/patients/vaccines/schedule.ts`, with its sources at the top. Points for the doctor to confirm: typhoid (TCV) at 15 months, not 9; the gaps for late doses; hepatitis B at 0, 1 and 6 months. No due date is made up when the date of birth or the last dose is not known.
 
+**11. Disease-control log.** The **Long-term medicines** tab of the patient page, and a button beside the patient's name in the Rx editor that says when a test is late or due within 14 days. One card per medicine: dose, tests and a dated log of starts, dose changes, effects, side effects and stops. No medicine, test or interval is built in: the doctor sets how often each test is repeated. A test counts as done from a recorded result of the same name ("SGPT" is also "SGPT (ALT)") or when the doctor ticks it. Every doctor of the patient sees the log; only the one who added a medicine changes it.
+
 **12. Baseline tests.** Each doctor marks their own baseline, one day per test. Only the mark is saved, so a corrected result also corrects the change. Results in words, in another unit or like "< 0.5" are shown side by side, not subtracted.
 
 **13. Tests before next visit.** Kept in the follow-up (`fu.tests`), so no database change. The line is also part of the Bangla advice text, for the patient app and older readers. At the next visit the doctor adds the tests as advised again, or as reports the patient brought.
@@ -70,4 +72,4 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 ## Open decisions (needed before the step, not now)
 
 - **6:** SMS provider and who pays for the credit.
-- **10 and 11:** a named doctor to check the vaccine schedule and monitoring intervals.
+- **10:** a named doctor to check the vaccine schedule. Step 11 needs no check of intervals: each doctor sets their own.

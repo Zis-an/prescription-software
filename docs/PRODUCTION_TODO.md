@@ -6,6 +6,11 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 ## Pending for the next production deployment
 
+### Disease-control log
+
+- [ ] Apply migration `20270101100000_long_term_medicines` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.
+- [ ] Deploy the API before or together with the doctor panel, and publish a new Windows desktop release. An older API answers the new tab with an error; the rest of the panel keeps working.
+
 ### Clinic essentials — PR 34
 
 - [ ] Apply migrations `20261231100000_patient_birth`, `20261231110000_patient_contact`, `20261231120000_patient_searches`, `20261231130000_dental_work`, `20261231140000_patient_vaccines`, `20261231150000_test_baselines` and `20261231160000_receipt_designs` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.
