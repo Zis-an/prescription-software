@@ -17,7 +17,7 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 - [ ] Apply migrations `20261231100000_patient_birth`, `20261231110000_patient_contact`, `20261231120000_patient_searches`, `20261231130000_dental_work`, `20261231140000_patient_vaccines`, `20261231150000_test_baselines` and `20261231160000_receipt_designs` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.
 - [ ] Deploy the API with the doctor and assistant panels together. Older apps that still send only `ageYears` keep working; the new age box, finder, export, dental dues, immunisation, stickers, snap-to-attachments, route and quantity, next-visit tests, and receipt design need the new panels.
-- [ ] Have a doctor check the vaccine schedule in `apps/web-doctor/src/patients/vaccines/schedule.ts` before clinics use immunisation due dates.
+- [ ] Have a doctor check and sign `docs/VACCINE_REVIEW.md` (the schedule in `apps/web-doctor/src/patients/vaccines/schedule.ts`) before clinics use immunisation due dates.
 - [ ] Publish a new Windows desktop release so desktop doctor and assistant panels get the same screens.
 
 ### Doctor patients, default print profile and logo

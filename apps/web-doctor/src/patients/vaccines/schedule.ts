@@ -1,16 +1,16 @@
 /**
  * Vaccine schedule and due dates. Pure, see schedule.test.ts.
  *
- * TO BE CHECKED BY A DOCTOR before release, and again when the EPI card changes.
- * Taken in December 2026 from:
- * - child doses: Prothom Alo, 31 March 2026 (EPI: BCG at birth; pentavalent, OPV
- *   and PCV at 6, 10 and 14 weeks; fIPV at 6 and 14 weeks; MR at 9 and 15 months)
- * - typhoid (TCV): bdnews24, July–September 2026: routine from August 2026, one
- *   dose at 15–24 months, with MR 2. Articles of March–April 2026 said 9 months.
- * - tetanus for women: EPI multi-year plan 2011–2016, figure 4 (28 days, 6 months,
- *   1 year, 1 year)
- * - HPV: PATH and Gavi: one dose, girls of class five or aged 10
- * - hepatitis B 0, 1 and 6 months and influenza once a year: usual practice, not EPI
+ * TO BE CHECKED BY A DOCTOR before release (docs/VACCINE_REVIEW.md, with links),
+ * and again when the EPI card changes. Compared with these in January 2027:
+ * - child doses: EPI presentation of October 2019 (ages, 4 weeks between doses, 8
+ *   between fIPV doses); MR at 9 and 15 months again in UNICEF Bangladesh, 2026
+ * - typhoid (TCV): EPI directive, from 1 August 2026: one dose at 15 months, with
+ *   MR 2 (The Daily Star, Dhaka Tribune). Plans from before it said 9 months.
+ * - MR before 9 months: outbreak doses of 2026, in addition to the routine two
+ * - tetanus for women: same EPI presentation (4 weeks, 6 months, 1 year, 1 year)
+ * - HPV: Gavi: girls of class five or aged 10; one dose: PATH, and WHO allows it
+ * - youngest ages, late starts, hepatitis B: WHO summary table 3, December 2026
  */
 
 export type Every = { days?: number; months?: number };
@@ -24,6 +24,8 @@ export type ScheduledDose = {
   age?: Every;
   /** …and never sooner than this after the dose before it. */
   after?: Every;
+  /** Given at a younger age than this, it may not protect. */
+  min?: Every;
 };
 
 const WEEKS4: Every = { days: 28 };
@@ -31,10 +33,10 @@ const PENTA = "Pentavalent (DPT, Hep B, Hib)";
 
 export const CHILD: ScheduledDose[] = [
   { code: "bcg", name: "BCG", dose: 1, visit: "At birth", age: { days: 0 } },
-  { code: "penta", name: PENTA, dose: 1, visit: "6 weeks", age: { days: 42 } },
-  { code: "opv", name: "Oral polio (OPV)", dose: 1, visit: "6 weeks", age: { days: 42 } },
-  { code: "pcv", name: "Pneumococcal (PCV)", dose: 1, visit: "6 weeks", age: { days: 42 } },
-  { code: "fipv", name: "Injectable polio (fIPV)", dose: 1, visit: "6 weeks", age: { days: 42 } },
+  { code: "penta", name: PENTA, dose: 1, visit: "6 weeks", age: { days: 42 }, min: { days: 42 } },
+  { code: "opv", name: "Oral polio (OPV)", dose: 1, visit: "6 weeks", age: { days: 42 }, min: { days: 42 } },
+  { code: "pcv", name: "Pneumococcal (PCV)", dose: 1, visit: "6 weeks", age: { days: 42 }, min: { days: 42 } },
+  { code: "fipv", name: "Injectable polio (fIPV)", dose: 1, visit: "6 weeks", age: { days: 42 }, min: { days: 42 } },
   { code: "penta", name: PENTA, dose: 2, visit: "10 weeks", age: { days: 70 }, after: WEEKS4 },
   { code: "opv", name: "Oral polio (OPV)", dose: 2, visit: "10 weeks", age: { days: 70 }, after: WEEKS4 },
   { code: "pcv", name: "Pneumococcal (PCV)", dose: 2, visit: "10 weeks", age: { days: 70 }, after: WEEKS4 },
@@ -42,11 +44,11 @@ export const CHILD: ScheduledDose[] = [
   { code: "opv", name: "Oral polio (OPV)", dose: 3, visit: "14 weeks", age: { days: 98 }, after: WEEKS4 },
   { code: "pcv", name: "Pneumococcal (PCV)", dose: 3, visit: "14 weeks", age: { days: 98 }, after: WEEKS4 },
   { code: "fipv", name: "Injectable polio (fIPV)", dose: 2, visit: "14 weeks", age: { days: 98 }, after: { days: 56 } },
-  { code: "mr", name: "Measles-rubella (MR)", dose: 1, visit: "9 months", age: { months: 9 } },
+  { code: "mr", name: "Measles-rubella (MR)", dose: 1, visit: "9 months", age: { months: 9 }, min: { months: 9 } },
   { code: "mr", name: "Measles-rubella (MR)", dose: 2, visit: "15 months", age: { months: 15 }, after: WEEKS4 },
-  { code: "tcv", name: "Typhoid conjugate (TCV)", dose: 1, visit: "15 months", age: { months: 15 } },
+  { code: "tcv", name: "Typhoid conjugate (TCV)", dose: 1, visit: "15 months", age: { months: 15 }, min: { months: 6 } },
 ];
-export const HPV: ScheduledDose[] = [{ code: "hpv", name: "HPV", dose: 1, visit: "10 years, girls", age: { months: 120 } }];
+export const HPV: ScheduledDose[] = [{ code: "hpv", name: "HPV", dose: 1, visit: "10 years, girls", age: { months: 120 }, min: { months: 108 } }];
 export const TETANUS: ScheduledDose[] = [
   { code: "td", name: "Tetanus (TT / Td)", dose: 1, visit: "Women of 15 to 49 years" },
   { code: "td", name: "Tetanus (TT / Td)", dose: 2, visit: "Women of 15 to 49 years", after: { days: 28 } },
@@ -89,6 +91,15 @@ export const knownBirth = (p: Person) => (p.birthDate && p.birthPrecision !== "y
 /** Then due dates are only near: the age was given in months. */
 export const nearBirth = (p: Person) => !!p.birthDate && p.birthPrecision === "month";
 
+/** MR given in an outbreak before 9 months: an extra dose, the two routine ones are still due. */
+export const MR_EARLY = { code: "mr0", name: "Measles-rubella (MR), early dose" };
+/** Younger than `min` on that day. With an age in months, only when it is sure. */
+function tooYoung(p: Person, min: Every, on: string | null): boolean {
+  const born = knownBirth(p);
+  return !!born && !!on && on < add(add(born, min), { days: nearBirth(p) ? -31 : 0 });
+}
+export const isEarlyMr = (p: Person, d: { code?: string | null; dose?: number | null }, on: string | null) => d.code === "mr" && d.dose === 1 && tooYoung(p, { months: 9 }, on);
+
 /** The courses that concern this patient: by age and sex, or because a dose was recorded. */
 export function coursesFor(p: Person, given: readonly Given[]): ScheduledDose[] {
   const age = p.ageYears ?? null;
@@ -115,7 +126,9 @@ export function schedule(p: Person, given: readonly Given[], today: string): Row
     const byAge = d.age && born ? add(born, d.age) : undefined;
     // What the doctor set comes before the schedule.
     const last = before ? before.givenOn : expected.get(`${d.code}:${d.dose - 1}`);
-    const byGap = last && d.after ? add(last, d.after) : undefined;
+    // An early MR dose does not count, but the first routine one keeps 4 weeks from it.
+    const early = d.code === "mr" && d.dose === 1 ? given.filter((g) => g.code === MR_EARLY.code && g.givenOn).map((g) => g.givenOn!).sort().pop() : undefined;
+    const byGap = last && d.after ? add(last, d.after) : early ? add(early, WEEKS4) : undefined;
     if (d.dose > 1 && !before && (!last || !byAge || byAge <= today)) return { ...d, state: "waits" };
     const due = before?.nextOn ?? [byAge, byGap].filter((x): x is string => !!x).sort().pop();
     if (!due) return { ...d, state: "open" };
@@ -123,6 +136,32 @@ export function schedule(p: Person, given: readonly Given[], today: string): Row
     return { ...d, due, state: due > today ? "next" : add(due, { days: GRACE }) < today ? "late" : "now" };
   });
 }
+
+/** What the doctor should look at: doses given too soon, and courses started late. No date is changed. */
+export function cautions(p: Person, given: readonly Given[]): string[] {
+  const born = knownBirth(p);
+  const course = coursesFor(p, given);
+  const notes: string[] = [];
+  for (const d of course) {
+    const g = given.find((x) => x.code === d.code && x.dose === d.dose);
+    if (!g?.givenOn) continue;
+    const name = doseName(d, course);
+    if (isEarlyMr(p, g, g.givenOn)) notes.push(`${name} was given before 9 months, so it is an extra dose. Remove it and record it again: it is then kept as an early dose, and dose 1 stays due.`);
+    else if (d.min && tooYoung(p, d.min, g.givenOn)) notes.push(`${name} was given younger than the lowest age, ${d.min.days ? `${d.min.days / 7} weeks` : d.min.months! < 24 ? `${d.min.months} months` : `${d.min.months! / 12} years`}. Check if it must be given again.`);
+    const before = given.find((x) => x.code === d.code && x.dose === d.dose - 1)?.givenOn;
+    // Hepatitis B: 5 months is the usual gap, not the shortest.
+    if (before && d.after && d.code !== "hepb" && g.givenOn < add(before, d.after)) notes.push(`${name} was given sooner than ${gapText(d.after)} after dose ${d.dose - 1}. Check if it must be given again.`);
+  }
+  const first = (code: string) => given.find((g) => g.code === code && g.dose === 1)?.givenOn;
+  const startedBy = (code: string, months: number) => !!born && !!first(code) && first(code)! >= add(born, { months });
+  if (startedBy("penta", 12) && !given.some((g) => g.code === "penta" && g.dose === 3)) notes.push("Pentavalent was started after 12 months. WHO advises doses at 0, 1 and 6 months; the dates here use 4 weeks. Set the next date yourself.");
+  if (startedBy("pcv", 12)) {
+    const need = startedBy("pcv", 24) ? 1 : 2;
+    if (!given.some((g) => g.code === "pcv" && g.dose === 3)) notes.push(`PCV was started after ${need === 1 ? "24" : "12"} months. WHO advises ${need === 1 ? "1 dose" : "2 doses"} in all, so later ones may not be needed.`);
+  }
+  return notes;
+}
+const gapText = (e: Every) => (e.days ? `${e.days / 7} weeks` : e.months === 12 ? "1 year" : `${e.months} months`);
 
 /** Doses that are not part of a course above: typed by name, or extra ones. */
 export const outside = (p: Person, given: readonly Given[]) => {

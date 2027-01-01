@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, cardHtml, CHILD, coursesFor, nextOutside, outside, schedule, type Given, type Person } from "./schedule.ts";
+import { add, cardHtml, cautions, CHILD, coursesFor, isEarlyMr, MR_EARLY, nextOutside, outside, schedule, type Given, type Person } from "./schedule.ts";
 
 const g = (o: Partial<Given>): Given => ({ id: Math.random().toString(), code: null, name: "", dose: null, givenOn: null, nextOn: null, brand: null, batchNo: null, place: null, note: null, doctor: { id: "d", fullName: "Dr. A" }, ...o });
 const baby = (birthDate: string, birthPrecision = "exact"): Person => ({ sex: "male", ageYears: 0, birthDate, birthPrecision });
@@ -77,4 +77,33 @@ test("other vaccines: the next date holds until a later dose", () => {
 test("typed text on the card is text", () => {
   const html = cardHtml({ sex: "male", ageYears: 40 }, [["Name", "<b>R</b>"]], [g({ name: "<img src=x>", batchNo: "A&1", givenOn: "2026-12-01" })], today);
   assert.ok(!html.includes("<img") && html.includes("&lt;b&gt;R") && html.includes("Batch A&amp;1") && html.includes("01/12/2026"));
+});
+
+test("MR in an outbreak, before 9 months, is extra: dose 1 stays due", () => {
+  const p = baby("2026-05-01");
+  assert.deepEqual([isEarlyMr(p, { code: "mr", dose: 1 }, "2027-01-31"), isEarlyMr(p, { code: "mr", dose: 1 }, "2027-02-01"), isEarlyMr(p, { code: "mr", dose: 1 }, null)], [true, false, false]);
+  const at = (givenOn: string) => [g({ ...MR_EARLY, givenOn })];
+  assert.deepEqual([row(p, at("2026-11-10"), "mr", 1).state, row(p, at("2026-11-10"), "mr", 1).due], ["next", "2027-02-01"]);
+  // Given days before 9 months: 4 weeks are kept.
+  const q = baby("2026-04-10");
+  assert.equal(row(q, at("2026-12-30"), "mr", 1).due, "2027-01-27");
+  assert.equal(outside(p, at("2026-11-10")).length, 1);
+  assert.match(cautions(p, [g({ code: "mr", dose: 1, givenOn: "2026-11-10" })])[0], /extra dose/);
+  // An age in months is not exact: only a dose that is surely early is called so.
+  assert.deepEqual(["2027-01-20", "2026-11-10"].map((on) => isEarlyMr(baby("2026-05-01", "month"), { code: "mr", dose: 1 }, on)), [false, true]);
+});
+
+test("doses given too soon and courses started late are pointed out", () => {
+  const p = baby("2026-01-01");
+  const penta = (dose: number, givenOn: string) => g({ code: "penta", dose, givenOn });
+  assert.deepEqual(cautions(p, [penta(1, "2026-02-12"), penta(2, "2026-03-12"), penta(3, "2026-04-09")]), []);
+  assert.match(cautions(p, [penta(1, "2026-02-11")])[0], /lowest age, 6 weeks/);
+  assert.match(cautions(p, [penta(1, "2026-02-12"), penta(2, "2026-03-11")])[0], /sooner than 4 weeks after dose 1/);
+  // Typhoid of the 2025 campaign, from 9 months, is a good dose.
+  assert.deepEqual(cautions(baby("2025-01-15"), [g({ code: "tcv", dose: 1, givenOn: "2025-10-20" })]), []);
+  const late = baby("2025-06-01");
+  assert.match(cautions(late, [penta(1, "2026-07-01")])[0], /0, 1 and 6 months/);
+  assert.match(cautions(late, [g({ code: "pcv", dose: 1, givenOn: "2026-07-01" })])[0], /2 doses/);
+  assert.match(cautions(baby("2024-06-01"), [g({ code: "pcv", dose: 1, givenOn: "2026-07-01" })])[0], /1 dose /);
+  assert.match(cautions({ sex: "female", ageYears: 9, birthDate: "2017-12-01", birthPrecision: "exact" }, [g({ code: "hpv", dose: 1, givenOn: "2026-11-01" })])[0], /9 years/);
 });
