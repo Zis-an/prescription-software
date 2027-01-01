@@ -3,12 +3,14 @@ import { allowedContent, leftOutText } from "../../../catalog/blocklist";
 import { useCatalog } from "../../../catalog/catalog";
 import type { CatalogGroupSection, CatalogIndex } from "../../../catalog/search";
 import { contentFromLabels, contentFromTemplate, countItems, groupStatus, type GroupContent, type GroupSection } from "../../../groups/apply";
+import { getItem, useItemsVersion } from "../../../doctorData/items";
+import { arrangeTemplates } from "../../../groups/arrange";
 import { markGroupUsed, useDoctorGroups, type DoctorGroup } from "../../../groups/store";
 import { useToast } from "../../../lib/toast";
 import { DIET_SAMPLES } from "../../sections/dietChart/foods";
 import { confirmSameGenericAdds } from "../../sections/medicine/confirmSameGeneric";
 import { PHYSIO_SAMPLES } from "../../sections/physiotherapy/suggestions";
-import { CORE_SECTIONS, getModule, type SectionKey } from "../../sections";
+import { CORE_SECTIONS, getModule, offersSection, type SectionKey } from "../../sections";
 import { useEditor } from "../../store/context";
 import type { GroupView } from "./GroupCard";
 
@@ -56,23 +58,36 @@ export function presetViews(index: CatalogIndex | null, section: SectionKey): Gr
 /** What a template fills: "All sections", or the section's name. */
 export const sectionLabel = (s: GroupSection) => (s === "all" ? "All sections" : getModule(s).def.title);
 
+/** The order and the hidden ones the doctor chose in My items. Re-renders when they change. */
+export function useArranged<T extends { id: string }>(list: T[]): T[] {
+  const version = useItemsVersion();
+  return useMemo(() => arrangeTemplates(list, (key) => getItem("term", key)), [list, version]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 /**
  * Every template: whole prescriptions and the groups of every section. The
  * doctor's own come first (most used first), then the platform presets.
+ * `offers` leaves out the presets of sections the doctor does not use.
  */
-export function useTemplates(): { list: GroupView[] } {
+export function useAllTemplates(offers: (key: SectionKey) => boolean): GroupView[] {
   const { list } = useDoctorGroups();
   const { index } = useCatalog();
   const own = useMemo(() => list.map(ownView), [list]);
+  const offered = CORE_SECTIONS.map((m) => m.def.key).filter(offers).join(",");
   const presets = useMemo(() => {
-    const sections = CORE_SECTIONS.flatMap((m) => presetViews(index, m.def.key));
+    const sections = offered.split(",").flatMap((key) => presetViews(index, key as SectionKey));
     const wholes = (index?.groupsFor("all", 200) ?? [])
       .map((g): GroupView => ({ id: g.id, section: "all", name: g.name, owner: "preset", content: contentFromTemplate(g.items), specialty: g.specialty || undefined }))
       .filter((g) => countItems(g.content) > 0);
     return [...sections, ...wholes];
-  }, [index]);
-  const all = useMemo(() => [...own, ...presets], [own, presets]);
-  return { list: all };
+  }, [index, offered]);
+  return useMemo(() => [...own, ...presets], [own, presets]);
+}
+
+/** The templates to suggest in the editor, in the doctor's order. */
+export function useTemplates(): { list: GroupView[] } {
+  const { ui } = useEditor();
+  return { list: useArranged(useAllTemplates((key) => offersSection(key, ui.specialty, ui.layout.hidden))) };
 }
 
 /** Apply, replace and take out a template, with the confirm and the message. */

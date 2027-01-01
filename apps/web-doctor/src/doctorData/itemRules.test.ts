@@ -28,7 +28,12 @@ describe("the doctor's own medicine order", () => {
 
   it("numbers only what is needed when one is moved", () => {
     const list = ["a", "b", "c", "d"].map((k) => med(k, 1));
-    assert.deepEqual(movePlaces(list, 2, 0).map((m) => [m.it.key, m.pos]), [["c", 0], ["a", 1], ["b", 2]]);
+    assert.deepEqual(movePlaces(list, 2, 0).map((m) => [m.it.key, m.pos]), [["c", 0]]);
+  });
+
+  it("places the items passed on the way down", () => {
+    const list = [med("a", 3), med("b", 2), med("c", 1), med("d", 1)];
+    assert.deepEqual(movePlaces(list, 0, 2).map((m) => [m.it.key, m.pos]), [["b", 0], ["c", 1], ["a", 2]]);
   });
 
   it("keeps the places already given below the moved one", () => {

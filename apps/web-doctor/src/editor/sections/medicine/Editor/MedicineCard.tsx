@@ -30,7 +30,7 @@ import { useItemsVersion } from "../../../../doctorData/items";
 import { withMark } from "../../shared/highlight";
 import { HighlightMark } from "../../shared/HighlightMark";
 import { rankTerms } from "../../shared/rankTerms";
-import { loadRecent, mergeSuggestions } from "../../shared/recentTerms";
+import { loadRecent, mergeSuggestions, withoutHidden } from "../../shared/recentTerms";
 import { joinRemarks, remarkKey, splitRemarks, timingOf } from "../remarks";
 import { isFood, splitTimings, timingLabelBn, toggleTiming } from "../timing";
 import { needsRoute, routeBn, routesFor, supplyBn, supplyCount, type RouteDef } from "../supply";
@@ -485,10 +485,11 @@ const Remarks = observer(function Remarks({ line, set }: { line: RxLine; set: (p
   }));
   // The doctor's own remarks by score, then the presets.
   const seen = new Set<string>();
-  const presets = (catalog?.search(["rxnote"], query, 40) ?? []).map((t) => {
+  const offered = (catalog?.search(["rxnote"], query, 40) ?? []).map((t) => {
     const synonyms = t.meta?.synonyms ? termDetails(t.meta).synonyms : [];
     return synonyms.length ? { label: t.label, synonyms } : { label: t.label };
   });
+  const presets = withoutHidden("rxnote", offered);
   const remarks: Opt[] = (query ? rankTerms(own, presets, query) : mergeSuggestions(own, presets).slice(0, 50))
     .map((s) => s.label)
     .filter((r) => {

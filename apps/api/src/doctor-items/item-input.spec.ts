@@ -29,6 +29,8 @@ describe("doctor items", () => {
     assert.deepEqual(cleanData("dose", { dose: "1+0+1", unit: "tablet", route: "iv", supply: "auto", evil: "<b>" }), { dose: "1+0+1", unit: "tablet", route: "iv", supply: "auto" });
     assert.deepEqual(cleanData("note", { label: " At night ", item: "Fever", x: 1 }), { label: "At night", item: "Fever" });
     assert.deepEqual(cleanData("term", { label: "Fever", pos: 3 }), { label: "Fever", pos: 3 });
+    assert.deepEqual(cleanData("term", { label: "Fever", hidden: true }), { label: "Fever", hidden: true });
+    assert.deepEqual(cleanData("term", { label: "Fever", hidden: "no" }), { label: "Fever" });
     assert.deepEqual(cleanData("note", { label: "At night", pos: 0 }), { label: "At night", pos: 0 });
     assert.throws(() => cleanData("note", { item: "Fever" }), /needs text/);
     assert.throws(() => cleanData("term", { label: "" }), /needs a label/);

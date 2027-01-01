@@ -159,11 +159,11 @@ export class EditorUi {
     return this.layout.left.includes(key) ? "left" : "right";
   }
 
-  /** Moves a section up (-1) or down (+1) within its column. */
-  move(key: SectionKey, dir: -1 | 1) {
+  /** Moves a section up (-1) or down (+1) within its column, past the next one listed in `shown`. */
+  move(key: SectionKey, dir: -1 | 1, shown: readonly SectionKey[] = this.layout[this.columnOf(key)]) {
     const list = this.layout[this.columnOf(key)];
     const i = list.indexOf(key);
-    const j = i + dir;
+    const j = list.indexOf(shown[shown.indexOf(key) + dir]);
     if (i < 0 || j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
   }

@@ -7,10 +7,9 @@ import type { SectionEditorProps } from "../../types";
 import { formatFollowUp } from "../format";
 import type { TermSection } from "../../../../catalog/search";
 import { AddBox } from "../../shared/AddBox";
-import { FU_TEXTS } from "../suggestions";
+import { FU_COMMON } from "../suggestions";
 
 const CATALOG = { sections: ["fu"] as TermSection[] };
-const FU_COMMON = FU_TEXTS.map((label) => ({ label }));
 import { DayChips } from "./DayChips";
 import { NextTests } from "./NextTests";
 

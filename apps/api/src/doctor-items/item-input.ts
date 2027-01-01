@@ -63,7 +63,7 @@ export function cleanData(kind: ItemKind, v: unknown): Obj {
   let out: Obj;
   switch (kind) {
     case "term":
-      out = compact({ label: str(o.label, 500), labelBn: str(o.labelBn, 500), hint: str(o.hint, 60), termId: str(o.termId, 80), pos: cleanCount(o.pos) });
+      out = compact({ label: str(o.label, 500), labelBn: str(o.labelBn, 500), hint: str(o.hint, 60), termId: str(o.termId, 80), pos: cleanCount(o.pos), hidden: o.hidden === true || undefined });
       if (!out.label) throw new ContentError("a term needs a label");
       break;
     case "note":

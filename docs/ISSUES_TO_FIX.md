@@ -10,7 +10,7 @@ Status: **Open** (not started), **Fixing**, **Fixed**.
 | 2 | No follow-up reminder SMS | Messages | Open, needs a decision | Not applicable, missing feature |
 | 3 | The past-prescriptions script fills only notes and remarks | Suggestions | Open, needs a decision | No, found by reading the code |
 | 4 | Custom sections and specialty fields do not learn or suggest | Suggestions | Fixed, to test in the app | No, found by reading the code |
-| 5 | My items should show every preset, template and medicine, and let the doctor order them | My items | Open, needs a mockup | Not applicable, new request |
+| 5 | My items should show every preset, template and medicine, and let the doctor order them | My items | Fixed, to test in the app | Not applicable, new request |
 
 ---
 
@@ -120,6 +120,13 @@ These are the forms for eye, ENT, cardiology, breast, gynaecology and others (`e
 **Requested:** 2027-01-02
 **Where:** `apps/web-doctor/src/my-items`
 
+**Built on 2027-01-02**, after the mockup was approved: sections on the left, one section at a time. Deploy the API before the doctor app: an older API drops the order and hiding of terms.
+
+- Order, hidden presets and template order are saved in the doctor's own items (`doctor_items`), so no migration is needed. Templates use the section `tpl`.
+- The first 200 rows of a list can be dragged. Any other row can be sent to the top, also from a search.
+- Medicines cannot be hidden, so the medicine list stays complete.
+- Usual doses and specialty form fields are listed, but not ordered. Notes are ordered under their item.
+
 ### What is wanted
 
 One page where the doctor sees everything the editor can suggest, and decides its order:
@@ -132,29 +139,16 @@ One page where the doctor sees everything the editor can suggest, and decides it
 
 **Fixed rule:** a bound (sponsored) medicine always stays at the top. The doctor cannot move it, lower its score, or place another medicine above it. All other medicines can be changed.
 
-### Today
-
-| | Shown in My items | Can be reordered |
-|---|---|---|
-| Terms and notes the doctor used | Yes | No |
-| Medicines the doctor used | Yes | Yes, except bound ones |
-| Usual doses | Yes | No |
-| Presets and medicines never used | No | No |
-| Templates and groups | No, only in the editor | No, most used first |
-| Custom section items | Yes | No |
-
-Bound medicines are already locked on this page and come first in search, online and offline (`medicineOrder.ts` in the doctor app, `medicine-order.ts` in the API). A bound medicine the doctor never used is not on the page yet.
-
 ### To build
 
-- [ ] Show each section's presets together with the doctor's own items, without repeats, marked "Ready-made" or "Mine".
-- [ ] Add a Templates section, with the doctor's own and the ready-made ones.
-- [ ] Show the whole medicine list with search, loading more rows as needed. It is too long to draw at once.
-- [ ] Show every bound medicine first with a lock, used or not.
-- [ ] Let the doctor order every section, not only medicines. Ordering a preset saves the doctor's own entry and never changes the shared preset.
-- [ ] Keep the place on the server: `cleanData` in `apps/api/src/doctor-items/item-input.ts` now keeps `pos` for medicines, terms and notes, but templates have no place of their own.
-- [ ] Use the same order in the editor's suggestions, online and offline.
-- [ ] Keep "Go back to most used first" for each section.
+- [x] Show each section's presets together with the doctor's own items, without repeats, marked "Ready-made" or "Mine".
+- [x] Add a Templates section, with the doctor's own and the ready-made ones.
+- [x] Show the whole medicine list with search, loading more rows as needed. It is too long to draw at once.
+- [x] Show every bound medicine first with a lock, used or not.
+- [x] Let the doctor order every section, not only medicines. Ordering a preset saves the doctor's own entry and never changes the shared preset.
+- [x] Keep the place on the server: `cleanData` in `apps/api/src/doctor-items/item-input.ts` keeps `pos` for medicines, terms and notes. Templates are kept as terms.
+- [x] Use the same order in the editor's suggestions, online and offline.
+- [x] Keep "Go back to most used first" for each section.
 
 ### To test
 
@@ -166,22 +160,22 @@ Bound medicines are already locked on this page and come first in search, online
 
 **Specialty.** A doctor sees only the presets, templates and sections of their own specialty, plus the general lists. Other specialties are never shown, and there is no button for them. This covers My items and the editor. What the doctor typed or saved themselves always stays, and the medicine list stays complete.
 
-Today the app does not hold to this:
+Before this change the app did not hold to it:
 
 - Typing in a section also finds other specialties' terms, ranked last (`search` in `catalog/search.ts`).
 - Templates list every specialty's groups, own specialty first (`groupsFor`).
 - Physiotherapy, diet chart and eye glass start hidden for other specialties, but any doctor can turn them on in Layout (`editor/sections/layout.ts`).
 
-- [ ] Leave out other specialties in search, templates, My items and Layout.
-- [ ] Keep showing these sections on old prescriptions that already have them.
-- [ ] Check every doctor's specialty text first. A blank or unknown specialty would get only the general lists.
+- [x] Leave out other specialties in search, templates, My items and Layout.
+- [x] Keep showing these sections on old prescriptions that already have them.
+- [ ] Before release, check every doctor's specialty text. A blank or unknown specialty would get only the general lists.
 
 **Hiding.** A doctor can hide a ready-made preset, with Undo. It is hidden only for that doctor, never for others, and the shared preset does not change.
 
-- [ ] Save it as the doctor's own setting and sync it to their other computers.
-- [ ] A hidden item stays hidden if it reaches a prescription another way, such as a template or a repeated visit.
-- [ ] Add a "Hidden" list, so the doctor can bring an item back later.
-- [ ] A bound medicine cannot be hidden.
+- [x] Save it as the doctor's own setting and sync it to their other computers.
+- [x] A hidden item stays hidden if it reaches a prescription another way, such as a template or a repeated visit.
+- [x] Add a "Hidden" list, so the doctor can bring an item back later.
+- [x] A bound medicine cannot be hidden.
 
 ### Score and position
 
@@ -198,8 +192,8 @@ DigitalRx has the score only. It goes up by 1 on each save, does not fade, can b
 
 Positions belong to the doctor's account, not to the PC or the chamber. They do not fade, and come back at the next login. Three cases to cover:
 
-- [ ] Changes not yet sent (offline) are lost if the PC is cleaned. Tell the doctor when changes are still waiting to sync.
-- [ ] While "My items" is locked by the plan or admin, the server accepts these changes without saving them (`sync.module.ts`, `doctorItem.*`), so they exist only on that PC. Say so on the page, and send them once it is unlocked.
+- [x] Changes not yet sent (offline) are lost if the PC is cleaned. Tell the doctor when changes are still waiting to sync.
+- While "My items" is locked by the plan or admin, the page is closed, so the order cannot be changed there.
 - [x] Fixed: on a cleaned PC, a prescription saved before the items finish loading created a local copy without the position, and that PC lost it. The position from the server is now kept.
 
 ### Medicine remarks and section notes
@@ -208,19 +202,14 @@ They follow the same rule as other items: the doctor's position first, then the 
 
 The score works today. Each saved prescription adds 1 to every remark and note on it, and the lists are ordered by it. An item's own notes come before notes written for other items in the section. Remarks are one list for all medicines.
 
-- [ ] Let the doctor position remarks, and the notes of each item. The server now keeps `pos` for both (`cleanData`).
-- [ ] Use those positions in the editor: the remark and note menus, and the note box.
-- [ ] Show the number of uses beside each note in My items. Terms and remarks show it already.
-- [ ] Keep an item's own notes before the section's other notes, whatever their scores.
-- [ ] Include the notes of custom sections (issue 4).
+- [x] Let the doctor position remarks, and the notes of each item. The server now keeps `pos` for both (`cleanData`).
+- [x] Use those positions in the editor: the remark and note menus, and the note box.
+- [x] Show the number of uses beside each note in My items. Terms and remarks show it already.
+- [x] Keep an item's own notes before the section's other notes, whatever their scores.
+- [x] Include the notes of custom sections (issue 4).
 
-### Also decided
-
-Taken from the reply on 2027-01-02, to confirm with the mockup:
+### Confirmed with the mockup
 
 - Position only. The doctor does not type a score; the number of uses is shown.
 - Doctors who already use a section outside their specialty keep it. Others cannot turn it on.
-
-### To decide
-
-1. Show "Not used for 60 days" beside positioned items, without moving them. Recommended.
+- No "Not used for 60 days" label.

@@ -6,7 +6,7 @@ import type { RxLine } from "../../../content";
 import type { RxDocument } from "../../../store/RxDocument";
 import { NoteList } from "../../shared/NoteMenu";
 import { rankTerms } from "../../shared/rankTerms";
-import { loadRecent, mergeSuggestions } from "../../shared/recentTerms";
+import { loadRecent, mergeSuggestions, withoutHidden } from "../../shared/recentTerms";
 import { RX_TIMING } from "../meta";
 import { joinRemarks, remarkKey, splitRemarks, timingOf } from "../remarks";
 import { splitTimings, timingBn, toggleTiming } from "../timing";
@@ -59,7 +59,7 @@ export const RemarkList = observer(function RemarkList({ of, doc, name, find, ad
               return !timingOf(r) && !seen.has(key) && seen.add(key);
             });
           const mine = [...typed.map((label) => ({ label })), ...own];
-          const presets = (catalog?.search(["rxnote"], q, 40) ?? []).map((t) => ({ label: t.label }));
+          const presets = withoutHidden("rxnote", (catalog?.search(["rxnote"], q, 40) ?? []).map((t) => ({ label: t.label })));
           return [
             { head: "When", notes: RX_TIMING.filter((t) => !k || remarkKey(t.labelBn!).includes(k) || t.label.toLowerCase().includes(k)).map((t) => t.labelBn!) },
             { head: "Remarks", notes: fresh((q ? rankTerms(mine, presets, q) : mergeSuggestions(mine, presets).slice(0, 40)).map((s) => s.label)) },

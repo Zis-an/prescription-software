@@ -71,7 +71,10 @@ export function itemHidden(it: Pick<DoctorItem, "useCount" | "lastUsedAt" | "sco
   return !it.pinned && (it.adminAdjust ?? 0) < 0 && itemScore(it, now) <= 0;
 }
 
-/** The doctor's own place for a medicine (My items, 0 is first), or null when they never moved it. */
+/** A ready-made preset or template this doctor does not want suggested (My items). Only for them; uses do not bring it back. */
+export const isHiddenByDoctor = (it: Pick<DoctorItem, "data">): boolean => it.data.hidden === true;
+
+/** The doctor's own place for an item (My items, 0 is first), or null when they never moved it. */
 export const placeOf = (it: Pick<DoctorItem, "data">): number | null => (typeof it.data.pos === "number" ? it.data.pos : null);
 
 /** The score that keeps placed medicines, in their order, above everything only used. Same rule in apps/api item-score.ts. */
@@ -83,12 +86,14 @@ export const placedScore = (it: Pick<DoctorItem, "data">): number => {
 /**
  * The list after moving one item from `from` to `to`: which items get a new
  * place. Everything down to the lowest placed item is numbered, so later use
- * cannot shuffle what the doctor arranged.
+ * cannot shuffle what the doctor arranged. Placed items come before the others,
+ * so those below the lowest place keep their own order and need no number:
+ * moving the 300th item to the top places one item, not 300.
  */
 export function movePlaces<T extends Pick<DoctorItem, "data">>(list: T[], from: number, to: number): { it: T; pos: number }[] {
   const next = [...list];
   next.splice(to, 0, ...next.splice(from, 1));
-  const last = next.reduce((n, it, i) => (placeOf(it) !== null ? i : n), Math.max(from, to));
+  const last = next.reduce((n, it, i) => (placeOf(it) !== null ? i : n), to);
   return next.slice(0, last + 1).flatMap((it, pos) => (placeOf(it) === pos ? [] : [{ it, pos }]));
 }
 

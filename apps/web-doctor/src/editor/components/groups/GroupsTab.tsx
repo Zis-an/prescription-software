@@ -10,7 +10,7 @@ import { confirmSameGenericAdds } from "../../sections/medicine/confirmSameGener
 import { getModule, type SectionKey } from "../../sections";
 import { useEditor } from "../../store/context";
 import { GroupCard, type GroupView } from "./GroupCard";
-import { ownView, presetViews } from "./useTemplates";
+import { ownView, presetViews, useArranged } from "./useTemplates";
 
 type Owner = "all" | "mine" | "preset";
 
@@ -37,7 +37,8 @@ export const GroupsTab = observer(function GroupsTab({ section }: { section: Sec
   const needle = q.trim().toLowerCase();
   const matches = (g: GroupView) =>
     !needle || g.name.toLowerCase().includes(needle) || groupItems(g.content).some((i) => i.text.toLowerCase().includes(needle));
-  const shown = [...(owner === "preset" ? [] : own), ...(owner === "mine" ? [] : presets)].filter(matches);
+  const all = useArranged(useMemo(() => [...own, ...presets], [own, presets]));
+  const shown = all.filter((g) => (owner === "all" || g.owner === owner) && matches(g));
   const written = doc.count(section);
 
   const create = (fromWritten: boolean) =>

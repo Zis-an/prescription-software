@@ -6,9 +6,11 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 ## Pending for the next production deployment
 
-### Suggestions in custom sections and specialty forms
+### My items, custom sections and specialty forms
 
 - [ ] No migration. Deploy the API before the doctor panel and the Windows desktop release: an older API refuses these items, so they would not sync.
+- [ ] The same order matters for My items: an older API drops the order and hiding of terms and notes.
+- [ ] Before release, check the specialty of every doctor account (`SELECT DISTINCT specialty FROM users WHERE role = 'DOCTOR'`). Presets and templates of other specialties are no longer shown, so a doctor with a blank or unknown specialty gets only the general lists.
 
 ### Disease-control log
 

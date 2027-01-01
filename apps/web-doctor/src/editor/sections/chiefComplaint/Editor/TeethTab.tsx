@@ -2,6 +2,7 @@ import { observer } from "mobx-react-lite";
 import { useState } from "react";
 import type { TermSection } from "../../../../catalog/search";
 import { useEditor } from "../../../store/context";
+import { DENTAL_COMPLAINTS } from "../suggestions";
 import { AddBox } from "../../shared/AddBox";
 import { fdi } from "../../specialties/dentistry/chart";
 import { DentitionChips, dentitionFor, Odontogram } from "../../specialties/dentistry/Odontogram";
@@ -12,9 +13,6 @@ import { formatChiefComplaint } from "../format";
 import { newChiefComplaint } from "../model";
 
 const CATALOG = { sections: ["cc"] as TermSection[] };
-const DENTAL_COMPLAINTS = [
-  "Toothache", "Sensitivity to cold", "Sensitivity to hot", "Pain on chewing", "Swelling", "Bleeding gum", "Loose tooth", "Broken tooth", "Food impaction", "Missing tooth", "Discoloured tooth", "Bad breath",
-].map((label) => ({ label }));
 const NOTHING = {};
 
 /** Chief complaint by tooth: click the teeth, then the complaint. More teeth for the same complaint join it. */

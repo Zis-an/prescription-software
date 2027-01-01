@@ -7,6 +7,7 @@
  */
 
 import { listItems } from "../../../doctorData/items";
+import { isHiddenByDoctor, labelKey } from "../../../doctorData/itemRules";
 import { notePrefix } from "../../../doctorData/notes";
 
 export type Suggestion = {
@@ -19,12 +20,21 @@ export type Suggestion = {
   synonyms?: string[];
 };
 
-/** This doctor's terms for a section ("cc", "hx.medical"…), best first. */
+/** This doctor's terms for a section ("cc", "hx.medical"…), best first, without those they hid. */
 export function loadRecent(key: string): Suggestion[] {
-  return listItems("term", `${key}|`).map((it) => {
+  return listItems("term", `${key}|`).filter((it) => !isHiddenByDoctor(it)).map((it) => {
     const d = it.data as Suggestion;
     return { label: String(d.label ?? ""), ...(d.labelBn ? { labelBn: d.labelBn } : {}), ...(d.hint ? { hint: d.hint } : {}) };
   }).filter((s) => s.label.trim());
+}
+
+/** Presets this doctor hid in a section, as label keys. */
+export const hiddenTerms = (key: string): Set<string> => new Set(listItems("term", `${key}|`).filter(isHiddenByDoctor).map((it) => labelKey(String(it.data.label ?? ""))));
+
+/** The presets this doctor did not hide. */
+export function withoutHidden<T extends Suggestion>(key: string, presets: T[]): T[] {
+  const hidden = hiddenTerms(key);
+  return hidden.size ? presets.filter((s) => !hidden.has(labelKey(s.label))) : presets;
 }
 
 const noteTexts = (prefix: string) => listItems("note", prefix).map((it) => String(it.data.label ?? ""));
