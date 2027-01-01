@@ -230,11 +230,11 @@ export function useVisitActions() {
     /** Opens a draft from the list. A finished serial or a day with no serial still opens, because drafts last 14 days. */
     const openDraft = async (d: Draft) => {
       visit.close();
-      if (visit.patient?.id === d.id) {
+      if (visit.patient?.id === d.patient.id) {
         writeDraft(d, "Draft opened");
         return;
       }
-      const fresh = await api.getPatient(d.id).catch(() => null);
+      const fresh = await api.getPatient(d.patient.id).catch(() => null);
       const patient = fresh ?? d.patient;
       let row: QueueRow | null = null;
       if (chamberId) {
