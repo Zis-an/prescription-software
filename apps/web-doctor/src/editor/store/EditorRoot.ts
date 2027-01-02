@@ -105,7 +105,7 @@ export class EditorRoot {
       stopExit();
       stopRemoteDrafts();
       // An edit from the last moment is saved too.
-      this.drafts.flush(true);
+      this.drafts.close();
     };
   }
 }

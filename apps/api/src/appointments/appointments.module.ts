@@ -33,7 +33,7 @@ import { QueueModule } from "../queue/queue.module";
 import { QueueService } from "../queue/queue.service";
 import { feeFor, VISIT_TYPES } from "../queue/queue-rules";
 import { APPOINTMENT_STATUSES, OPEN_STATUSES, SEEN_STATUSES, shownStatus } from "./status";
-import { asDate, clinicDay, followUpDay, isoDay } from "./follow-up";
+import { asDate, clinicDay, followUpDay, followUpStep, isPending, isoDay, sameFollowUp, writtenFollowUp, type WrittenFollowUp } from "./follow-up";
 
 export type RxFollowUp = {
   doctorId: string;
@@ -44,7 +44,14 @@ export type RxFollowUp = {
   signedAt: Date;
   /** Follow-up dates in order of trust: the v2 content's first, then the sent field. */
   dates: unknown[];
+  /** The prescription this one replaces, when it is an edit. */
+  previousId?: string | null;
 };
+
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+const WRITTEN = { id: true, followUpDate: true, content: true, signedAt: true, createdAt: true } as const;
+type Written = Prisma.PrescriptionGetPayload<{ select: typeof WRITTEN }>;
+const signedDay = (rx: Written) => clinicDay(rx.signedAt ?? rx.createdAt);
 
 export type AppointmentResult = { status: "booked" | "cancelled" | "none"; date?: string };
 
@@ -126,52 +133,128 @@ export class AppointmentsService {
   /**
    * Keeps the visit's follow-up appointment in step with its prescription:
    * booked or moved when a follow-up date is set, cancelled when it is
-   * removed. Saving the same visit again changes the one appointment. Earlier
+   * removed. Saving the same visit again changes the one appointment, also on
+   * a later day. A follow-up that is over, cancelled or under way stays as it
+   * is unless the doctor picks another, later day (see `followUpStep`). Earlier
    * follow-ups for this doctor and patient that are still booked are marked
    * done: the patient has come. An appointment booked directly is done only
    * once its day is here, so a visit before it does not remove it.
    */
   async fromPrescription(rx: RxFollowUp): Promise<AppointmentResult> {
+    const opts: SyncOptions = {};
     try {
-      return await this.saveFollowUp(rx);
+      return await this.saveFollowUp(rx, opts);
     } finally {
-      await this.syncSerials(rx.patientId, rx.doctorId);
+      await this.syncSerials(rx.patientId, rx.doctorId, opts);
       this.realtime.appointmentChanged(rx.doctorId, rx.chamberId);
     }
   }
 
-  private async saveFollowUp(rx: RxFollowUp): Promise<AppointmentResult> {
-    const visitDay = clinicDay(rx.signedAt);
+  private writtenRx(rx: RxFollowUp, id: string | null | undefined): Promise<Written | null> {
+    if (!id) return Promise.resolve(null);
+    return this.prisma.prescription.findFirst({ where: { id, doctorId: rx.doctorId, patientId: rx.patientId }, select: WRITTEN });
+  }
+
+  private async saveFollowUp(rx: RxFollowUp, opts: SyncOptions): Promise<AppointmentResult> {
+    const who = { doctorId: rx.doctorId, patientId: rx.patientId };
+    const today = clinicDay(new Date());
+    const nowDay = clinicDay(rx.signedAt);
+    const keyed = (d: string) => this.prisma.appointment.findUnique({ where: { doctorId_patientId_fromDay: { ...who, fromDay: asDate(d) } } });
+
+    // An edit belongs to the visit it corrects, also when saved on a later day.
+    const previous = rx.previousId !== rx.prescriptionId ? await this.writtenRx(rx, rx.previousId) : null;
+    let was = previous
+      ? ((await this.prisma.appointment.findFirst({ where: { ...who, prescriptionId: previous.id, fromDay: { not: null } }, orderBy: { fromDay: "desc" } })) ??
+        (await keyed(signedDay(previous))))
+      : null;
+    const visitDay = was?.fromDay ? dayOf(was.fromDay) : previous ? signedDay(previous) : nowDay;
+    was ??= await keyed(visitDay);
     const day = followUpDay(visitDay, ...rx.dates);
-    const key = { doctorId: rx.doctorId, patientId: rx.patientId, fromDay: asDate(visitDay) };
 
     await this.prisma.appointment.updateMany({
-      where: { doctorId: rx.doctorId, patientId: rx.patientId, status: { in: OPEN_STATUSES }, OR: [{ fromDay: { lt: asDate(visitDay) } }, { fromDay: null, date: { lte: asDate(visitDay) } }] },
+      where: { ...who, status: { in: OPEN_STATUSES }, OR: [{ fromDay: { lt: asDate(visitDay) } }, { fromDay: null, date: { lte: asDate(visitDay) } }] },
       data: { status: "completed" },
     });
-    // Today's visit reads "follow-up" while its prescription books the next one.
-    await this.prisma.appointment.updateMany({
-      where: { doctorId: rx.doctorId, patientId: rx.patientId, date: asDate(visitDay), status: { in: SEEN_STATUSES } },
-      data: { status: day ? "followup" : "completed" },
-    });
-
-    if (!day) {
-      const r = await this.prisma.appointment.updateMany({
-        where: { ...key, status: { in: OPEN_STATUSES } },
-        data: { status: "cancelled", prescriptionId: rx.prescriptionId },
+    // The visit reads "follow-up" while its prescription books the next one.
+    const markVisit = (booked: boolean) =>
+      this.prisma.appointment.updateMany({
+        where: { ...who, date: asDate(visitDay), status: { in: SEEN_STATUSES }, ...(was ? { NOT: { id: was.id } } : {}) },
+        data: { status: booked ? "followup" : "completed" },
       });
-      return { status: r.count ? "cancelled" : "none" };
+
+    const earlier = was || previous ? (previous ?? (await this.writtenRx(rx, was?.prescriptionId))) : null;
+    const before = earlier ? writtenFollowUp(earlier, signedDay(earlier)) : null;
+    const current = before && day ? await this.writtenRx(rx, rx.prescriptionId) : null;
+    const now: WrittenFollowUp = { day, days: current ? writtenFollowUp(current, nowDay).days : undefined };
+
+    const replaceDirect = (d: string) =>
+      // The same day was already booked directly: one appointment is enough, the follow-up.
+      this.prisma.appointment.updateMany({
+        where: { ...who, status: { in: OPEN_STATUSES }, fromDay: null, date: asDate(d) },
+        data: { status: "cancelled" },
+      });
+    const create = (fromDay: string, d: string) =>
+      this.prisma.appointment.create({
+        data: { ...who, fromDay: asDate(fromDay), chamberId: rx.chamberId || null, date: asDate(d), status: "confirmed", visitType: "followup", prescriptionId: rx.prescriptionId },
+      });
+
+    if (!was) {
+      let target = day;
+      if (previous && target) {
+        if (before && sameFollowUp(before, now) && before.day && before.day >= visitDay) target = before.day;
+        if (target < today) {
+          await markVisit(true);
+          return { status: "none" };
+        }
+      }
+      await markVisit(!!target);
+      if (!target) return { status: "none" };
+      await replaceDirect(target);
+      await create(visitDay, target);
+      return { status: "booked", date: target };
     }
-    // The same day was already booked directly: one appointment is enough, the follow-up.
-    await this.prisma.appointment.updateMany({
-      where: { doctorId: rx.doctorId, patientId: rx.patientId, status: { in: OPEN_STATUSES }, fromDay: null, date: asDate(day) },
-      data: { status: "cancelled" },
+
+    const booked = { status: was.status, date: dayOf(was.date) };
+    const pending = isPending(booked, today);
+    const step = followUpStep(booked, now, before, today);
+    // Only while nobody else changed it meanwhile.
+    const same = { id: was.id, status: was.status };
+    // The link follows the newest version, so the next edit finds this appointment.
+    const relink = () => this.prisma.appointment.updateMany({ where: { id: was!.id }, data: { prescriptionId: rx.prescriptionId } });
+
+    if (step === "cancel") {
+      const r = await this.prisma.appointment.updateMany({ where: same, data: { status: "cancelled", prescriptionId: rx.prescriptionId } });
+      if (!r.count) {
+        await relink();
+        return { status: "none" };
+      }
+      await markVisit(false);
+      return { status: "cancelled" };
+    }
+    if (step === "keep" || !day) {
+      await relink();
+      if (pending) await markVisit(true);
+      else if (!day && booked.status === "cancelled") await markVisit(false);
+      return pending ? { status: "booked", date: booked.date } : { status: "none" };
+    }
+
+    // A new day after a settled follow-up of an earlier visit: that one stays in the history.
+    if (!pending && visitDay < nowDay && !(await keyed(nowDay))) {
+      await replaceDirect(day);
+      await create(nowDay, day);
+      return { status: "booked", date: day };
+    }
+    const r = await this.prisma.appointment.updateMany({
+      where: same,
+      data: { chamberId: rx.chamberId || null, date: asDate(day), status: "confirmed", prescriptionId: rx.prescriptionId },
     });
-    await this.prisma.appointment.upsert({
-      where: { doctorId_patientId_fromDay: key },
-      create: { ...key, chamberId: rx.chamberId || null, date: asDate(day), status: "confirmed", visitType: "followup", prescriptionId: rx.prescriptionId },
-      update: { chamberId: rx.chamberId || null, date: asDate(day), status: "confirmed", prescriptionId: rx.prescriptionId },
-    });
+    if (!r.count) {
+      await relink();
+      return { status: "none" };
+    }
+    if (!pending) opts.reopened = was.id;
+    await replaceDirect(day);
+    await markVisit(true);
     return { status: "booked", date: day };
   }
 
@@ -277,6 +360,11 @@ export class AppointmentsService {
     const moving = dto.date !== undefined && dto.date !== was.date.toISOString().slice(0, 10);
     // A visit that happened keeps its day; its status can still be corrected.
     if (moving && (SEEN_STATUSES as string[]).includes(was.status)) throw new ConflictException("This visit is already done");
+    // The queue entry would stay behind on the old day.
+    if (moving && was.status === "room_in") {
+      throw new ConflictException("This patient is in the room, so the date cannot be changed. Change the status from Room in first.");
+    }
+    if (moving && status === "room_in") throw new ConflictException("An appointment cannot be moved to another day and brought into the room at the same time");
     const day = moving ? this.bookableDay(dto.date!) : was.date.toISOString().slice(0, 10);
     if ((OPEN_STATUSES as string[]).includes(status)) await this.assertFree(was.doctorId, was.patientId, day, id);
     const fee = dto.feeBdt !== undefined ? dto.feeBdt : was.feeBdt;
@@ -287,7 +375,7 @@ export class AppointmentsService {
     let row;
     try {
       row = await this.prisma.appointment.update({
-        where: { id },
+        where: moving ? { id, status: { not: "room_in" } } : { id },
         data: {
           status,
           date: asDate(day),
@@ -302,6 +390,9 @@ export class AppointmentsService {
     } catch (err) {
       if (typeof err === "object" && err && "code" in err && (err as { code?: string }).code === "P2002") {
         throw new ConflictException("This patient already has an appointment on that day");
+      }
+      if (moving && (err as { code?: string } | null)?.code === "P2025") {
+        throw new ConflictException("This appointment was just changed. Reload and try again.");
       }
       throw err;
     }

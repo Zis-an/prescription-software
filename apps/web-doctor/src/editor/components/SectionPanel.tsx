@@ -13,6 +13,7 @@ import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
 import { commitFocused } from "../sections/shared/commitFocused";
 import { contentFromPast } from "../visit/pastVisit";
+import { INTERACTION_SHEET, interactionOverrides } from "../safety/interactionOverrides";
 import { useDoctorGroups } from "../../groups/store";
 import { GroupsTab } from "./groups/GroupsTab";
 import { sectionTabs } from "./tabs";
@@ -27,6 +28,10 @@ function copySection(doc: RxDocument, key: SectionKey, past: RxContentV2): numbe
   const items = key === "glass" ? [] : key === "oe" ? past.oe.findings : past[key];
   const before = doc.count(key);
   if (key !== "glass") for (const it of items) doc.addItem(key, JSON.parse(JSON.stringify(it)) as never);
+  if (key === "rx") {
+    const have = interactionOverrides(doc.content);
+    for (const [id, v] of Object.entries(interactionOverrides(past))) if (!have[id]) doc.setSpecialtyField(INTERACTION_SHEET, id, v);
+  }
   // The specialty histories (gynae, eye…), unless one is already being written.
   for (const f of SPECIALTY_FORMS) {
     if (f.section !== key || hasSheet(doc.content, f)) continue;
@@ -156,7 +161,7 @@ export const SectionPanel = observer(function SectionPanel() {
         )}
         {last && pastCount > 0 && active.section !== "oe" && (
           <button type="button" className="rxe-link" onClick={() => {
-              const past = contentFromPast(last);
+              const past = contentFromPast(last, undefined, visit.patient?.id);
               if (active.section !== "rx") return void copySection(doc, active.section, past);
               const { content, dropped } = allowedContent(past);
               copySection(doc, active.section, content);

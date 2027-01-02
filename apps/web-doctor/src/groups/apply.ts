@@ -14,6 +14,7 @@
  */
 
 import type { AdvItem, CcItem, DxItem, DietItem, FuContent, HxItem, InvItem, OeFinding, PhysioItem, PlanItem, RxContentV2, RxLine } from "../editor/content";
+import { dropInteractionOverrides, INTERACTION_SHEET } from "../editor/safety/interactionOverrides.ts";
 import { MEALS, newDietItem } from "../editor/sections/dietChart/model.ts";
 import { isTopical, joinSlots, parseDuration, parseSlots, timesDailyBn } from "../editor/sections/medicine/dose.ts";
 import { normalizeForm, unitForForm } from "../editor/sections/medicine/forms.ts";
@@ -134,6 +135,7 @@ export function groupItems(content: GroupContent): GroupItem[] {
     items.forEach((it, i) => out.push({ ref: `custom.${id}:${i}`, key: "custom", text: `${id}: ${it.label}`, sectionLabel: SECTION_LABEL.custom }));
   }
   for (const id of Object.keys(content.specialty ?? {})) {
+    if (id === INTERACTION_SHEET) continue;
     out.push({ ref: `specialty.${id}`, key: "specialty", text: `${id} sheet`, sectionLabel: SECTION_LABEL.specialty });
   }
   return out;
@@ -188,6 +190,7 @@ function withoutPatientData(c: RxContentV2): RxContentV2 {
   }
   // A reason to override a safety alert was given for this patient only.
   for (const l of out.rx) delete l.allergyOverride;
+  dropInteractionOverrides(out);
   for (const f of SPECIALTY_FORMS) delete out.specialty?.[f.id];
   return out;
 }
@@ -349,6 +352,7 @@ function clearFor(c: RxContentV2, replace: GroupSection) {
     else (c[key] as unknown[]) = [];
   }
   if (replace === "all" || replace === "fu") c.fu = null;
+  if (replace === "all" || replace === "rx") dropInteractionOverrides(c);
 }
 
 /**
@@ -413,6 +417,7 @@ export function applyGroup(base: RxContentV2, add: GroupContent, opts: { replace
     }
   }
   for (const [id, sheet] of Object.entries(add.specialty ?? {})) {
+    if (id === INTERACTION_SHEET) continue;
     const target = ((c.specialty ??= {})[id] ??= {});
     for (const [f, v] of Object.entries(sheet)) {
       if (v && (replacing("specialty") || !target[f])) {

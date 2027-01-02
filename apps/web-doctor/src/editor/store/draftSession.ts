@@ -8,6 +8,7 @@
 import type { Patient } from "../../api/types";
 import { stableJson, type Draft, type DraftChange, type DraftStore } from "../../doctorData/draftStore.ts";
 import type { RxContentV2 } from "../content";
+import type { SaveHold } from "../visit/saveFlight";
 import type { SavedRx } from "./VisitStore";
 
 export const AUTOSAVE_MS = 800;
@@ -37,6 +38,23 @@ export type SessionDeps = {
 
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+type Hold = {
+  store: DraftStore;
+  owner: DraftSession;
+  pad: number;
+  patient: Patient;
+  content: RxContentV2;
+  key: string;
+  previous: SavedRx | null;
+  draftId: string | null;
+  /** The doctor threw this writing away while it was being saved. */
+  dropped: boolean;
+};
+
+/** Saves on their way, and the editors open now: a save outlives the editor it started in. */
+const holds = new Set<Hold>();
+const live = new Set<DraftSession>();
+
 export class DraftSession {
   private deps: SessionDeps;
   private patient: Patient | null = null;
@@ -53,6 +71,8 @@ export class DraftSession {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private unsub: (() => void) | null = null;
   private copied = false;
+  private closed = false;
+  private pressed: { padId: number; draftId: string | null } | null = null;
 
   constructor(deps: SessionDeps) {
     this.deps = deps;
@@ -61,10 +81,125 @@ export class DraftSession {
   listen() {
     this.unsub?.();
     this.unsub = this.deps.store.onRemote((c) => this.remote(c));
+    this.closed = false;
+    live.add(this);
     return () => {
       this.unsub?.();
       this.unsub = null;
+      live.delete(this);
     };
+  }
+
+  /** The editor is going away: keep what is written. */
+  close() {
+    this.flush(true);
+    this.closed = true;
+  }
+
+  private get here(): Hold | undefined {
+    for (const h of holds) if (h.owner === this && h.pad === this.padGen) return h;
+    return undefined;
+  }
+
+  /** True while the prescription on this pad is being saved. */
+  get saving() {
+    return !!this.here;
+  }
+
+  private track(id: string) {
+    const h = this.here;
+    if (h) h.draftId = id;
+    if (this.pressed?.padId === this.padGen) this.pressed.draftId = id;
+  }
+
+  get isClosed() {
+    return this.closed;
+  }
+
+  /** Where the pad stands when Save is pressed, before any question is asked. */
+  spot() {
+    const spot = { padId: this.padGen, draftId: this.active?.id ?? null, previous: this.deps.saved.get() };
+    this.pressed = spot;
+    return spot;
+  }
+
+  /**
+   * A save of `content` starts. The writing is kept as a draft at once, so it
+   * is safe wherever the doctor goes, and is cleared once the save succeeds.
+   */
+  hold(content: RxContentV2, patient: Patient, spot = this.spot()): SaveHold {
+    const { store } = this.deps;
+    if (this.pressed === spot) this.pressed = null;
+    const h: Hold = { store, owner: this, pad: spot.padId, patient: copy(patient), content: copy(content), key: stableJson(content), previous: spot.previous, draftId: spot.draftId, dropped: false };
+    holds.add(h);
+    if (spot.padId !== this.padGen || this.closed) {
+      // Left during the questions before saving.
+      h.draftId ??= store.forPatient(patient.id).find((d) => stableJson(d.content) === h.key)?.id ?? null;
+    } else if (this.patient && store.isReady) {
+      h.draftId = null;
+      this.cancel();
+      if (!this.active || this.key() !== this.quiet) this.write(false);
+      else this.track(this.active.id);
+    }
+    const left = () => this.closed || this.padGen !== h.pad;
+    return {
+      left,
+      away: left,
+      done: (saved) => {
+        holds.delete(h);
+        if (!left()) {
+          this.deps.saved.set(saved);
+          this.signed();
+        } else this.finishAway(h, saved);
+      },
+      failed: () => {
+        holds.delete(h);
+        if (!left()) return this.flush(true);
+        if (h.draftId && store.get(h.draftId)) {
+          store.upload();
+          return true;
+        }
+        if (h.dropped) return false;
+        const { draft } = store.put(null, { patient: h.patient, content: h.content, saved: h.previous }, { now: true });
+        for (const s of this.others(h)) {
+          if (s.checking) continue;
+          s.offers = [draft, ...s.offers];
+          s.view();
+        }
+        return true;
+      },
+    };
+  }
+
+  private others(h: Hold) {
+    return [...new Set([this, ...live])].filter((s) => s.deps.store === h.store && !s.closed && s.patient?.id === h.patient.id);
+  }
+
+  /** A save succeeded after the doctor left its pad. Newer writing stays, linked to what was saved. */
+  private finishAway(h: Hold, saved: SavedRx) {
+    const { store } = h;
+    if (!h.draftId) return;
+    const id = h.draftId;
+    const open = this.others(h);
+    for (const s of open) if (s.active?.id === id && s.edited) s.flush();
+    const d = store.get(id);
+    if (!d) return;
+    const same = stableJson(d.content) === h.key;
+    const next = same ? null : store.put(id, { patient: d.patient, content: d.content, saved, kept: d.kept }, { expect: d.version, now: true }).draft;
+    if (same) void store.remove(id, d.version);
+    for (const s of open) {
+      if (s.active?.id === id) {
+        s.deps.saved.set(copy(saved));
+        if (next) s.active = { id: next.id, version: next.version };
+        else {
+          s.active = null;
+          s.kept = false;
+          s.quiet = null;
+        }
+      }
+      s.offers = next ? s.offers.map((o) => (o.id === id ? next : o)) : s.offers.filter((o) => o.id !== id);
+      s.view();
+    }
   }
 
   /** Changes whenever the pad is given over to another visit or prescription. */
@@ -163,6 +298,7 @@ export class DraftSession {
     this.kept = !!d.kept;
     this.deps.saved.set(d.saved ? copy(d.saved) : null);
     this.quiet = this.key();
+    this.track(d.id);
   }
 
   private load(d: Draft) {
@@ -194,6 +330,7 @@ export class DraftSession {
       { expect: this.active?.version, now },
     );
     this.active = { id: res.draft.id, version: res.draft.version };
+    this.track(res.draft.id);
     this.kept = !!res.draft.kept;
     this.quiet = stableJson(content);
     this.view();
@@ -235,7 +372,8 @@ export class DraftSession {
 
   /** New prescription: a draft saved with Save draft stays, other writing on the pad goes. */
   abandon() {
-    if (this.kept) this.flush(true);
+    // A save on its way may still fail: its draft stays until the answer is in.
+    if (this.kept || this.here) this.flush(true);
     else if (this.active) void this.deps.store.remove(this.active.id, this.active.version);
     this.deps.store.upload();
     this.reset(null);
@@ -244,6 +382,7 @@ export class DraftSession {
   /** The pad was emptied on purpose. */
   blank() {
     this.cancel();
+    this.dropHold();
     this.padGen++;
     if (this.active && !this.kept) void this.deps.store.remove(this.active.id, this.active.version);
     this.active = null;
@@ -253,9 +392,16 @@ export class DraftSession {
     this.view();
   }
 
+  private dropHold() {
+    const h = this.here;
+    if (h) h.dropped = true;
+  }
+
   /** A past prescription was copied over the pad. */
   replaced() {
     this.cancel();
+    this.dropHold();
+    this.padGen++;
     if (this.active) {
       const d = this.deps.store.get(this.active.id);
       if (this.kept && d) this.offers = [d, ...this.offers.filter((o) => o.id !== d.id)];
@@ -277,6 +423,7 @@ export class DraftSession {
     let parked: Draft | null = null;
     if (opts.dropCurrent) {
       this.cancel();
+      if (this.active?.id !== id) this.dropHold();
       if (this.active && this.active.id !== id && !this.kept) void this.deps.store.remove(this.active.id, this.active.version);
     } else if (this.active?.id !== id && this.flush(true) && this.active) {
       parked = this.deps.store.get(this.active.id);
@@ -341,7 +488,7 @@ export class DraftSession {
     this.copied = false;
     this.view();
     // Writing added while the save was on its way still needs autosaving.
-    if (pending && this.unsaved()) this.touch();
+    if (pending || this.unsaved()) this.touch();
   }
 
   private remote(changes: DraftChange[]) {

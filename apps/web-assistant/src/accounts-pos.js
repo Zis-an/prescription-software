@@ -2,6 +2,7 @@
 
 import { printSlip, readyPrinter } from "../../shared/pos-printer.mjs";
 import { loadDesign, storedReceiptLines } from "../../shared/receipt.mjs";
+import { parseFee, tillFee } from "./desk-rules.js";
 import { mountPrinterSetup } from "./printer-setup.js";
 
 function isElectronShell() {
@@ -10,6 +11,12 @@ function isElectronShell() {
 
 function money(n) {
   return `৳${Number(n || 0).toLocaleString("en-BD")}`;
+}
+
+/** Cash handed over may be more than the largest fee. */
+function parseCash(raw) {
+  const text = String(raw ?? "").trim();
+  return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null;
 }
 
 function esc(value) {
@@ -48,10 +55,10 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
   };
 
   function paintChange() {
-    const fee = Number(els.fee?.value);
-    const tendered = Number(els.tendered?.value);
+    const fee = parseFee(els.fee?.value);
+    const tendered = parseCash(els.tendered?.value);
     if (!els.change) return;
-    if (!Number.isFinite(fee) || !Number.isFinite(tendered) || tendered < fee) {
+    if (fee === null || tendered === null || tendered < fee) {
       els.change.textContent = "—";
       return;
     }
@@ -68,13 +75,13 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
   /** `keep`: the same unpaid visit after a background reload, so amounts typed by hand stay. */
   function pick(row, keep = false) {
     const before = state.picked;
-    const usual = String(before?.feeBdt ?? 0);
+    const usual = tillFee(before);
     const typedFee = keep && els.fee && els.fee.value !== usual ? els.fee.value : null;
     const typedCash = keep && els.tendered && els.tendered.value !== usual ? els.tendered.value : null;
     state.picked = row;
     if (els.patient) els.patient.textContent = row ? `#${row.serial} · ${row.patient.name}` : t(getLocale(), "posPick");
-    if (els.fee) els.fee.value = typedFee ?? String(row?.feeBdt ?? 0);
-    if (els.tendered) els.tendered.value = typedCash ?? (row && !row.paid ? String(row.feeBdt ?? 0) : "");
+    if (els.fee) els.fee.value = typedFee ?? tillFee(row);
+    if (els.tendered) els.tendered.value = typedCash ?? (row && !row.paid ? tillFee(row) : "");
     paintButtons();
     if (els.collect) {
       els.collect.textContent = row?.paid
@@ -189,14 +196,20 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
   els.collect?.addEventListener("click", async () => {
     const chamberId = getChamberId();
     if (!chamberId || !state.picked || state.busy) return;
+    const feeBdt = parseFee(els.fee.value);
+    const tenderedBdt = parseCash(els.tendered.value);
+    if (feeBdt === null || tenderedBdt === null) {
+      alert(t(getLocale(), feeBdt === null ? "feeWrong" : "cashWrong"));
+      (feeBdt === null ? els.fee : els.tendered).focus();
+      return;
+    }
     // Read at the click: connecting the printer can take a while.
     const body = {
       chamberId,
       queueItemId: state.picked.queueItemId,
       doctorId: state.doctorId || undefined,
-      // An empty field is not a fee of 0: the server takes the visit's own.
-      feeBdt: els.fee.value.trim() === "" ? undefined : Number(els.fee.value),
-      tenderedBdt: Number(els.tendered.value),
+      feeBdt,
+      tenderedBdt,
     };
     state.busy = true;
     paintButtons();

@@ -7,6 +7,7 @@ import { mountSectionTips } from "./section-tip.js";
 import { enableVoiceFields, teachNameFix } from "./voice-field.js";
 import { mountAssistantAccounts } from "./accounts-pos.js";
 import { createFilesDialog } from "./attachments.js";
+import { deskRefusal, parseFee, tokenRole } from "./desk-rules.js";
 import { dragQueue } from "./queue-drag.js";
 import { connectRealtime, isLive } from "./realtime.js";
 import { createSession } from "../../shared/session.mjs";
@@ -88,6 +89,10 @@ function applyOrgLocks() {
       orgPublic.features.queue === false
         ? "Queue intake locked by Super Admin"
         : "";
+  }
+  // Clinics without visit fees may queue patients without one.
+  for (const feeInput of document.querySelectorAll('form input[name="feeBdt"]')) {
+    feeInput.required = orgPublic.features.visitFees !== false;
   }
   document.querySelectorAll(".voice-mic").forEach((btn) => {
     btn.hidden = orgPublic.features.dictation === false;
@@ -221,6 +226,10 @@ function showLoggedOut() {
   document.getElementById("queue-body").innerHTML = "";
   document.getElementById("patient").innerHTML = "";
   document.getElementById("chamber").innerHTML = "";
+  for (const feeInput of document.querySelectorAll('form input[name="feeBdt"]')) {
+    feeInput.value = "";
+    delete feeInput.dataset.usual;
+  }
   void loadOrgPublic();
   document.getElementById("login").hidden = false;
   document.getElementById("desk").hidden = true;
@@ -240,14 +249,30 @@ function logout() {
   }
 }
 
+function showRefusal(key) {
+  showLoggedOut();
+  const err = document.getElementById("login-error");
+  err.textContent = t(uiLocale, key);
+  err.hidden = false;
+}
+
 async function boot() {
   if (!session.token()) return;
+  const claimed = tokenRole(session.token());
+  if (claimed && deskRefusal(claimed)) {
+    session.logout();
+    showRefusal(deskRefusal(claimed));
+    return;
+  }
   try {
-    me = await api("/auth/me");
-    if (!["ASSISTANT", "ADMIN", "SUPER_ADMIN", "DOCTOR"].includes(me.role)) {
+    const user = await api("/auth/me");
+    const refusal = deskRefusal(user?.role);
+    if (refusal) {
       session.logout();
-      throw new Error("Assistant access required");
+      showRefusal(refusal);
+      return;
     }
+    me = user;
     document.getElementById("login").hidden = true;
     document.getElementById("desk").hidden = false;
     document.getElementById("who").textContent = `${me.fullName} · ${me.role}`;
@@ -310,6 +335,17 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       credentials: "include",
       body: JSON.stringify({ email: fd.get("email"), password: fd.get("password"), ...session.loginFields() }),
     });
+    const refusal = deskRefusal(data?.user?.role ?? tokenRole(data?.accessToken));
+    if (refusal) {
+      // Never kept here: the server is only told to end it.
+      void fetch(`${apiBase()}/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${data?.accessToken || ""}` },
+        keepalive: true,
+      }).catch(() => {});
+      showRefusal(refusal);
+      return;
+    }
     await session.save(data);
     await boot();
   } catch (ex) {
@@ -366,13 +402,13 @@ let queueRows = [];
 /** The waiting serial that came with this patient's booking, if there is one. */
 const bookedRow = (patientId) => queueRows.find((r) => r.patientId === patientId && r.appointmentId && r.status === "waiting");
 
-/** A booked patient shows the fee agreed at booking; others get the form's usual fee. A fee typed by hand stays. */
+/** A booked patient shows the fee agreed at booking; others start empty. A fee typed by hand stays. */
 function showBookedFee() {
   const fee = document.querySelector('#add-form input[name="feeBdt"]');
   if (!fee) return;
   const row = bookedRow(document.getElementById("patient").value);
-  const usual = row ? String(row.feeBdt ?? "") : fee.defaultValue;
-  if (fee.value === (fee.dataset.usual ?? fee.defaultValue)) fee.value = usual;
+  const usual = row ? String(row.feeBdt ?? "") : "";
+  if (fee.value === (fee.dataset.usual ?? "")) fee.value = usual;
   fee.dataset.usual = usual;
 }
 
@@ -541,6 +577,7 @@ function showCreated(created) {
   searching = false;
   patientAsk += 1;
   document.getElementById("patient").innerHTML = `<option value="${esc(created.id)}">${esc(created.name)} · ${esc(created.phone || "no phone")}</option>`;
+  showBookedFee();
   return fillPatients(created.name, created.id).catch(() => {});
 }
 
@@ -604,6 +641,13 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
         msg.textContent = "Pick a chamber first.";
         return;
       }
+      const rawFee = String(fd.get("feeBdt") ?? "").trim();
+      const fee = parseFee(rawFee);
+      if (fee === null && !(rawFee === "" && !form.elements.feeBdt.validity.badInput && orgPublic.features.visitFees === false)) {
+        msg.textContent = t(loadLocale(), "feeWrong");
+        form.elements.feeBdt.focus();
+        return;
+      }
       const created = await api("/patients", {
         method: "POST",
         body: JSON.stringify({
@@ -624,6 +668,7 @@ document.getElementById("create-patient").addEventListener("submit", async (e) =
           body: JSON.stringify({
             chamberId,
             patientId: created.id,
+            feeBdt: fee ?? undefined,
           }),
         });
         msg.textContent = `Created ${created.name} · serial #${queued.serial} — on doctor queue now.`;
@@ -649,6 +694,16 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
   if (searching) return alert("Still searching for patients. Check the selected patient, then try again.");
   if (!patientId) return alert("Select a patient");
   const form = e.target;
+  const rawFee = String(fd.get("feeBdt") ?? "").trim();
+  const fee = parseFee(rawFee);
+  const noFee = rawFee === "" && !form.elements.feeBdt.validity.badInput && orgPublic.features.visitFees === false;
+  if (fee === null && !noFee) {
+    alert(t(uiLocale, "feeWrong"));
+    form.elements.feeBdt.focus();
+    return;
+  }
+  // Left as it was: the booking keeps its fee.
+  const keepBooked = bookedRow(patientId) && rawFee === form.elements.feeBdt.dataset.usual;
   await sendOnce("add-form", async () => {
     try {
       await api("/queue", {
@@ -656,14 +711,7 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
         body: JSON.stringify({
           chamberId,
           patientId,
-          feeBdt: (() => {
-            const raw = String(fd.get("feeBdt") ?? "").trim();
-            if (raw === "") return undefined;
-            // Left as it was: the booking keeps its fee.
-            if (bookedRow(patientId) && raw === form.elements.feeBdt.dataset.usual) return undefined;
-            const n = Number(raw);
-            return Number.isFinite(n) ? n : undefined;
-          })(),
+          feeBdt: fee === null || keepBooked ? undefined : fee,
           vitalsJson: {
             bp: fd.get("bp") || undefined,
             pulse: fd.get("pulse") || undefined,
@@ -672,7 +720,8 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
       });
       // Only the entry is cleared. Resetting the whole form would jump to the
       // first patient in the list, and the next entry or Files would go to them.
-      for (const name of ["feeBdt", "bp", "pulse"]) form.elements[name].value = form.elements[name].defaultValue;
+      for (const name of ["bp", "pulse"]) form.elements[name].value = form.elements[name].defaultValue;
+      form.elements.feeBdt.value = "";
       delete form.elements.feeBdt.dataset.usual;
       showBookedFee();
       await refreshQueue().catch(() => {});

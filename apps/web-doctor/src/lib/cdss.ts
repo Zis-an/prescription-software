@@ -1,7 +1,7 @@
 import type { Patient, RxLineDraft } from "../api/types";
-import { conditionFlags } from "./conditionFlags";
-import { repeatedIngredients } from "./ingredients";
-import { summarizeLabHints, type LabLike } from "./labHints";
+import { conditionFlags } from "./conditionFlags.ts";
+import { repeatedIngredients } from "./ingredients.ts";
+import { summarizeLabHints, type LabLike } from "./labHints.ts";
 
 export type CdssSeverity = "high" | "medium" | "info";
 
@@ -422,6 +422,24 @@ export function evaluateCdss(
 
   const rank: Record<CdssSeverity, number> = { high: 0, medium: 1, info: 2 };
   return out.sort((a, b) => rank[a.severity] - rank[b.severity] || a.message.localeCompare(b.message));
+}
+
+/** The two sides of each high-severity interaction rule above, by alert id. */
+const HIGH_PAIRS: Record<string, [RegExp, RegExp]> = {
+  "ddi-warfarin-nsaid": [WARFARIN_RE, new RegExp(`${NSAID_STRICT_RE.source}|\\baspirin\\b|\\basa\\b`, "i")],
+  "ddi-ace-k": [new RegExp(`${ACEI_RE.source}|${ARB_RE.source}`, "i"), K_SPARING_RE],
+  "ddi-ssri-tramadol": [SSRI_RE, TRAMADOL_RE],
+  "ddi-mtx-nsaid": [METHOTREXATE_RE, NSAID_STRICT_RE],
+};
+
+/** The pairs of lines behind a high-severity interaction alert. */
+export function interactionPairs(id: string, lines: RxLineDraft[]): [RxLineDraft, RxLineDraft][] {
+  const sides = HIGH_PAIRS[id];
+  if (!sides) return [];
+  const all = lineHay(lines);
+  const left = all.filter((h) => sides[0].test(h.hay));
+  const right = all.filter((h) => sides[1].test(h.hay));
+  return left.flatMap((a) => right.map((b): [RxLineDraft, RxLineDraft] => [a.line, b.line]));
 }
 
 /** String messages for callers that only need text (high/medium block sign). */

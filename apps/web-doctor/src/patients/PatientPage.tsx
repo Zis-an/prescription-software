@@ -112,7 +112,7 @@ function Chart({ id }: { id: string }) {
 
   const p = chart.patient;
   const write = (repeat: ChartPrescription | null) => {
-    handOff({ patient: p, repeat: repeat ? contentFromPast(repeat) : null });
+    handOff({ patient: p, repeat: repeat ? contentFromPast(repeat, undefined, p.id) : null });
     navigate("/rx-editor");
   };
 

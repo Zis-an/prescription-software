@@ -46,6 +46,12 @@ export interface LocalOutboxItem {
   createdAt: string;
 }
 
+/** How an isolated payment window ended. "closed": the customer closed it; "busy": one is already open. */
+export interface PaymentResult {
+  pay: "success" | "fail" | "cancel" | "review" | "closed" | "busy" | "error";
+  tran: string;
+}
+
 /** API exposed to the renderer via contextBridge */
 export interface ClinicalOSDesktopApi {
   getAppInfo: () => Promise<AppInfo>;
@@ -59,6 +65,8 @@ export interface ClinicalOSDesktopApi {
   /** Save the calling window as a PDF (patient desktop download). */
   savePdf: (options?: SavePdfOptions) => Promise<SavePdfResult>;
   openExternal: (url: string) => Promise<void>;
+  /** Store panel only: pays in a separate window without this bridge. */
+  openPayment: (url: string, tranId?: string) => Promise<PaymentResult>;
   /** Encrypted SQLite (AES-GCM at rest) under getDataPath()/db */
   localDbGet: (key: string) => Promise<string | null>;
   localDbSet: (key: string, value: string) => Promise<void>;

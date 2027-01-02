@@ -371,7 +371,7 @@ const FindPatient = observer(function FindPatient({ solo, onNew }: { solo: boole
       void restart(past);
       return;
     }
-    visit.startFrom(past ? { patientId: p.id, content: contentFromPast(past) } : null);
+    visit.startFrom(past ? { patientId: p.id, content: contentFromPast(past, undefined, p.id) } : null);
     const onQueue = queue.find((r) => r.patientId === p.id || r.patient?.id === p.id);
     if (onQueue?.patient) {
       selectPatient(onQueue.patient, onQueue);

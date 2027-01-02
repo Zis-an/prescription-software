@@ -195,7 +195,7 @@
         grid-template-columns: minmax(220px, 1fr) auto;
       }
       .row-register {
-        grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+        grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
       }
       .row-queue {
         grid-template-columns: minmax(160px, 1.3fr) minmax(180px, 1.4fr) repeat(3, minmax(90px, 0.7fr)) auto;
@@ -405,6 +405,7 @@
                 <option value="others" data-i18n="sexOthers">Others</option>
               </select>
             </label>
+            <label class="field"><span data-i18n="fee">Fee (BDT)</span><input name="feeBdt" type="number" min="0" max="1000000" step="1" inputmode="numeric" required autocomplete="off" placeholder="Enter fee" data-i18n="feeHint" data-i18n-placeholder /></label>
             <div class="field-action">
               <span data-i18n="action">Action</span>
               <button type="button" id="save-name-spelling" class="secondary" data-i18n="saveSpelling" title="Remember mic misspelling → your corrected Name">Save spelling</button>
@@ -421,7 +422,7 @@
               <span data-i18n="patient">Patient</span>
               <select id="patient" required></select>
             </label>
-            <label class="field"><span data-i18n="fee">Fee (BDT)</span><input name="feeBdt" type="number" value="800" /></label>
+            <label class="field"><span data-i18n="fee">Fee (BDT)</span><input name="feeBdt" type="number" min="0" max="1000000" step="1" inputmode="numeric" required autocomplete="off" placeholder="Enter fee" data-i18n="feeHint" data-i18n-placeholder /></label>
             <label class="field"><span data-i18n="bp">BP</span><input name="bp" placeholder="120/80" /></label>
             <label class="field"><span data-i18n="pulse">Pulse</span><input name="pulse" placeholder="78" /></label>
             <div class="field-action">
@@ -451,7 +452,7 @@
           </table>
           <div class="row" style="margin-top:12px">
             <div class="field"><span data-i18n="patient">Patient</span><strong id="pos-patient">—</strong></div>
-            <label class="field"><span data-i18n="posFee">Visit fee (BDT)</span><input id="pos-fee" type="number" min="0" step="1" /></label>
+            <label class="field"><span data-i18n="posFee">Visit fee (BDT)</span><input id="pos-fee" type="number" min="0" max="1000000" step="1" inputmode="numeric" required autocomplete="off" placeholder="Enter fee" data-i18n="feeHint" data-i18n-placeholder /></label>
             <label class="field"><span data-i18n="posTendered">Cash received (BDT)</span><input id="pos-tendered" type="number" min="0" step="1" /></label>
             <div class="field"><span data-i18n="posChange">Change to patient</span><strong id="pos-change">—</strong></div>
             <div class="field-action"><span>Action</span><button type="button" id="pos-collect" data-i18n="posCollect">Collect and print invoice</button></div>

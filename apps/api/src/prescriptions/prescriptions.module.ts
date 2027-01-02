@@ -264,6 +264,7 @@ class PrescriptionsController {
         prescriptionId: rx.id,
         signedAt: rx.signedAt ?? new Date(),
         dates: [legacy?.followUpDate, dto.followUpDate],
+        previousId: dto.previousId,
       });
     } catch (e) {
       console.error("follow-up appointment failed", rx.id, e);

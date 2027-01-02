@@ -19,6 +19,7 @@ import {
   localDbSetOutbox,
 } from "./local-db";
 import { ensureDataDirs, resolveUiRoot } from "./paths";
+import { payFromStore } from "./window";
 import { getSessionToken, setSessionToken } from "./session-token";
 import { ensureLocalLlm, getLocalLlmStatus, localLlmAsk } from "./llm-local";
 import { dictateOnceDesktop, localDictateStatus, stopDesktopDictate } from "./speech";
@@ -139,6 +140,11 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null, entry
       throw new Error("Only http(s) URLs are allowed");
     }
     await shell.openExternal(url);
+  });
+
+  ipcMain.handle(IpcChannels.OPEN_PAYMENT, (event, url: unknown, tranId: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error("Payment is only available in the store");
+    return payFromStore(event.sender, url, tranId);
   });
 
   ipcMain.handle(IpcChannels.LOCAL_DB_GET, async (_event, key: string) => {

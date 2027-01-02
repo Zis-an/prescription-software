@@ -925,6 +925,7 @@ class SyncController {
               prescriptionId: signed.id,
               signedAt: signed.signedAt ?? new Date(),
               dates: [legacy?.followUpDate, p.followUpDate],
+              previousId: previousId || undefined,
             })
             .catch((e) => console.error("follow-up appointment failed", signed.id, e));
         }

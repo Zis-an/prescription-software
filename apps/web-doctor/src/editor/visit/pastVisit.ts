@@ -1,13 +1,14 @@
 import { ageText } from "../../../../shared/age.mjs";
 import type { Patient, Prescription, QueueRow } from "../../api/types";
-import { emptyContent, upgradeContent, type RxContentV2, type RxLine } from "../content";
+import { emptyContent, upgradeContent, type RxContentV2, type RxLine } from "../content.ts";
 import type { VitalKey } from "../sections";
-import { normalizeForm } from "../sections/medicine/model";
-import { dropVisitFields } from "../sections/specialties/forms";
-import { timingFromWords } from "../sections/medicine/timing";
-import { todayIso } from "../sections/shared/padFormat";
-import { followUpFromPast } from "./pastFollowUp";
-import { pastDuration } from "./pastLine";
+import { normalizeForm } from "../sections/medicine/forms.ts";
+import { overridesFor } from "../safety/interactionOverrides.ts";
+import { dropVisitFields } from "../sections/specialties/forms/index.ts";
+import { timingFromWords } from "../sections/medicine/timing.ts";
+import { todayIso } from "../sections/shared/padFormat.ts";
+import { followUpFromPast } from "./pastFollowUp.ts";
+import { pastDuration } from "./pastLine.ts";
 
 const split = (s: string) =>
   s
@@ -25,9 +26,10 @@ function splitForm(brand: string): { form: string; brand: string } {
  * A new prescription from a past one, for "Repeat last visit". Content saved
  * by the new editor is copied as is; older prescriptions are read from their
  * text fields, and what they did not record stays empty for the doctor to
- * fill. The follow-up keeps its day count from today.
+ * fill. The follow-up keeps its day count from today. Reasons given to override
+ * safety alerts stay for the same patient and go when `forPatientId` is another.
  */
-export function contentFromPast(rx: Prescription, today = todayIso()): RxContentV2 {
+export function contentFromPast(rx: Prescription, today = todayIso(), forPatientId?: string): RxContentV2 {
   const c = rx.content as Partial<RxContentV2> | undefined;
   if (c && c.schemaVersion === 2) {
     const base = emptyContent();
@@ -45,7 +47,7 @@ export function contentFromPast(rx: Prescription, today = todayIso()): RxContent
     out.vax = [];
     // Highlights were made for that one paper.
     for (const list of [out.cc, out.hx, out.oe.findings, out.inv, out.dx, out.rx, out.plan, out.physio, out.diet, out.adv]) list.forEach((it) => delete it.hl);
-    return out;
+    return overridesFor(out, rx.patient?.id || (rx.patientId === "undefined" ? "" : rx.patientId), forPatientId);
   }
   const out = emptyContent();
   out.cc = split(rx.chiefComplaint).map((label) => ({ label }));

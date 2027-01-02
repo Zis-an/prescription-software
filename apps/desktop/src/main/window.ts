@@ -8,6 +8,9 @@ import {
   resolveDoctorPage,
   resolvePanelLoadTarget,
 } from "./paths";
+import { isGatewayHost } from "./payment-rules";
+import { openPayment } from "./payment-window";
+import type { PaymentResult } from "../shared/types";
 import { resolveApiBase } from "./resolve-api-base";
 
 export interface CreateWindowOptions {
@@ -51,10 +54,10 @@ function openOutside(url: string): void {
  * Pages in these windows get the desktop bridge (session token, local DB), so only
  * the app's own pages may load in them. Other links open in the system browser.
  */
-function guardNavigation(contents: WebContents, homes: string[], allowOutside = false): void {
+function trustCheck(homes: string[]): (raw: string) => boolean {
   const roots = homes.map(parseUrl).filter((u): u is URL => !!u);
   const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
-  const trusted = (raw: string): boolean => {
+  return (raw: string): boolean => {
     const u = parseUrl(raw);
     if (!u) return false;
     return roots.some((home) => {
@@ -69,18 +72,26 @@ function guardNavigation(contents: WebContents, homes: string[], allowOutside = 
       }
     });
   };
+}
+
+function guardNavigation(contents: WebContents, homes: string[], leave: (url: string) => void = openOutside): void {
+  const trusted = trustCheck(homes);
   const guard = (wc: WebContents) => {
     wc.setWindowOpenHandler(({ url }) => {
       // The waiting-room screen opens blank first, then goes to its own page.
       if (!url || url === "about:blank" || trusted(url)) return { action: "allow" };
-      openOutside(url);
+      leave(url);
       return { action: "deny" };
     });
     wc.on("will-navigate", (event, url) => {
       if (trusted(url)) return;
-      if (allowOutside && /^https?:/i.test(url)) return;
       event.preventDefault();
-      openOutside(url);
+      leave(url);
+    });
+    wc.on("will-redirect", (event) => {
+      if (!event.isMainFrame || trusted(event.url)) return;
+      event.preventDefault();
+      leave(event.url);
     });
     wc.on("did-create-window", (child) => guard(child.webContents));
   };
@@ -266,8 +277,24 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
   panelWindows.set(kind, win);
 
   const target = resolvePanelLoadTarget(kind);
-  // The store pays through the gateway's own pages inside this window.
-  guardNavigation(win.webContents, [homeOf(target)], kind === "store");
+  const home = homeOf(target);
+  if (kind === "store") {
+    storeTrust = trustCheck([home]);
+    // A store build from before openPayment still navigates to the gateway.
+    guardNavigation(win.webContents, [home], (url) => {
+      if (!isGatewayHost(url)) return openOutside(url);
+      openPayment(win, url)
+        .then(({ pay, tran }) => {
+          if (win.isDestroyed() || ["closed", "busy", "error"].includes(pay)) return;
+          const back = new URL(home);
+          back.search = new URLSearchParams({ pay, tran }).toString();
+          return win.loadURL(back.href);
+        })
+        .catch((err) => console.warn("[payment] failed", err));
+    });
+  } else {
+    guardNavigation(win.webContents, [home]);
+  }
   try {
     if (target.type === "file") {
       await win.loadFile(target.target);
@@ -288,6 +315,17 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
   }
 
   return win;
+}
+
+let storeTrust: (raw: string) => boolean = () => false;
+
+/** Only the store panel's own page may start a payment. */
+export function payFromStore(sender: WebContents, url: unknown, tranId: unknown): Promise<PaymentResult> {
+  const store = panelWindows.get("store");
+  if (!store || store.isDestroyed() || store.webContents !== sender || !storeTrust(sender.getURL())) {
+    return Promise.reject(new Error("Payment is only available in the store"));
+  }
+  return openPayment(store, url, tranId);
 }
 
 export function getPanelWindows(): BrowserWindow[] {

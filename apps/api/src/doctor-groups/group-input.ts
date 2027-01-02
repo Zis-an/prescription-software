@@ -43,6 +43,7 @@ export type CleanGroup = { id: string; section: GroupSection; name: string; cont
  * in the doctor app's `SPECIALTY_FORMS`), chosen teeth and planned dates.
  */
 export const PATIENT_FORMS = [
+  "rx-interaction-overrides",
   "ent-exam",
   "gyne-exam",
   "gyne-history",

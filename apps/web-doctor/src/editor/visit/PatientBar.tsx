@@ -16,6 +16,7 @@ import {
 import { askedLastTime } from "../sections/investigation/Editor/AskedLastTime";
 import { useEditor } from "../store/context";
 import { useVisitActions } from "./actions";
+import { canRepeatLast } from "./repeat";
 import { LongTermButton } from "./LongTerm";
 import { patientFacts, shortDate } from "./pastVisit";
 
@@ -121,11 +122,11 @@ export const PatientBar = observer(function PatientBar() {
   );
 });
 
-/** Copies the last visit's prescription, for a patient who has one. */
+/** Copies the last visit's prescription, for a patient who has one, until this visit is saved. */
 export const RepeatLastButton = observer(function RepeatLastButton() {
   const { visit, doc } = useEditor();
   const { repeatLast } = useVisitActions();
-  if (!visit.patient || !visit.lastVisit) return null;
+  if (!canRepeatLast(visit)) return null;
   const run = async () => {
     const sure =
       doc.isEmpty ||
@@ -136,7 +137,7 @@ export const RepeatLastButton = observer(function RepeatLastButton() {
     if (sure) repeatLast();
   };
   return (
-    <button type="button" className="rxe-btn" onClick={() => void run()}>
+    <button type="button" className="rxe-btn" disabled={visit.busy === "save"} onClick={() => void run()}>
       Repeat last visit
     </button>
   );
