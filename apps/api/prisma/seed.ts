@@ -236,6 +236,8 @@ async function upsertUser(data: {
       role: data.role,
       passwordHash,
       bmdcNumber: data.bmdcNumber,
+      // Demo accounts go straight to the editor, without the first-login setup.
+      onboardedAt: new Date(),
       specialty: data.specialty || "general",
       clinicId: data.clinicId,
     },
