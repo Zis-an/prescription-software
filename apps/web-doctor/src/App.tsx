@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { FeatureGate } from "./components/FeatureGate";
 import { AuthProvider, useAuth } from "./lib/auth";
@@ -15,6 +15,9 @@ import { LoginPage } from "./pages/LoginPage";
 import { BillingPage } from "./pages/BillingPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { MyItemsPage } from "./my-items/MyItemsPage";
+import { OnboardingPage } from "./onboarding/OnboardingPage";
+import { needsOnboarding, ONBOARDING_PATH } from "./onboarding/model";
+import { wasShown } from "./onboarding/shown";
 import { ProfilePage } from "./pages/ProfilePage";
 import { RxEditorPage } from "./editor/RxEditorPage";
 import { PatientPage } from "./patients/PatientPage";
@@ -34,6 +37,7 @@ const PrintProfileEditorPage = lazy(() =>
 function RequireAuth({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth();
   const tr = useT();
+  const { pathname } = useLocation();
   if (loading) {
     return (
       <div className="login-panel">
@@ -42,6 +46,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
     );
   }
   if (!session) return <Navigate to="/login" replace />;
+  // A new doctor's first screen. It opens by itself once, so they can leave it and look around.
+  if (needsOnboarding(session.user) && pathname !== ONBOARDING_PATH && !wasShown(session.doctor.id)) return <Navigate to={ONBOARDING_PATH} replace />;
   return children;
 }
 
@@ -69,6 +75,7 @@ export default function App() {
                 {/* Classic workbench + Page Setting retired from nav; Print profiles owns paper layout. */}
                 <Route path="/workbench" element={<Navigate to="/rx-editor" replace />} />
                 <Route path="/page-setting" element={<Navigate to="/print-profiles" replace />} />
+                <Route path={ONBOARDING_PATH} element={<OnboardingPage />} />
                 <Route path="/patients" element={<PatientsPage />} />
                 <Route path="/patients/:id" element={<PatientPage />} />
                 <Route path="/queue" element={<FeatureGate feature="queue"><QueuePage /></FeatureGate>} />

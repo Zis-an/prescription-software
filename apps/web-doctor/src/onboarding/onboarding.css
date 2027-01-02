@@ -1,0 +1,318 @@
+/* First-login setup. Uses the app tokens from styles/app.css. */
+
+.ob {
+  display: grid;
+  gap: 14px;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.ob h1,
+.ob h2,
+.ob p {
+  margin: 0;
+}
+
+.ob h1 {
+  font-size: 1.3rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.ob h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ob-head,
+.ob-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ob-intro p {
+  flex: 1 1 380px;
+}
+
+.ob-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.ob-steps li.is-on,
+.ob-steps li.is-done {
+  border-color: var(--brand);
+  color: var(--ink);
+}
+
+.ob-steps li.is-on {
+  font-weight: 600;
+}
+
+.ob-steps span {
+  font-weight: 600;
+}
+
+.ob-card,
+.ob-section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px;
+}
+
+.ob form {
+  display: grid;
+  gap: 14px;
+}
+
+.ob-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ob-wide {
+  grid-column: 1 / -1;
+}
+
+.ob-error {
+  color: var(--danger);
+}
+
+.ob-print {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.ob-paper {
+  min-width: 0;
+  min-height: 300px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.ob-paper > .muted {
+  padding: 16px;
+}
+
+.ob-choices {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ob-choices legend {
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+
+.ob-choices label {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.ob-choices label.is-on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.ob-choices span {
+  display: grid;
+}
+
+.ob-choices small {
+  color: var(--muted);
+}
+
+.ob input[type="checkbox"],
+.ob input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--brand);
+}
+
+.ob-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.ob-col {
+  display: grid;
+  gap: 8px;
+}
+
+.ob-section {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.ob-section.is-off {
+  background: var(--surface-2);
+}
+
+.ob-section.is-off strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.ob-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ob-section label {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.ob-moves {
+  display: flex;
+  gap: 2px;
+}
+
+.ob-moves button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.ob-moves button:hover:not(:disabled) {
+  background: var(--brand-soft);
+}
+
+.ob-moves button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.ob-tpls {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.ob-tpls-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ob-tpls ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-tpls > ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.ob-tpls .ob-items {
+  flex-basis: 100%;
+  padding: 0 0 4px 24px;
+  color: var(--muted);
+}
+
+.ob-link {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.ob-link:hover {
+  text-decoration: underline;
+}
+
+.ob button:focus-visible,
+.ob input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.ob-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+@media (max-width: 760px) {
+  /* Room for the Support button in the corner. */
+  .ob-foot {
+    padding-right: 96px;
+  }
+
+  .ob-grid,
+  .ob-cols,
+  .ob-print {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ob-steps li:not(.is-on) {
+    font-size: 0;
+  }
+
+  .ob-steps li:not(.is-on) span {
+    font-size: var(--fs-ui);
+  }
+}
