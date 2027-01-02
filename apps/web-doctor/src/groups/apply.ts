@@ -14,6 +14,7 @@
  */
 
 import type { AdvItem, CcItem, DxItem, DietItem, FuContent, HxItem, InvItem, OeFinding, PhysioItem, PlanItem, RxContentV2, RxLine } from "../editor/content";
+import { dropInteractionOverrides, INTERACTION_SHEET } from "../editor/safety/interactionOverrides.ts";
 import { MEALS, newDietItem } from "../editor/sections/dietChart/model.ts";
 import { isTopical, joinSlots, parseDuration, parseSlots, timesDailyBn } from "../editor/sections/medicine/dose.ts";
 import { normalizeForm, unitForForm } from "../editor/sections/medicine/forms.ts";
@@ -134,6 +135,7 @@ export function groupItems(content: GroupContent): GroupItem[] {
     items.forEach((it, i) => out.push({ ref: `custom.${id}:${i}`, key: "custom", text: `${id}: ${it.label}`, sectionLabel: SECTION_LABEL.custom }));
   }
   for (const id of Object.keys(content.specialty ?? {})) {
+    if (id === INTERACTION_SHEET) continue;
     out.push({ ref: `specialty.${id}`, key: "specialty", text: `${id} sheet`, sectionLabel: SECTION_LABEL.specialty });
   }
   return out;
@@ -186,6 +188,9 @@ function withoutPatientData(c: RxContentV2): RxContentV2 {
     delete p.date;
     delete p.nextDate;
   }
+  // A reason to override a safety alert was given for this patient only.
+  for (const l of out.rx) delete l.allergyOverride;
+  dropInteractionOverrides(out);
   for (const f of SPECIALTY_FORMS) delete out.specialty?.[f.id];
   return out;
 }
@@ -347,6 +352,7 @@ function clearFor(c: RxContentV2, replace: GroupSection) {
     else (c[key] as unknown[]) = [];
   }
   if (replace === "all" || replace === "fu") c.fu = null;
+  if (replace === "all" || replace === "rx") dropInteractionOverrides(c);
 }
 
 /**
@@ -365,7 +371,16 @@ export function applyGroup(base: RxContentV2, add: GroupContent, opts: { replace
     const target = (key === "oe" ? c.oe.findings : c[key]) as unknown[];
     for (const it of items ?? []) {
       if (isDup(key, target, it)) continue;
-      target.push(clone(it));
+      const next = clone(it);
+      // Groups saved earlier may still carry one patient's override reason.
+      if (key === "rx") delete (next as RxLine).allergyOverride;
+      if (key === "diet") {
+        // One meal has one time: the one already on the chart stays.
+        const d = next as DietItem;
+        const there = c.diet.find((x) => x.meal === d.meal);
+        if (there) d.time = there.time;
+      }
+      target.push(next);
       added++;
     }
   }
@@ -402,6 +417,7 @@ export function applyGroup(base: RxContentV2, add: GroupContent, opts: { replace
     }
   }
   for (const [id, sheet] of Object.entries(add.specialty ?? {})) {
+    if (id === INTERACTION_SHEET) continue;
     const target = ((c.specialty ??= {})[id] ??= {});
     for (const [f, v] of Object.entries(sheet)) {
       if (v && (replacing("specialty") || !target[f])) {
@@ -485,7 +501,11 @@ export function removeGroup(base: RxContentV2, add: GroupContent, groupId?: stri
     const items = (key === "oe" ? add.oe?.findings : (add[key] as unknown[] | undefined)) ?? [];
     if (!items.length) continue;
     const list = (key === "oe" ? c.oe.findings : c[key]) as unknown[];
-    const kept = list.filter((it) => !isDup(key, items, it));
+    const kept = list.filter((it) => {
+      // This visit's report stays when the group only advised the test.
+      if (key === "inv" && (it as InvItem).mode === "report") return !isDup(key, items.filter((x) => (x as InvItem).mode === "report"), it);
+      return !isDup(key, items, it);
+    });
     removed += list.length - kept.length;
     if (key === "oe") c.oe.findings = kept as OeFinding[];
     else (c[key] as unknown[]) = kept;
@@ -499,6 +519,7 @@ export function removeGroup(base: RxContentV2, add: GroupContent, groupId?: stri
     }
     if (add.fu.days && fu.days === add.fu.days) {
       delete fu.days;
+      delete fu.date;
       removed++;
     }
     c.fu = orNoFu(fu);

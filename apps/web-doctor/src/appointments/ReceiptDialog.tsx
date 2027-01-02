@@ -130,6 +130,7 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
   const collect = async (e: FormEvent) => {
     e.preventDefault();
     if (!row || busy) return;
+    if (!fee) return setError("Enter the visit fee.");
     if (tenderedBdt < feeBdt) return setError("The cash received is less than the fee.");
     setBusy(true);
     setError("");
@@ -192,7 +193,7 @@ export function ReceiptDialog({ visit: a, chamberId, onClose, onPaid }: { visit:
             Close
           </button>
           <span className="q-tools">
-            {ready && (
+            {ready && (receipt || !a.receipt) && (
               <button type="button" className={receipt ? "btn" : "btn btn-secondary"} disabled={busy} onClick={() => void print()}>
                 {receipt ? (busy ? "Printing…" : "Print receipt") : "Print unpaid slip"}
               </button>

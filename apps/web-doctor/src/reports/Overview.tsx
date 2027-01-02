@@ -34,7 +34,12 @@ export function Overview({ chamberId }: { chamberId: string }) {
     setError("");
     request<Report>(`/reports/basic?unit=${unit}${chamberId ? `&chamberId=${encodeURIComponent(chamberId)}` : ""}`)
       .then((r) => live && setData(r))
-      .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load the report"));
+      .catch((e) => {
+        if (!live) return;
+        // Never another chamber's or period's figures under this choice.
+        setData(null);
+        setError(e instanceof Error ? e.message : "Could not load the report");
+      });
     return () => {
       live = false;
     };

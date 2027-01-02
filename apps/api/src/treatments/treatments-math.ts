@@ -39,5 +39,5 @@ const TOOTH = /^(?:UR|UL|LR|LL)[1-8A-E]$/;
 export const cleanTeeth = (teeth: readonly string[]) => [...new Set(teeth.filter((t) => TOOTH.test(t)))];
 
 /** "DT-20261231-1A2B-0007": the doctor's own running number, apart from visit fees (VF-). */
-export const receiptNo = (seq: number, day: string, doctorId: string) =>
-  `DT-${day.replace(/-/g, "")}-${doctorId.replace(/-/g, "").slice(0, 4).toUpperCase()}-${String(seq).padStart(4, "0")}`;
+export const receiptNo = (seq: number, day: string, doctorId: string, tagLength = 4) =>
+  `DT-${day.replace(/-/g, "")}-${doctorId.replace(/-/g, "").slice(0, tagLength).toUpperCase()}-${String(seq).padStart(4, "0")}`;

@@ -13,6 +13,7 @@ const api: ClinicalOSDesktopApi = {
   print: (options?: PrintOptions) => ipcRenderer.invoke(IpcChannels.PRINT, options),
   savePdf: (options?: SavePdfOptions) => ipcRenderer.invoke(IpcChannels.SAVE_PDF, options),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL, url),
+  openPayment: (url, tranId) => ipcRenderer.invoke(IpcChannels.OPEN_PAYMENT, url, tranId),
   localDbGet: (key: string) => ipcRenderer.invoke(IpcChannels.LOCAL_DB_GET, key),
   localDbSet: (key: string, value: string) =>
     ipcRenderer.invoke(IpcChannels.LOCAL_DB_SET, key, value),

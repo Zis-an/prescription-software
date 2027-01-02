@@ -100,6 +100,7 @@ export const NoteInput = observer(function NoteInput({
           setTyping(true);
           setCursor(-1);
         }}
+        data-save-on-blur
         onBlur={() => {
           save();
           close();

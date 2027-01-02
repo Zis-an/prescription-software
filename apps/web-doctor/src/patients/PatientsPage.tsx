@@ -77,7 +77,11 @@ export function PatientsPage() {
         })
         .catch((e) => {
           if (!live) return;
-          if (page === 1) setRows([]);
+          if (page === 1) {
+            setRows([]);
+            setTotal(0);
+            setMore(false);
+          }
           setError(e instanceof Error ? e.message : "Could not load patients");
         })
         .finally(() => live && setLoading(false));
@@ -281,7 +285,7 @@ export function PatientsPage() {
       )}
       {loading && rows.length === 0 && <p className="pt-muted">Loading…</p>}
       {more && (
-        <button type="button" className="btn btn-secondary pt-more" disabled={loading} onClick={() => setPage(page + 1)}>
+        <button type="button" className="btn btn-secondary pt-more" disabled={loading} onClick={() => (error && page > 1 ? setAttempt((n) => n + 1) : setPage(page + 1))}>
           {loading ? "Loading…" : "Show more"}
         </button>
       )}

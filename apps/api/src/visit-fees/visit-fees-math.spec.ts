@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { assertCollection, changeDue, invoiceNo, periodBounds, todayIso, weekStart } from "./visit-fees-math";
+import { assertCollection, changeDue, freeNumber, invoiceNo, periodBounds, todayIso, weekStart } from "./visit-fees-math";
 
 test("changeDue subtracts the visit fee from cash received", () => {
   assert.equal(changeDue(800, 1000), 200);
@@ -28,4 +28,11 @@ test("invoiceNo is unique-looking and padded", () => {
 test("todayIso is the Bangladesh clinic day", () => {
   assert.equal(todayIso(new Date("2026-12-16T17:59:00Z")), "2026-12-16");
   assert.equal(todayIso(new Date("2026-12-16T18:00:00Z")), "2026-12-17");
+});
+
+
+test("a number another doctor already has gets a longer tag", async () => {
+  const make = (n: number) => invoiceNo(1, "2026-12-21", "abcd1234-5678-4000-8000-000000000000", n);
+  assert.equal(await freeNumber(make, async () => null), "VF-20261221-ABCD-0001");
+  assert.equal(await freeNumber(make, async (no) => no === "VF-20261221-ABCD-0001"), "VF-20261221-ABCD1234-0001");
 });

@@ -229,8 +229,13 @@ export function DentalTab({ chart, doctorId, onCount }: { chart: PatientChart; d
           sheet={sheet}
           dentition={dentitionFor(p.ageYears)}
           onClose={() => setWork(null)}
-          onSave={async (w) => {
-            show(work.id ? await changeWork(work.id, w) : await addWork(p.id, crypto.randomUUID(), w));
+          onSave={async (w, newId, again) => {
+            if (work.id) show(await changeWork(work.id, w));
+            else {
+              const added = await addWork(p.id, newId, w);
+              // An earlier try may have been saved: keep what the dialog says now.
+              show(again ? await changeWork(newId, w) : added);
+            }
             setWork(null);
             usualWork().then(setUsual, () => {});
           }}

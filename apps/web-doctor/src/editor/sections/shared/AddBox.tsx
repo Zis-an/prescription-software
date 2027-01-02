@@ -146,7 +146,7 @@ export const AddBox = observer(function AddBox({
     } else if (notes && open && options.length && opensNotes(e)) {
       e.preventDefault();
       document.getElementById(listId)?.querySelector<HTMLElement>(".is-on .rxe-notebtn")?.click();
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       const pick = options[at];
       if (!open) setOpen(!!q);

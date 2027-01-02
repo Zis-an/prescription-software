@@ -1,5 +1,6 @@
 import { makeAutoObservable, toJS } from "mobx";
 import { applyGroup, removeGroup, type GroupContent, type GroupSection } from "../../groups/apply";
+import { INTERACTION_SHEET } from "../safety/interactionOverrides";
 import { formatSection } from "../format";
 import { emptyContent, upgradeContent, type CustomItem, type FuContent, type OeFinding, type RxContentV2 } from "../content";
 import { CORE_SECTIONS, getModule, getSection, type SectionKey, type VitalKey } from "../sections";
@@ -182,6 +183,12 @@ export class RxDocument {
     else delete sheet[fieldId];
     // An emptied sheet goes away, so the prescription does not count as written.
     if (!Object.keys(sheet).length) delete this.content.specialty[specialtyId];
+    if (specialtyId === INTERACTION_SHEET && !Object.keys(this.content.specialty).length) delete this.content.specialty;
+  }
+
+  /** Specialty sheets that hold writing: reasons for drug interactions are none by themselves. */
+  private get hasSheets(): boolean {
+    return Object.entries(this.content.specialty ?? {}).some(([id, s]) => id !== INTERACTION_SHEET && Object.keys(s).length);
   }
 
   replace(content: RxContentV2) {
@@ -238,7 +245,7 @@ export class RxDocument {
   get isEmpty(): boolean {
     const c = this.content;
     const custom = Object.values(c.custom ?? {}).some((l) => l.length);
-    const specialty = Object.values(c.specialty ?? {}).some((s) => Object.keys(s).length);
+    const specialty = this.hasSheets;
     return this.total === 0 && !custom && !specialty;
   }
 
@@ -251,7 +258,7 @@ export class RxDocument {
     const c = this.content;
     const vitalsOnly = this.total === 1 && c.oe.findings.length === 0 && Object.values(c.oe.vitals).some(Boolean);
     if (!vitalsOnly) return true;
-    return Object.values(c.custom ?? {}).some((l) => l.length) || Object.values(c.specialty ?? {}).some((s) => Object.keys(s).length);
+    return Object.values(c.custom ?? {}).some((l) => l.length) || this.hasSheets;
   }
 
   /** Plain snapshot for save, autosave and print. */

@@ -2,17 +2,9 @@ import { useState } from "react";
 import { DictationMic } from "../../../../components/DictationMic";
 import { useLocale } from "../../../../lib/i18n";
 import type { SectionEditorProps } from "../../types";
-import { newAdvice } from "../model";
+import { adviceLines, newAdvice } from "../model";
 
 const BANGLA = /[ঀ-৿]/;
-
-/** Dictated advice, one item per sentence ("।", ".", "?", "!" or a new line). */
-export function adviceLines(text: string): string[] {
-  return text
-    .split(/[\n।.?!]+/)
-    .map((s) => s.replace(/\s+/g, " ").trim())
-    .filter((s) => s.length > 1);
-}
 
 /**
  * Speak the advice (E-09): what is heard lands in a box to check and correct,

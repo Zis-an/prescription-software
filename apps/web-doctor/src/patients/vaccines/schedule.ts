@@ -172,7 +172,11 @@ export const outside = (p: Person, given: readonly Given[]) => {
 /** Next dates the doctor set for vaccines outside the courses, until a later dose is recorded. */
 export function nextOutside(p: Person, given: readonly Given[], today: string): Array<{ given: Given; due: string; state: "late" | "now" | "next" }> {
   const same = (a: Given, b: Given) => a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
-  return outside(p, given)
+  // The last dose of a course has no row after it to carry a date the doctor set.
+  const course = coursesFor(p, given);
+  const has = (g: Given, dose: number) => course.some((d) => d.code === g.code && d.dose === dose);
+  return given
+    .filter((g) => !has(g, (g.dose ?? 0) + 1) || !has(g, g.dose ?? 0))
     .filter((g) => g.nextOn && !given.some((o) => o.id !== g.id && same(o, g) && (o.givenOn ?? "") > (g.givenOn ?? "")))
     .map((g) => ({ given: g, due: g.nextOn!, state: g.nextOn! > today ? "next" : add(g.nextOn!, { days: GRACE }) < today ? "late" : "now" }));
 }
@@ -189,7 +193,7 @@ export function cardHtml(p: Person, who: Array<[string, string]>, given: readonl
   const cell = (t: string, tag = "td") => `<${tag} style="border:1px solid #999;padding:3px 6px;text-align:left">${t}</${tag}>`;
   const near = nearBirth(p) ? "about " : "";
   const line = (name: string, g: Given | undefined, due?: string) =>
-    `<tr>${[esc(name), g ? dmy(g.givenOn) || "Given, date not known" : "", esc([g?.brand, g?.batchNo && `Batch ${g.batchNo}`].filter(Boolean).join(", ")), g ? "" : due ? `${near}${dmy(due)}` : ""].map((t) => cell(t)).join("")}</tr>`;
+    `<tr>${[esc(name), g ? dmy(g.givenOn) || "Given, date not known" : "", esc([g?.brand, g?.batchNo && `Batch ${g.batchNo}`].filter(Boolean).join(", ")), g ? dmy(nextOf.get(g.id)) : due ? `${near}${dmy(due)}` : ""].map((t) => cell(t)).join("")}</tr>`;
   const nextOf = new Map(nextOutside(p, given, today).map((n) => [n.given.id, n.due]));
   const extra = outside(p, given).map((g) => {
     const next = nextOf.get(g.id);

@@ -364,7 +364,14 @@ export function mountVoiceAssistant(o) {
     if (r.listen && byVoice && !ui.panel.hidden) void listen();
   }
 
-  const press = (answer) => { byVoice = false; void turn({ press: { turn: last.turn, answer } }); };
+  let pressed = null;
+  // A second click would be answered "too late" and hide what the first one did.
+  const press = (answer) => {
+    if (pressed === last) return;
+    pressed = last;
+    byVoice = false;
+    void turn({ press: { turn: last.turn, answer } });
+  };
 
   async function teach(body, note) {
     try {
@@ -387,10 +394,12 @@ export function mountVoiceAssistant(o) {
       const inp = el("input", { type: "text", value: last.heard, "aria-label": "যা বলেছিলেন", maxlength: 400 });
       const f = el("form", {}, inp, el("button", { type: "submit", class: "pri" }, "ঠিক করুন"));
       f.style.width = "100%";
+      let sent = false;
       f.addEventListener("submit", async (e) => {
         e.preventDefault();
         const meant = inp.value.trim();
-        if (!meant || meant === last.heard) return;
+        if (sent || !meant || meant === last.heard) return;
+        sent = true;
         if (last.code !== "add_medicine" && last.code !== "add_rx_item" && last.code !== "remove_rx_item" && last.code !== "edit_rx_item") await post("/voice/teach", { heard: last.heard, meant }).catch(() => {});
         byVoice = false;
         void turn({ text: meant });

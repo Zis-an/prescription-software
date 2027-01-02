@@ -75,7 +75,16 @@ function persist(): void {
   if (!db || !key || !dbPath) return;
   const exported = Buffer.from(db.export());
   const sealed = encrypt(exported, key);
-  fs.writeFileSync(dbPath, sealed);
+  // Written beside and renamed, so a power cut never leaves half a database.
+  const tmp = `${dbPath}.tmp`;
+  fs.writeFileSync(tmp, sealed);
+  try {
+    fs.renameSync(tmp, dbPath);
+  } catch {
+    // Windows: a virus scanner may hold the file for a moment.
+    fs.writeFileSync(dbPath, sealed);
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 async function loadSqlJs(): Promise<SqlJsStatic> {

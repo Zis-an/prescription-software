@@ -58,7 +58,7 @@ const FRACTION: Record<string, number> = { "¼": 0.25, "⅓": 1 / 3, "½": 0.5, 
 const slotNumber = (s: string) => Number(s.replace(/[¼⅓½¾]/, "") || 0) + (FRACTION[s.slice(-1)] ?? 0);
 
 /** Units sold one by one. A bottle, tube or inhaler is not counted from the dose. */
-const COUNTED: Record<string, "whole" | "sum"> = { tablet: "sum", capsule: "sum", amp: "whole", vial: "whole" };
+const COUNTED: Record<string, "whole" | "sum"> = { tablet: "sum", capsule: "sum", tab: "sum", cap: "sum", amp: "whole", vial: "whole" };
 const DAYS = { d: 1, w: 7, m: 30 } as const;
 /** "Once a week", "every other day": the dose is not for each day. */
 const NOT_DAILY = /সপ্তাহ|মাসে|একদিন পর|এক দিন পর|দিন পর পর|দিন অন্তর|week|month|alternate|every other|every \d|fortnight/i;
@@ -93,7 +93,7 @@ export function supplyCount(line: RxLine): { n: number; unit: string } | null {
   return { n: Math.ceil(total - 1e-6), unit: line.unit };
 }
 
-const UNIT_BN: Record<string, string> = { tablet: "টি", capsule: "টি", amp: "অ্যাম্পুল", vial: "ভায়াল" };
+const UNIT_BN: Record<string, string> = { tablet: "টি", capsule: "টি", tab: "tab", cap: "cap", amp: "অ্যাম্পুল", vial: "ভায়াল" };
 
 /** What `supply` stands for: "auto" is worked out each time, so it follows the dose; other text is as typed. */
 export function supplyText(line: RxLine): string {

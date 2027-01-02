@@ -41,7 +41,19 @@ export function sameMed(a: RxMed, b: RxMed): boolean {
 /** The next step: the last row's unit and When carried over, dose and duration left for the doctor. */
 export function newStep(line: RxLine): RxStep {
   const last = line.steps?.length ? line.steps[line.steps.length - 1] : line;
-  return { joiner: DEFAULT_JOINER, dose: "", unit: last.unit, timing: last.timing, duration: "" };
+  // The new step is the line's medicine: another medicine's unit (ml, puff) does not fit it.
+  const own = [...(line.steps ?? [])].reverse().find((s) => !s.med) ?? line;
+  return { joiner: DEFAULT_JOINER, dose: "", unit: own.unit, timing: last.timing, duration: "" };
+}
+
+/** What follows a change of form: the new unit on every row of the line's medicine, and the route asked again. */
+export function formPatch(line: RxLine, form: string, unit: string): Partial<RxLine> {
+  return {
+    form,
+    unit,
+    ...(line.route ? { route: undefined } : {}),
+    ...(line.steps?.length ? { steps: line.steps.map((st) => (st.med ? st : { ...st, unit })) } : {}),
+  };
 }
 
 /**

@@ -63,6 +63,9 @@ export function AccountsPage() {
   const [to, setTo] = useState(todayIso);
   const deskGen = useRef(0);
   const listGen = useRef(0);
+  // A reload asked for before the chamber changed must not bring the old chamber's till back.
+  const shownChamber = useRef(chamberId);
+  shownChamber.current = chamberId;
 
   const change = useMemo(() => {
     const f = Number(fee);
@@ -72,7 +75,7 @@ export function AccountsPage() {
   }, [fee, tendered]);
 
   const loadDesk = useCallback(async () => {
-    if (!chamberId) return;
+    if (!chamberId || shownChamber.current !== chamberId) return;
     const gen = ++deskGen.current;
     const [settings, next] = await Promise.all([getAccountsSettings(), getDesk(chamberId)]);
     if (gen !== deskGen.current) return;
@@ -95,11 +98,13 @@ export function AccountsPage() {
 
   useEffect(() => {
     if (!picked) return;
-    setFee(String(picked.feeBdt || 0));
+    const rec = picked.paid ? desk?.receipts.find((r) => r.id === picked.receiptId) : undefined;
+    setFee(String((rec ? rec.feeBdt : picked.feeBdt) || 0));
     setTendered(picked.paid ? "" : String(picked.feeBdt || 0));
   }, [picked]);
 
   const loadIncome = useCallback(async () => {
+    if (shownChamber.current !== chamberId) return;
     const gen = ++listGen.current;
     const next = await getIncome(period, on, chamberId || undefined);
     if (gen !== listGen.current) return;
@@ -107,6 +112,7 @@ export function AccountsPage() {
   }, [period, on, chamberId]);
 
   const loadInvoices = useCallback(async () => {
+    if (shownChamber.current !== chamberId) return;
     const gen = ++listGen.current;
     const data = await listReceipts(from, to, chamberId || undefined);
     if (gen !== listGen.current) return;
@@ -115,6 +121,7 @@ export function AccountsPage() {
   }, [from, to, chamberId, toast]);
 
   const loadCloses = useCallback(async () => {
+    if (shownChamber.current !== chamberId) return;
     const gen = ++listGen.current;
     const year = todayIso().slice(0, 4);
     const data = await listDayCloses(`${year}-01-01`, todayIso(), chamberId || undefined);
@@ -125,8 +132,9 @@ export function AccountsPage() {
   useEffect(() => {
     if (tab === "income") void loadIncome().catch((err) => toast(err instanceof Error ? err.message : "Income failed", "err"));
     if (tab === "invoices") void loadInvoices().catch((err) => toast(err instanceof Error ? err.message : "Invoices failed", "err"));
+    if (tab === "day") void loadDesk().catch((err) => toast(err instanceof Error ? err.message : "Could not load accounts", "err"));
     if (tab === "day") void loadCloses().catch((err) => toast(err instanceof Error ? err.message : "Day close list failed", "err"));
-  }, [tab, loadIncome, loadInvoices, loadCloses, toast]);
+  }, [tab, loadDesk, loadIncome, loadInvoices, loadCloses, toast]);
 
   const reprint = (receipt: VisitFeeReceipt) =>
     void printVisitFeeReceipt(receipt).catch((err) => toast(err instanceof Error ? err.message : "Could not print", "err"));
@@ -135,7 +143,7 @@ export function AccountsPage() {
     if (!desk || !picked || !chamberId) return;
     const feeBdt = Number(fee);
     const tenderedBdt = Number(tendered);
-    if (!Number.isInteger(feeBdt) || !Number.isInteger(tenderedBdt)) {
+    if (!fee.trim() || !Number.isInteger(feeBdt) || !Number.isInteger(tenderedBdt)) {
       toast("Enter whole taka amounts", "err");
       return;
     }
@@ -345,6 +353,7 @@ export function AccountsPage() {
                           await voidReceipt(row.id, reason);
                           toast("Invoice voided", "ok");
                           await loadInvoices();
+                          await loadDesk();
                         } catch (err) {
                           toast(err instanceof Error ? err.message : "Void failed", "err");
                         }

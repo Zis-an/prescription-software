@@ -64,8 +64,8 @@ export function Pill({
   options: PillOption[];
   more?: PillOption[];
   onPick: (v: string) => void;
-  /** Free entry: placeholder text and how a typed value is cleaned up. */
-  type?: { placeholder: string; normalize?: (s: string) => string };
+  /** Free entry: placeholder text and how a typed value is cleaned up; null refuses it and keeps the box open. */
+  type?: { placeholder: string; normalize?: (s: string) => string | null };
   disabled?: boolean;
   align?: "left" | "right";
   label: string;
@@ -156,7 +156,8 @@ export function Pill({
               onKeyDown={(e) => {
                 if (e.key === "Enter" && draft.trim()) {
                   e.preventDefault();
-                  pick(type.normalize ? type.normalize(draft) : draft.trim());
+                  const v = type.normalize ? type.normalize(draft) : draft.trim();
+                  if (v !== null) pick(v);
                 }
               }}
             />

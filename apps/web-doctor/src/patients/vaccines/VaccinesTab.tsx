@@ -140,7 +140,10 @@ export function VaccinesTab({ chart, doctorId, onCount, onEditPatient }: { chart
                   {doseName(r, rows)}
                   {r.given && <small>{details(r.given)}</small>}
                 </span>
-                <span className="vc-state">{stateText(r, near)}</span>
+                <span className="vc-state">
+                  {stateText(r, near)}
+                  {r.given && nexts.filter((n) => n.given.id === r.given!.id).map((n) => <small key={n.due}>{n.state === "next" ? `Next on ${day(n.due)}` : `Next was due ${day(n.due)}`}</small>)}
+                </span>
                 <span className="vc-act">
                   {r.given ? (
                     buttons(r.given)

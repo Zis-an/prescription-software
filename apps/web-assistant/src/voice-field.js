@@ -161,6 +161,21 @@ function extractNumber(transcript) {
   return m ? m[0] : null;
 }
 
+/** A spoken age with its units kept: "five months", "5 months old", "age 2 years 3 months". */
+function extractAge(transcript) {
+  const said = String(transcript || "").replace(/[.,!?;:।]+$/g, "");
+  if (parseAge(said)) return said;
+  const t = asciiDigits(said.replace(/-/g, " ")).replace(/[.,!?;:।]+$/g, "");
+  if (parseAge(t)) return t;
+  const parts = t.match(/\d+(?:\.\d+)?\s*(?:(?:years?|yrs?|months?|weeks?|wks?|days?)\b|বছর|বৎসর|মাস|সপ্তাহ|দিন)/gi);
+  if (parts) {
+    const age = parts.join(" ");
+    return parseAge(age) ? age : null;
+  }
+  const n = extractNumber(t);
+  return n && parseAge(n) ? n : null;
+}
+
 function extractPhone(transcript) {
   const t = asciiDigits(transcript);
   const digits = t.replace(/\D/g, "");
@@ -238,7 +253,7 @@ export function applyTranscriptToControl(el, transcript) {
 
   if (el.name === "age") {
     // "five months" keeps its unit; a bare number is years.
-    const age = parseAge(raw.replace(/[.,!?;:।]+$/g, "")) ? raw.replace(/[.,!?;:।]+$/g, "") : extractNumber(raw);
+    const age = extractAge(raw);
     if (!age) return false;
     el.value = age;
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -520,6 +535,7 @@ function wrapControl(el) {
 
   el.addEventListener("keydown", (e) => {
     if (e.altKey && (e.key === "m" || e.key === "M")) {
+      if (btn.hidden) return; // dictation is locked
       e.preventDefault();
       void startDictationFor(el, btn);
     }

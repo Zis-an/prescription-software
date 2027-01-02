@@ -61,7 +61,7 @@ export async function callNextIfAutomatic(tx: Tx, day: Day) {
   // An announcement is pausing visits.
   if (pauseActive(await tx.queuePause.findUnique({ where: { chamberId: day.chamberId } }))) return;
   if (await tx.queueItem.findFirst({ where: { ...day, status: "current" }, select: { id: true } })) return;
-  const next = await tx.queueItem.findFirst({ where: { ...day, status: "waiting" }, orderBy: QUEUE_ORDER });
+  const next = await tx.queueItem.findFirst({ where: { ...day, status: "waiting", patient: { deletedAt: null } }, orderBy: QUEUE_ORDER });
   if (next) {
     await tx.queueItem.update({ where: { id: next.id }, data: called() });
     await markRoomIn(tx, day.chamberId, next.patientId);

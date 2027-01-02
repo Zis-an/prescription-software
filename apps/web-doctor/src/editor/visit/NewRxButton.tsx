@@ -6,14 +6,14 @@ import { usePopMenu } from "./usePopMenu";
 
 /** New prescription for the next patient; the arrow has a blank one for the same patient. */
 export const NewRxButton = observer(function NewRxButton() {
-  const { visit, doc } = useEditor();
+  const { visit, doc, drafts } = useEditor();
   const { newPrescription, blankPrescription, isSavedNow } = useVisitActions();
   const { open, setOpen, root } = usePopMenu();
 
   /** `keepsDraft`: a draft the doctor saved is not lost by going on. */
   const start = async (go: () => void, title: string, keepsDraft: boolean) => {
     setOpen(false);
-    const safe = !doc.hasWriting || isSavedNow() || (keepsDraft && visit.draftKept);
+    const safe = !doc.hasWriting || isSavedNow() || (keepsDraft && (visit.draftKept || drafts.saving));
     if (safe || (await getDialog().confirm("This prescription is not saved. Clear it and start a new one?", { title, confirmText: "Clear", danger: true }))) go();
   };
 

@@ -1,4 +1,5 @@
 import { startUpdates } from "../../shared/updates.mjs";
+import { openGateway } from "./checkout.js";
 
 startUpdates("store");
 
@@ -311,7 +312,19 @@ document.getElementById("register-staff")?.addEventListener("submit", async (e) 
   }
 });
 
+let paying = false;
+
 async function startCheckout(checkout) {
+  if (paying) return;
+  paying = true;
+  try {
+    await runCheckout(checkout);
+  } finally {
+    paying = false;
+  }
+}
+
+async function runCheckout(checkout) {
   if (!checkout?.subscriptionId || !checkout?.checkoutToken) {
     throw new Error("Checkout session missing — register the clinic again.");
   }
@@ -320,22 +333,43 @@ async function startCheckout(checkout) {
     body: JSON.stringify(checkout),
   });
   if (!session.gatewayPageUrl) throw new Error("SSLCommerz did not return a payment page");
-  window.location.href = session.gatewayPageUrl;
+  const pay = await openGateway(session, {
+    desktop: window.clinicalOSDesktop,
+    navigate: (url) => {
+      window.location.href = url;
+    },
+  });
+  if (!pay || pay === "busy") return;
+  if (pay === "error") throw new Error("Could not open the payment page. Check your connection and try again.");
+  if (pay === "success" || pay === "review") {
+    sessionStorage.removeItem("cos.store.checkout");
+    const payBtn = document.getElementById("pay-now");
+    if (payBtn) payBtn.hidden = true;
+  }
+  showPayResult(pay, true);
 }
 
 function showPayReturn() {
-  const params = new URLSearchParams(location.search);
-  const pay = params.get("pay");
+  showPayResult(new URLSearchParams(location.search).get("pay"));
+}
+
+function showPayResult(pay, inApp = false) {
   const banner = document.getElementById("pay-banner");
   if (!banner || !pay) return;
   banner.hidden = false;
+  banner.classList.remove("bad");
+  if (inApp) banner.scrollIntoView({ block: "center" });
   if (pay === "success") {
     banner.textContent = "Payment confirmed. Your clinic plan is active. Staff can now join with the invite code.";
   } else if (pay === "review") {
     banner.textContent = "Payment received and held for review. Super Admin will confirm it before staff can join.";
+  } else if (pay === "closed") {
+    banner.textContent = "The payment window was closed. If you did not pay, use Pay with SSLCommerz to try again.";
   } else {
     banner.classList.add("bad");
-    banner.textContent = "Payment was not completed. Register again or sign in on the doctor app to retry.";
+    banner.textContent = inApp
+      ? "Payment was not completed. Use Pay with SSLCommerz to try again."
+      : "Payment was not completed. Register again or sign in on the doctor app to retry.";
   }
 }
 

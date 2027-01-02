@@ -192,11 +192,12 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
     if (!genericMode || !picked) return [];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return index!
-      .medicinesForGeneric(picked.generic, MATCH_MAX_LOCAL, getOrgPublicCached().pharmaBinds, catalogBlocker())
+      .medicinesForGeneric(picked.generic, words.length ? Infinity : MATCH_MAX_LOCAL, getOrgPublicCached().pharmaBinds, catalogBlocker())
       .filter((m) => {
         const hay = `${m.brand} ${formLabel(normalizeForm(m.form))} ${m.form} ${m.strength} ${m.company}`.toLowerCase();
         return words.every((w) => hay.includes(w));
-      });
+      })
+      .slice(0, MATCH_MAX_LOCAL);
   }, [genericMode, picked, index, q, orgTick]);
 
   let options: Option[] = [];
@@ -326,7 +327,7 @@ export const MedicineSearch = observer(function MedicineSearch({ doc, ui }: Sect
     } else if (open && options.length && opensNotes(e)) {
       e.preventDefault();
       document.getElementById(listId)?.querySelector<HTMLElement>(".is-on .rxe-notebtn")?.click();
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       if (!open) setOpen(!!q);
       else if (options[at]) choose(options[at]);

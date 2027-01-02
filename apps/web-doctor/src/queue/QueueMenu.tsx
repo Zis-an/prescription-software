@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Caret, HeaderMenu } from "../components/HeaderMenus";
 import { currentRow, useQueue, waitingRows } from "./store";
 import { useQueueActions } from "./useQueueActions";
+import { livePause } from "./rules";
 import "./queue.css";
 
 /** The queue in the header: who is in the room, and the call buttons, on every page. */
@@ -12,7 +13,7 @@ export function QueueMenu() {
   const now = currentRow(board);
   const waiting = waitingRows(board);
   const next = waiting[0];
-  const paused = !!board?.pause && (board.pause.until === null || Date.parse(board.pause.until) > Date.now());
+  const paused = !!livePause(board);
 
   return (
     <HeaderMenu

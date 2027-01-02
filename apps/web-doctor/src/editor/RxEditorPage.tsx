@@ -9,6 +9,7 @@ import { Pad } from "./components/Pad";
 import { SectionPanel } from "./components/SectionPanel";
 import { getSection, sectionByShortcut } from "./sections";
 import { sectionTabs } from "./components/tabs";
+import { commitFocused } from "./sections/shared/commitFocused";
 import { EditorProvider, useEditor } from "./store/context";
 import { ActionBar } from "./visit/ActionBar";
 import { DraftBanner } from "./visit/DraftBanner";
@@ -127,6 +128,7 @@ function useEditorKeys() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "p") {
         e.preventDefault();
+        commitFocused();
         if (visit.dialog !== "preview" && visit.dialog !== "printOptions") visit.open("preview");
         return;
       }
@@ -149,6 +151,7 @@ function useEditorKeys() {
         const def = m ? sectionByShortcut(Number(m[1])) : undefined;
         if (def) {
           e.preventDefault();
+          commitFocused();
           ui.open(def.key);
           return;
         }
@@ -167,18 +170,21 @@ function useEditorKeys() {
         const own = ui.active && e.code === "KeyE" && sectionTabs(ui.active.section, ui.specialty, doc.content).find((t) => t.form ?? t.id === "teeth");
         if (own) {
           e.preventDefault();
+          commitFocused();
           ui.setTab(own.id);
           return;
         }
         // Alt+L / Alt+G: the open section's own tab and its groups.
         if (ui.active && (e.code === "KeyL" || e.code === "KeyG")) {
           e.preventDefault();
+          commitFocused();
           ui.setTab(e.code === "KeyL" ? "list" : "groups");
           return;
         }
       }
       // Esc while a row is being dragged only drops it back.
       if (e.key === "Escape" && ui.active && !e.defaultPrevented) {
+        commitFocused();
         ui.close();
       }
     };

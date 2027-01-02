@@ -30,3 +30,9 @@ describe("moving between sections", () => {
     );
   });
 });
+
+describe("moving an advised test", () => {
+  it("leaves behind the hidden result of an earlier report", () => {
+    assert.deepEqual(invToHistory({ label: "HbA1c", mode: "advised", value: "8.2", unit: "%", date: "2026-08-10", flag: "H" }).fields, {});
+  });
+});

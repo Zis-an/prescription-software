@@ -15,6 +15,7 @@ import { RX_FORMS } from "../meta";
 import { formLabel, rxSigPartsBn } from "../format";
 import { clearDefaultDose, normalizeForm, recentDosesFor, setDefaultDose, unitForForm, usualDoseFor } from "../model";
 import { childDose, childDosePatch, mgPerMl, timesOf } from "../childDose";
+import { formPatch } from "../steps";
 import { commonFor, sameRegimen, type DoseRegimen } from "../dose";
 
 export type MenuTab = "suggest" | "similar" | "generic" | "formats" | "guide" | "remarks";
@@ -85,7 +86,7 @@ const CardMenu = observer(function CardMenu({ doc, index, tab, setTab, close }: 
 /** Makes a line another medicine; its dose stays. */
 export function swapPatch(line: RxLine, m: CatalogMedicine): Partial<RxLine> {
   const form = normalizeForm(m.form);
-  return { medicineId: m.id, brand: m.brand, generic: m.generic, strength: m.strength, form, ...(form !== line.form ? { unit: unitForForm(form) } : {}) };
+  return { medicineId: m.id, brand: m.brand, generic: m.generic, strength: m.strength, form, ...(form !== line.form ? formPatch(line, form, unitForForm(form)) : {}) };
 }
 
 /**
@@ -134,7 +135,7 @@ export const MedicineOptions = observer(function MedicineOptions({
         {tab === "suggest" && <Suggestions line={line} apply={(r) => { change({ ...r, doseSource: "manual" }); close(); }} />}
         {tab === "similar" && <Similar catalog={catalog} line={line} onPick={(m) => { swap(m); close(); }} />}
         {tab === "generic" && <Generic catalog={catalog} line={line} med={med} />}
-        {tab === "formats" && <Formats catalog={catalog} line={line} onPick={(m) => { swap(m); close(); }} onForm={(form) => change({ form, unit: unitForForm(form) })} />}
+        {tab === "formats" && <Formats catalog={catalog} line={line} onPick={(m) => { swap(m); close(); }} onForm={(form) => form !== line.form && change(formPatch(line, form, unitForForm(form)))} />}
         {tab === "guide" && (
           <DoseGuide
             doc={doc}

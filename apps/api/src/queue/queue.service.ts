@@ -237,6 +237,7 @@ export class QueueService {
     return {
       status: { in: OPEN_STATUSES },
       date: asDate(clinicDay(new Date())),
+      patient: { deletedAt: null },
       // A doctor's bookings without a chamber show wherever that doctor works today.
       OR: [{ chamberId }, ...(user.role === Role.DOCTOR ? [{ chamberId: null }] : [])],
       ...(user.role === Role.DOCTOR ? { doctorId: user.id } : {}),
@@ -466,6 +467,8 @@ export class QueueService {
           chamberId: dto.chamberId,
           visitDate: { in: todayVisitDateCandidates() },
           status: { in: ["waiting", "current"] },
+          // Only who the list shows: a hidden patient can be neither called nor seen in the room.
+          patient: { deletedAt: null },
         },
         orderBy: QUEUE_ORDER,
       });

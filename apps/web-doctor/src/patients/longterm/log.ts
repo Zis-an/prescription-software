@@ -6,7 +6,12 @@
 
 import type { LabRow } from "../timeline.ts";
 import { add } from "../vaccines/schedule.ts";
-import type { Line, Medicine, Repeat } from "./api.ts";
+import type { Line, LineFields, Medicine, Repeat } from "./api.ts";
+
+/** What changing a line sends: the server refuses fields it does not take, and `id` is one. */
+export function lineFields({ id: _id, ...fields }: LineFields & { id?: string }): LineFields {
+  return fields;
+}
 
 /** A test is shown as due this many days ahead. */
 const SOON = 14;

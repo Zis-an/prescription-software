@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { getPatient, listAppointments } from "../api/client";
 import type { Appointment, AppointmentStatus, Patient } from "../api/types";
@@ -48,18 +48,23 @@ export function AppointmentsPage() {
   const [opening, setOpening] = useState("");
 
   const key = `${chamberId}:${from}:${to}`;
+  const shownKey = useRef(key);
+  shownKey.current = key;
   const load = useCallback(async () => {
     if (!chamberId) return;
     try {
       const rows = await listAppointments({ chamberId, from, to, all: "1" });
+      if (shownKey.current !== key) return;
       setLoaded({ key, rows });
       setError("");
     } catch (e) {
+      if (shownKey.current !== key) return;
       setError(e instanceof Error ? e.message : "Could not load appointments");
     }
   }, [chamberId, from, to, key]);
 
   useEffect(() => {
+    setError("");
     void load();
     const stops = [poll(load, EVERY), onSignal(["appointments"], () => void load())];
     return () => stops.forEach((stop) => stop());

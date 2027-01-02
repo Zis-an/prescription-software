@@ -140,7 +140,9 @@ function SetupForm({ chamberId, chamberName, initial, profile }: { chamberId: st
     try {
       const s = await saveSetup(chamberId, c);
       setSaved(s);
-      setC(s.config);
+      // What was changed while saving stays, unsaved.
+      setC((x) => (x === c ? s.config : x));
+      if (drafts.get(chamberId) === c) drafts.delete(chamberId);
       toast("Setup saved. Open screens update in a few seconds.", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not save", "err");

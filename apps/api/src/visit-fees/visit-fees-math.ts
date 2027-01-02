@@ -72,8 +72,20 @@ export function periodBounds(period: IncomePeriod, on: string): { from: string; 
   return { from: `${on.slice(0, 4)}-01-01`, to: `${on.slice(0, 4)}-12-31` };
 }
 
-export function invoiceNo(seq: number, day: string, doctorId: string): string {
+/**
+ * Receipt numbers are unique across doctors, but carry only four characters of
+ * the doctor's id. When another doctor already has that number, a longer tag is used.
+ */
+export async function freeNumber(make: (tagLength: number) => string, taken: (no: string) => Promise<unknown>): Promise<string> {
+  for (const length of [4, 8, 12]) {
+    const no = make(length);
+    if (!(await taken(no))) return no;
+  }
+  return make(32);
+}
+
+export function invoiceNo(seq: number, day: string, doctorId: string, tagLength = 4): string {
   const stamp = day.replace(/-/g, "");
-  const tag = doctorId.replace(/-/g, "").slice(0, 4).toUpperCase();
+  const tag = doctorId.replace(/-/g, "").slice(0, tagLength).toUpperCase();
   return `VF-${stamp}-${tag}-${String(seq).padStart(4, "0")}`;
 }

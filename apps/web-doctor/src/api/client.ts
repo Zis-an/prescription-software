@@ -215,6 +215,15 @@ function mapChambers(user: Record<string, unknown>): Chamber[] {
     .filter((c): c is Chamber => c != null);
 }
 
+/** The clinic's day (UTC+6) of a timestamp; a plain yyyy-mm-dd stays as it is. */
+export function clinicDayOf(at: unknown): string {
+  if (!at) return "";
+  const raw = String(at);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const t = Date.parse(raw);
+  return Number.isNaN(t) ? raw.slice(0, 10) : new Date(t + 6 * 3_600_000).toISOString().slice(0, 10);
+}
+
 export function mapPatient(p: Record<string, unknown> | null): Patient | null {
   if (!p) return null;
   return {
@@ -229,7 +238,7 @@ export function mapPatient(p: Record<string, unknown> | null): Patient | null {
     phone: String(p.phone || ""),
     allergies: (p.allergies as string[]) || [],
     conditions: (p.conditions as string[]) || [],
-    lastVisit: p.updatedAt ? String(p.updatedAt).slice(0, 10) : "",
+    lastVisit: clinicDayOf(p.updatedAt),
     weightKg: (p.weightKg as number | null) ?? null,
     heightCm: (p.heightCm as number | null) ?? null,
     bloodGroup: String(p.bloodGroup || ""),
@@ -399,7 +408,12 @@ export async function login(credentials: {
 
 export async function refreshSession(): Promise<DoctorSession | null> {
   if (!getToken()) return null;
+  const before = getSession();
   const me = await request<Record<string, unknown>>("/auth/me");
+  // Signed out (or in as someone else) while this was on its way: keep that.
+  if (!getToken()) return null;
+  const now = getSession();
+  if (now && now.doctor?.id !== String(me.id) && now.doctor?.id !== before?.doctor?.id) return now;
   if (me.role !== "DOCTOR") {
     clearAuth();
     return null;
@@ -1091,7 +1105,7 @@ export async function createChamber(body: CreateChamberBody): Promise<Chamber> {
   return mapChamberRow(row);
 }
 
-export async function updateChamber(id: string, body: CreateChamberBody): Promise<Chamber> {
+export async function updateChamber(id: string, body: Omit<CreateChamberBody, "feeBdt"> & { feeBdt?: number | null }): Promise<Chamber> {
   const row = await request<Record<string, unknown>>(`/chambers/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify(body),

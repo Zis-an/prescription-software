@@ -4,17 +4,19 @@
  * interactions, pregnancy and lactation, kidney and liver, child weight.
  *
  *   high    blocks saving until the doctor overrides it with a reason, kept on
- *           the line (`allergyOverride`) or, for an oncology treatment medicine,
- *           in its form, and so in the saved prescription
+ *           the line (`allergyOverride`), for an oncology treatment medicine
+ *           in its form, or for two interacting drugs with that pair
+ *           (interactionOverrides.ts), and so in the saved prescription
  *   medium  asked about once at save
  *   info    shown only
  */
 
 import type { Patient, RxLineDraft } from "../../api/types";
-import { duplicateAlerts, evaluateCdss, type CdssSeverity } from "../../lib/cdss";
+import { duplicateAlerts, evaluateCdss, interactionPairs, type CdssSeverity } from "../../lib/cdss.ts";
 import type { RxContentV2, RxMed } from "../content";
-import { medsOfLine } from "../sections/medicine/steps";
-import { treatmentDrugs } from "../sections/specialties/oncology/treatment";
+import { medsOfLine } from "../sections/medicine/steps.ts";
+import { treatmentDrugs } from "../sections/specialties/oncology/treatment.ts";
+import { drugName, drugPair, interactionOverrides, overrideReason, type DrugPair } from "./interactionOverrides.ts";
 
 export type RxAlert = {
   id: string;
@@ -24,6 +26,8 @@ export type RxAlert = {
   line?: number;
   /** The oncology treatment medicine it is about: its pad line and where the reason is kept. */
   treatment?: { line: number; reasonField: string };
+  /** The two interacting drugs it is about. */
+  pair?: DrugPair;
   /** A high alert the doctor overrode, with their reason. */
   overridden?: string;
 };
@@ -101,14 +105,53 @@ function rxLineAlerts(patient: Patient | null, c: RxContentV2): RxAlert[] {
   const lines = draftLines(c);
   // Before a patient is chosen, only the medicines themselves can be compared.
   const alerts = patient ? [...evaluateCdss(patient, lines), ...otherMedAlerts(patient, c)] : duplicateAlerts(lines);
-  return alerts.map((a) => {
+  return alerts.flatMap((a): RxAlert[] => {
     const m = LINE_KEY.exec(a.id);
     const line = m ? Number(m[1]) : undefined;
     const overridden = line != null && a.severity === "high" ? c.rx[line]?.allergyOverride : undefined;
     // "High · Allergy …" → "Allergy …": the colour already says how serious.
     const message = a.message.replace(/^(High|Medium|Info)\s*·\s*/, "");
-    return { id: a.id, severity: a.severity, message, line, ...(overridden ? { overridden } : {}) };
+    if (a.severity === "high" && line == null) {
+      const pairs = pairsOf(a.id, lines);
+      // One alert, and one reason, for each pair of drugs.
+      if (pairs.length) {
+        return pairs.map(({ pair, names }) => {
+          const reason = overrideReason(c, pair);
+          return {
+            id: pairs.length > 1 ? `${a.id}:${pair.key}` : a.id,
+            severity: a.severity,
+            message: `${message} (${names})`,
+            pair,
+            ...(reason ? { overridden: reason } : {}),
+          };
+        });
+      }
+    }
+    return [{ id: a.id, severity: a.severity, message, line, ...(overridden ? { overridden } : {}) }];
   });
+}
+
+function pairsOf(id: string, lines: RxLineDraft[]) {
+  const out = new Map<string, { pair: DrugPair; names: string }>();
+  for (const [a, b] of interactionPairs(id, lines)) {
+    const pair = drugPair(id, drugName(a), drugName(b));
+    if (!out.has(pair.key)) out.set(pair.key, { pair, names: a.key === b.key ? a.brand : `${a.brand} + ${b.brand}` });
+  }
+  return [...out.values()];
+}
+
+/** Keys of stored reasons whose pair of drugs is no longer on the prescription. */
+export function staleInteractionOverrides(c: RxContentV2): string[] {
+  const keys = Object.keys(interactionOverrides(c));
+  if (!keys.length) return [];
+  const lines = draftLines(c);
+  // Interactions depend on the medicines alone.
+  const live = new Set(
+    evaluateCdss({} as Patient, lines)
+      .filter((a) => a.severity === "high")
+      .flatMap((a) => pairsOf(a.id, lines).map((p) => p.pair.key)),
+  );
+  return keys.filter((k) => !live.has(k));
 }
 
 /** High alerts not overridden: saving waits for these. */

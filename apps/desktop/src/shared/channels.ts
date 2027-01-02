@@ -9,6 +9,7 @@ export const IpcChannels = {
   SYNC_STATUS: "clinical-os:sync-status",
   REPORT_SYNC_STATUS: "clinical-os:report-sync-status",
   OPEN_EXTERNAL: "clinical-os:open-external",
+  OPEN_PAYMENT: "clinical-os:open-payment",
   LOCAL_DB_GET: "clinical-os:local-db-get",
   LOCAL_DB_SET: "clinical-os:local-db-set",
   LOCAL_DB_DELETE: "clinical-os:local-db-delete",

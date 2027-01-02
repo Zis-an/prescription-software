@@ -15,10 +15,16 @@ export function WorkDialog({ start, usual, sheet, dentition, onSave, onClose }: 
   /** What the last prescription charted, drawn on the teeth. */
   sheet: SpecialtySheet;
   dentition: Dentition;
-  onSave: (w: WorkInput) => Promise<void>;
+  /** `newId` is the same for every try of this dialog; `again` when an earlier try failed. */
+  onSave: (w: WorkInput, newId: string, again: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const listId = useId();
+  // One id for this dialog: a retry after a lost answer cannot add the work twice.
+  const [newId] = useState(() => crypto.randomUUID());
+  const [tried, setTried] = useState(false);
+  /** The price filled in from earlier work, to replace while the name is typed. */
+  const [filled, setFilled] = useState(() => (start.id ? "" : String(usualPrice(usual, start.name) ?? "")));
   const [set, setSet] = useState<Dentition>(dentition);
   const [name, setName] = useState(start.name);
   const [teeth, setTeeth] = useState<string[]>(start.teeth ?? []);
@@ -43,8 +49,9 @@ export function WorkDialog({ start, usual, sheet, dentition, onSave, onClose }: 
     setBusy(true);
     setError("");
     try {
-      await onSave({ name: name.trim(), teeth, priceBdt, discountBdt, status, note: note.trim() });
+      await onSave({ name: name.trim(), teeth, priceBdt, discountBdt, status, note: note.trim() }, newId, tried);
     } catch (ex) {
+      setTried(true);
       setError(ex instanceof Error ? ex.message : "Could not save this work");
       setBusy(false);
     }
@@ -81,7 +88,10 @@ export function WorkDialog({ start, usual, sheet, dentition, onSave, onClose }: 
               setName(e.target.value);
               // The price used last time, unless one was typed.
               const last = usualPrice(usual, e.target.value);
-              if (!start.id && last && (!price || price === String(usualPrice(usual, name)))) setPrice(String(last));
+              if (!start.id && last && (!price || price === filled)) {
+                setPrice(String(last));
+                setFilled(String(last));
+              }
             }}
           />
           <datalist id={listId}>

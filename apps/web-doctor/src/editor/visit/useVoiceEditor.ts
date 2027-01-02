@@ -35,6 +35,7 @@ import type { ListKey } from "../store/RxDocument";
 import { useEditor } from "../store/context";
 import { usePadProfile } from "../components/usePadProfile";
 import { useVisitActions } from "./actions";
+import { exactFirst, findLabel, like, same, vitalIn } from "./voiceLines";
 import { voicePadHints } from "./voicePad";
 
 const no = (reply: string): VoiceActResult => ({ ok: false, reply });
@@ -43,36 +44,14 @@ const BANGLA = /[\u0980-\u09FF]/;
 const HX = new Set<HxSubType>(["medical", "surgical", "drug", "allergy", "family", "personal", "investigation", "other"]);
 const CORE: ListKey[] = ["cc", "hx", "oe", "inv", "dx", "plan", "adv", "physio", "diet", "rx"];
 const already = (title: string) => no(`এই লাইনটি ${title} এ আগে থেকেই আছে।`);
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const like = (a: string, b: string) => {
-  const x = a.trim().toLowerCase();
-  const y = b.trim().toLowerCase();
-  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
-};
-
 type Wrote =
-  | { at: "item"; section: ListKey; label: string }
-  | { at: "fu"; text: string }
+  | { at: "item"; section: ListKey; label: string; kind?: string }
+  | { at: "fu"; text: string; before?: { days?: number; date?: string } }
   | { at: "glass"; text: string; before: string }
   | { at: "custom"; id: string; label: string }
   | { at: "form"; form: string; field: string; before: string; also?: { field: string; before: string } }
   | { at: "vital"; key: VitalKey; before: string }
   | { at: "rx"; brand: string; strength: string };
-
-function vitalIn(text: string): { key: VitalKey; value: string } | null {
-  const bp = /(\d{2,3})\s*\/\s*(\d{2,3})/.exec(text);
-  if (bp) return { key: "bp", value: `${bp[1]}/${bp[2]}` };
-  const n = /(\d+(?:\.\d+)?)/.exec(text)?.[1];
-  if (!n) return null;
-  if (/পালস|নাড়ি|নাড়ী|পাল্স|\bpulse\b/i.test(text)) return { key: "pulse", value: n };
-  if (/ওজন|\bweight\b/i.test(text)) return { key: "weight", value: n };
-  if (/উচ্চতা|\bheight\b/i.test(text)) return { key: "height", value: n };
-  if (/তাপমাত্রা|জ্বর|\btemp/i.test(text)) return { key: "temp", value: n };
-  if (/অক্সিজেন|spo2/i.test(text)) return { key: "spo2", value: n };
-  if (/শ্বাস|\brr\b/i.test(text)) return { key: "rr", value: n };
-  if (/সুগার|আরবিএস|\brbs\b/i.test(text)) return { key: "rbs", value: n };
-  return null;
-}
 
 /** What was said goes on the line; what was not said keeps the doctor's usual dose, as a hand pick does. */
 function spokenLine(a: Extract<VoiceClientAction, { type: "add_medicine" }>): RxLine {
@@ -88,19 +67,14 @@ function spokenLine(a: Extract<VoiceClientAction, { type: "add_medicine" }>): Rx
   return line;
 }
 
-function labelsOf(doc: { content: { oe: { findings: { label?: string }[] }; rx: { brand?: string }[] } & Record<string, unknown> }, key: ListKey): { label: string; i: number }[] {
+function labelsOf(doc: { content: { oe: { findings: { label?: string }[] }; rx: { brand?: string }[] } & Record<string, unknown> }, key: ListKey): { label: string; i: number; kind?: string }[] {
   const list = key === "oe" ? doc.content.oe.findings : key === "rx" ? doc.content.rx : ((doc.content[key] as { label?: string }[]) ?? []);
-  return list.map((x, i) => ({ label: key === "rx" ? String((x as { brand?: string }).brand ?? "") : String((x as { label?: string }).label ?? ""), i }));
-}
-
-function findLabel(rows: { label: string; i: number }[], text: string): number | "many" | null {
-  const exact = rows.filter((r) => same(r.label, text));
-  if (exact.length === 1) return exact[0].i;
-  if (exact.length > 1) return "many";
-  const loose = rows.filter((r) => like(r.label, text));
-  if (loose.length === 1) return loose[0].i;
-  if (loose.length > 1) return "many";
-  return null;
+  return list.map((x, i) => {
+    const it = x as { brand?: string; label?: string; labelBn?: string; subType?: string; meal?: string };
+    // Advice reads on the pad in Bangla when it has it: that is what the doctor says.
+    const label = key === "rx" ? it.brand : key === "adv" ? it.labelBn || it.label : it.label;
+    return { label: String(label ?? ""), i, kind: it.subType ?? it.meal };
+  });
 }
 
 function writable(f: FormField): boolean {
@@ -197,11 +171,12 @@ function writeForm(
 
 /** Lets the voice assistant add, change and remove pad lines, add medicines, and sign and print. */
 export function useVoiceEditor(chamberId: string) {
-  const { doc, ui, visit } = useEditor();
+  const { doc, ui, visit, drafts } = useEditor();
   const actions = useVisitActions();
   const { session } = useAuth();
   const profile = usePadProfile(chamberId);
   const last = useRef<Wrote[][]>([]);
+  const lastPad = useRef(-1);
   const now = useRef({ actions, chamberId, profile, specialty: session?.doctor?.specialty });
   now.current = { actions, chamberId, profile, specialty: session?.doctor?.specialty };
 
@@ -222,10 +197,12 @@ export function useVoiceEditor(chamberId: string) {
       if (section.startsWith("form:")) {
         const form = SPECIALTY_FORMS.find((f) => f.id === section.slice(5));
         if (!form) return no("এই ফর্মটি খুঁজে পাইনি।");
+        const was = JSON.stringify(doc.content.specialty?.[form.id] ?? {});
         const wrote = writeForm(doc, form, text, now.current.specialty);
         if (!wrote) return no("এই ফর্মে কথায় লেখা যায় না।");
         ui.open(form.section, `form:${form.id}`);
-        if (same(wrote.before, text) || (wrote.before && wrote.before.includes(text))) return already(form.title);
+        // Only an unchanged form had it already; anything written must stay undoable.
+        if (JSON.stringify(doc.content.specialty?.[form.id] ?? {}) === was) return already(form.title);
         return { ok: true, wrote: { at: "form", form: form.id, field: wrote.field, before: wrote.before, ...(wrote.also ? { also: wrote.also } : {}) } };
       }
       if (section === "cc") {
@@ -245,7 +222,7 @@ export function useVoiceEditor(chamberId: string) {
           return already("হিস্টরি");
         }
         ui.open("hx", `hx:${sub}`, doc.addItem("hx", item));
-        return { ok: true, wrote: { at: "item", section: "hx", label: text } };
+        return { ok: true, wrote: { at: "item", section: "hx", label: text, kind: sub } };
       }
       if (section === "oe") {
         const vital = vitalIn(text);
@@ -310,12 +287,14 @@ export function useVoiceEditor(chamberId: string) {
           return already("ফলোআপ");
         }
         const days = /দিন/.test(text) ? Number((/(\d+)|([০-৯]+)/.exec(text)?.[0] ?? "").replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 0x09e6))) : NaN;
+        const dated = days > 0 && days < 400;
+        const before = { days: doc.content.fu?.days, date: doc.content.fu?.date };
         doc.setFollowUp({
           texts: [...texts, text],
-          ...(days > 0 && days < 400 ? { days, date: addDays(todayIso(), days) } : {}),
+          ...(dated ? { days, date: addDays(todayIso(), days) } : {}),
         });
         ui.open("fu");
-        return { ok: true, wrote: { at: "fu", text } };
+        return { ok: true, wrote: { at: "fu", text, ...(dated ? { before } : {}) } };
       }
       if (section === "physio") {
         const item = newPhysioItem(text);
@@ -334,7 +313,7 @@ export function useVoiceEditor(chamberId: string) {
           return already("ডায়েট");
         }
         ui.open("diet", "list", doc.addItem("diet", item));
-        return { ok: true, wrote: { at: "item", section: "diet", label: text } };
+        return { ok: true, wrote: { at: "item", section: "diet", label: text, kind: mealName } };
       }
       if (section === "glass") {
         const had = doc.content.specialty?.["eye-glass"]?.remarks ?? "";
@@ -351,14 +330,14 @@ export function useVoiceEditor(chamberId: string) {
 
     const undoWrote = (row: Wrote): boolean => {
       if (row.at === "item") {
-        const i = labelsOf(doc, row.section).find((x) => same(x.label, row.label))?.i;
+        const i = labelsOf(doc, row.section).find((x) => same(x.label, row.label) && (!row.kind || x.kind === row.kind))?.i;
         if (i == null) return false;
         doc.removeItem(row.section, i);
         return true;
       }
       if (row.at === "fu") {
         const texts = (doc.content.fu?.texts ?? []).filter((x) => !same(x, row.text));
-        doc.setFollowUp({ ...(doc.content.fu ?? { texts: [] }), texts });
+        doc.setFollowUp({ ...(doc.content.fu ?? { texts: [] }), ...row.before, texts });
         return true;
       }
       if (row.at === "glass") {
@@ -390,7 +369,7 @@ export function useVoiceEditor(chamberId: string) {
       if (lastOnly || (!text && !section)) {
         const batch = last.current.pop();
         if (!batch?.length) return no("সরানোর মতো শেষ লাইন মনে নেই। কোন সেকশন আর লাইন বলুন।");
-        const ok = [...batch].reverse().every(undoWrote);
+        const ok = [...batch].reverse().map(undoWrote).every(Boolean);
         return ok ? { ok: true, reply: "শেষে যে লাইন যোগ হয়েছিল, সেটা সরিয়েছি।" } : no("সেই লাইন আর প্যাডে নেই।");
       }
       if (section?.startsWith("custom:")) {
@@ -428,7 +407,7 @@ export function useVoiceEditor(chamberId: string) {
         ui.open("glass");
         return { ok: true };
       }
-      const keys = section && CORE.includes(section as ListKey) ? [section as ListKey] : CORE;
+      const keys = section && CORE.includes(section as ListKey) ? [section as ListKey] : exactFirst(CORE, (k) => labelsOf(doc, k), text);
       for (const key of keys) {
         const rows = labelsOf(doc, key);
         if (!rows.length) continue;
@@ -470,9 +449,13 @@ export function useVoiceEditor(chamberId: string) {
         ui.open(form.section, `form:${form.id}`);
         return { ok: true };
       }
+      // A medicine is swapped on screen, so its generic and safety checks stay right.
+      if (section === "rx") return no("ওষুধ কথায় বদলানো যায় না। পর্দা থেকে বদলান।");
+      const keys = section && CORE.includes(section as ListKey) ? [section as ListKey] : exactFirst(CORE.filter((k) => k !== "rx"), (k) => labelsOf(doc, k), old);
       if (section === "fu" || !section) {
         const texts = doc.content.fu?.texts ?? [];
-        const i = texts.findIndex((x) => like(x, old));
+        let i = texts.findIndex((x) => same(x, old));
+        if (i < 0 && (section || !keys.some((k) => labelsOf(doc, k).some((r) => same(r.label, old))))) i = texts.findIndex((x) => like(x, old));
         if (i >= 0) {
           const copy = texts.slice();
           copy[i] = next;
@@ -486,12 +469,11 @@ export function useVoiceEditor(chamberId: string) {
         ui.open("glass");
         return { ok: true };
       }
-      const keys = section && CORE.includes(section as ListKey) ? [section as ListKey] : CORE.filter((k) => k !== "rx");
       for (const key of keys) {
         const i = findLabel(labelsOf(doc, key), old);
         if (i === "many") return no("একাধিক লাইন মিলেছে। পুরো লাইনটা বলুন।");
         if (i == null) continue;
-        doc.updateItem(key, i, { label: next, ...(bangla && (key === "adv" || key === "diet") ? { labelBn: next } : {}) } as never);
+        doc.updateItem(key, i, { label: next, ...(key === "adv" || key === "diet" ? { labelBn: bangla ? next : undefined } : {}) } as never);
         ui.open(key as SectionKey, "list", i);
         return { ok: true };
       }
@@ -501,6 +483,11 @@ export function useVoiceEditor(chamberId: string) {
     const act = async (a: VoiceClientAction): Promise<VoiceActResult> => {
       if (visit.busy || visit.dialog) return no("পর্দায় অন্য একটি কাজ খোলা আছে। আগে সেটা শেষ করুন।");
       const patientId = visit.patient?.id;
+      // What was said for another visit is never undone on this one.
+      if (lastPad.current !== drafts.padId) {
+        last.current = [];
+        lastPad.current = drafts.padId;
+      }
 
       if (a.type !== "add_medicine" && a.type !== "add_rx_item" && a.type !== "remove_rx_item" && a.type !== "edit_rx_item" && a.type !== "sign_print") {
         return no("এই কাজটি প্রেসক্রিপশন থেকে করা হয়নি।");
@@ -578,5 +565,5 @@ export function useVoiceEditor(chamberId: string) {
       }),
       act,
     });
-  }, [doc, ui, visit]);
+  }, [doc, ui, visit, drafts]);
 }

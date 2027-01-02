@@ -70,7 +70,7 @@ export const PicturesEditor = observer(function PicturesEditor({ doc, ui }: Sect
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
+          if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
             if (found[0]) pick(found[0].id);
           } else if (e.key === "Escape" && query) {

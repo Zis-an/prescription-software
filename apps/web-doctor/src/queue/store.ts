@@ -48,7 +48,7 @@ export async function refreshQueue() {
     if (left > 0 && left < 86_400_000) pauseEnd = window.setTimeout(() => void refreshQueue(), left + 500);
     set({ board, error: "" });
   } catch (e) {
-    if (chamberId === state.chamberId) set({ error: e instanceof Error ? e.message : "Could not load the queue" });
+    if (asked === edits && turn >= shown && chamberId === state.chamberId) set({ error: e instanceof Error ? e.message : "Could not load the queue" });
   }
 }
 
@@ -63,6 +63,9 @@ export function watchQueue(chamberId: string | null): () => void {
   return () => {
     stops.forEach((stop) => stop());
     window.clearTimeout(pauseEnd);
+    // Signed out: the next doctor of this chamber must not see this board.
+    edits += 1;
+    set({ chamberId: null, board: null, error: "" });
   };
 }
 

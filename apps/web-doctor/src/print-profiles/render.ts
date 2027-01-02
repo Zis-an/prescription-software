@@ -5,6 +5,7 @@
  */
 
 import DOMPurify from "dompurify";
+import { clinicDayOfStamp } from "../appointments/days";
 import { teethCross, teethParts } from "../editor/sections/specialties/dentistry/teeth";
 import { DIAGRAMS } from "../editor/sections/specialties/diagrams";
 import { markedSvg, type Figure } from "../editor/sections/specialties/pictures/pictures";
@@ -110,7 +111,7 @@ function tokenValues(d: SheetData): Record<string, string> {
     "chamber.phone": esc(d.chamber.phone),
     "chamber.hours": esc(d.chamber.hours),
     "chamber.logo": img(d.chamber.logoUrl, "pp-logo"),
-    "rx.date": esc(dmy(d.rx.authoredOn)),
+    "rx.date": esc(dmy(clinicDayOfStamp(String(d.rx.authoredOn ?? "")))),
     "rx.verifyCode": esc(d.rx.verifyCode),
     "rx.id": esc(d.rx.id),
   };
@@ -244,7 +245,7 @@ function patientValue(key: PatientFieldKey, d: SheetData): string {
     case "occupation":
       return p.occupation;
     case "date":
-      return dmy(d.rx.authoredOn);
+      return dmy(clinicDayOfStamp(String(d.rx.authoredOn ?? "")));
     case "serial":
       return d.visit.serial;
   }
@@ -567,7 +568,7 @@ function renderCertificate(c: CertificateBody, d: SheetData): string {
   const bmdc = p.bmdc && p.bmdc !== "—" ? `<div>BMDC Reg. No. ${esc(p.bmdc)}</div>` : "";
   const sign = p.signatureDataUrl ? `<img class="pp-sign-img" src="${esc(p.signatureDataUrl)}" alt="">` : "";
   return (
-    `<div class="pp-cert"><div class="pp-cert-title" role="heading" aria-level="1">${esc(c.title)}</div><div class="pp-cert-meta">${id}<span>Date: ${esc(dmy(d.rx.authoredOn))}</span></div>` +
+    `<div class="pp-cert"><div class="pp-cert-title" role="heading" aria-level="1">${esc(c.title)}</div><div class="pp-cert-meta">${id}<span>Date: ${esc(dmy(clinicDayOfStamp(String(d.rx.authoredOn ?? ""))))}</span></div>` +
     `<div class="pp-cert-text pp-rich">${sanitize(c.html)}</div>` +
     `<div class="pp-cert-sign">${sign}<div class="pp-cert-line"></div><strong>${esc(p.name)}</strong>${p.qualification ? `<div>${esc(p.qualification)}</div>` : ""}${bmdc}</div></div>`
   );

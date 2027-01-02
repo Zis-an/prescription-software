@@ -292,6 +292,7 @@ function httpJson<T>(
       },
       (res) => {
         const chunks: Buffer[] = [];
+        res.on("error", (err) => resolve({ ok: false, status: 0, data: null, error: err.message || "Local STT unreachable" }));
         res.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
         res.on("end", () => {
           const raw = Buffer.concat(chunks).toString("utf8");
@@ -353,6 +354,11 @@ function wantedLlm(): string {
 
 function sidecarLlmStale(h: HealthPayload | null): boolean {
   if (!h) return false;
+  // Our own sidecar was started with the wanted model; another name is only its
+  // fallback while that model is missing, and a restart would not change it.
+  if (sidecarProc && !sidecarProc.killed) return false;
+  // A sidecar named by hand cannot be replaced either.
+  if (process.env.CLINICAL_OS_STT_URL) return false;
   // An older sidecar has no llm field and is not the current Gemma sidecar.
   if (h.llm === undefined) return true;
   const got = String(h.llm || "").trim().toLowerCase();
@@ -396,14 +402,19 @@ export async function localSttReady(): Promise<boolean> {
   return !!(h && h.ready && !sidecarLlmStale(h));
 }
 
+let warming: Promise<unknown> | null = null;
+
 async function waitUntilReady(timeoutMs: number): Promise<boolean> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const h = await fetchHealth();
     if (h?.ready) return true;
-    if (h && !h.ready) {
-      // Kick warmup; ignore errors while model downloads.
-      void httpJson("POST", "/warmup", {}, Math.max(60_000, timeoutMs));
+    if (h && !h.ready && !warming) {
+      // Kick warmup; ignore errors while model downloads. One request at a time:
+      // each waiting one holds a worker thread of the sidecar.
+      warming = httpJson("POST", "/warmup", {}, Math.max(60_000, timeoutMs)).finally(() => {
+        warming = null;
+      });
     }
     await new Promise((r) => setTimeout(r, 1_000));
   }
@@ -470,9 +481,15 @@ async function spawnSidecar(): Promise<boolean> {
           : {}),
       },
     });
-    sidecarProc.on("exit", (code) => {
+    fs.closeSync(out);
+    const proc = sidecarProc;
+    proc.on("exit", (code) => {
       console.warn(`[stt] sidecar exited code=${code}`);
-      sidecarProc = null;
+      if (sidecarProc === proc) sidecarProc = null;
+    });
+    proc.on("error", (err) => {
+      console.warn("[stt] sidecar spawn failed", err);
+      if (sidecarProc === proc) sidecarProc = null;
     });
     console.info(`[stt] spawned ${py} ${serverPy} (log: ${logFile})`);
   } catch (ex) {
@@ -523,6 +540,7 @@ export async function ensureLocalStt(): Promise<boolean> {
     setSttStatus({ enabled: false, phase: "idle", ready: false, message: "Local STT disabled" });
     return false;
   }
+  if (starting) return starting;
   await stopStaleSidecar();
   if (await localSttReady()) {
     setSttStatus({ phase: "ready", ready: true, message: "Local Whisper ready" });
@@ -540,9 +558,15 @@ export async function ensureLocalStt(): Promise<boolean> {
   }
   if (!autostartEnabled()) return false;
   if (!starting) {
-    starting = spawnSidecar().finally(() => {
-      starting = null;
-    });
+    starting = spawnSidecar()
+      .catch((ex) => {
+        console.warn("[stt] start failed", ex);
+        setSttStatus({ phase: "error", ready: false, message: "Could not start speech sidecar", error: String(ex) });
+        return false;
+      })
+      .finally(() => {
+        starting = null;
+      });
   }
   return starting;
 }
@@ -555,7 +579,11 @@ function mapLangHint(lang?: string): string {
 }
 
 /** Signal sidecar to end the current recording early (Mic click while listening). */
+/** A stop asked for while the sidecar was still starting. */
+let stopBeforeStart = false;
+
 export async function stopLocalDictate(): Promise<void> {
+  stopBeforeStart = true;
   try {
     await httpJson("POST", "/dictate/stop", {}, 2_000);
   } catch {
@@ -608,7 +636,10 @@ export async function dictateOnceLocal(opts?: {
     };
   }
 
+  stopBeforeStart = false;
+  const stopped = (): LocalDictateResult => ({ ok: false, transcript: "", engine: "faster-whisper", attempted: true, fallback: false, error: "Dictation stopped" });
   const up = (await localSttHealthy()) || (await ensureLocalStt());
+  if (stopBeforeStart) return stopped();
   if (!up) {
     return {
       ok: false,
@@ -635,6 +666,7 @@ export async function dictateOnceLocal(opts?: {
     }
   }
 
+  if (stopBeforeStart) return stopped();
   const seconds = Math.max(3, Math.min(45, Math.floor(opts?.seconds ?? 12)));
   const lang = mapLangHint(opts?.lang);
   const modeRaw = String(opts?.mode || "auto").toLowerCase();

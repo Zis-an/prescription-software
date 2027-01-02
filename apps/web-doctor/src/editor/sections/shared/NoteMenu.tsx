@@ -175,7 +175,7 @@ export const NoteList = observer(function NoteList({ name, choices, onClose }: {
           } else if (e.key === "ArrowUp" && flat.length) {
             e.preventDefault();
             setCursor(cursor <= 0 ? flat.length - 1 : cursor - 1);
-          } else if (e.key === "Enter") {
+          } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
             const known = flat.find((x) => x.toLowerCase() === q.toLowerCase());
             if (flat[cursor]) pick(flat[cursor]);

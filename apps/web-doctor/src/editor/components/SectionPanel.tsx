@@ -11,7 +11,9 @@ import type { RxDocument } from "../store/RxDocument";
 import { allowedContent, leftOutText } from "../../catalog/blocklist";
 import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
+import { commitFocused } from "../sections/shared/commitFocused";
 import { contentFromPast } from "../visit/pastVisit";
+import { INTERACTION_SHEET, interactionOverrides } from "../safety/interactionOverrides";
 import { useDoctorGroups } from "../../groups/store";
 import { GroupsTab } from "./groups/GroupsTab";
 import { sectionTabs } from "./tabs";
@@ -26,6 +28,10 @@ function copySection(doc: RxDocument, key: SectionKey, past: RxContentV2): numbe
   const items = key === "glass" ? [] : key === "oe" ? past.oe.findings : past[key];
   const before = doc.count(key);
   if (key !== "glass") for (const it of items) doc.addItem(key, JSON.parse(JSON.stringify(it)) as never);
+  if (key === "rx") {
+    const have = interactionOverrides(doc.content);
+    for (const [id, v] of Object.entries(interactionOverrides(past))) if (!have[id]) doc.setSpecialtyField(INTERACTION_SHEET, id, v);
+  }
   // The specialty histories (gynae, eye…), unless one is already being written.
   for (const f of SPECIALTY_FORMS) {
     if (f.section !== key || hasSheet(doc.content, f)) continue;
@@ -64,6 +70,7 @@ export const SectionPanel = observer(function SectionPanel() {
       const t = e.target;
       if (!(t instanceof Element) || t === document.documentElement) return;
       if (t.closest(OUTSIDE_IGNORE)) return;
+      commitFocused();
       ui.close();
     };
     document.addEventListener("pointerdown", onDown, true);
@@ -113,21 +120,23 @@ export const SectionPanel = observer(function SectionPanel() {
             </button>
           ))}
         </div>
+        {/* In the header, beside the search: at the foot of a tall panel doctors missed it. */}
         <button
           type="button"
-          className="rxe-panel-close"
-          aria-label={`Close ${mod.def.title}`}
+          className="rxe-btn is-primary rxe-panel-done"
+          aria-label={`Done with ${mod.def.title}`}
           aria-keyshortcuts="Escape"
-          title="Close (Esc)"
+          title="Done (Esc)"
           onClick={ui.close}
         >
-          <span aria-hidden="true">×</span>
+          <span aria-hidden="true">✓</span>
+          Done
           <kbd aria-hidden="true">Esc</kbd>
         </button>
       </header>
       <div className="rxe-panel-body" role="tabpanel" id={`${tabId(tab)}-panel`} aria-labelledby={tabId(tab)}>
         {tab === "groups" ? (
-          <GroupsTab section={active.section} />
+          <GroupsTab key={active.section} section={active.section} />
         ) : open.form ? (
           <FormTab doc={doc} ui={ui} form={open.form} />
         ) : tab === "teeth" ? (
@@ -152,7 +161,7 @@ export const SectionPanel = observer(function SectionPanel() {
         )}
         {last && pastCount > 0 && active.section !== "oe" && (
           <button type="button" className="rxe-link" onClick={() => {
-              const past = contentFromPast(last);
+              const past = contentFromPast(last, undefined, visit.patient?.id);
               if (active.section !== "rx") return void copySection(doc, active.section, past);
               const { content, dropped } = allowedContent(past);
               copySection(doc, active.section, content);
@@ -161,9 +170,6 @@ export const SectionPanel = observer(function SectionPanel() {
             Copy from last visit ({pastCount})
           </button>
         )}
-        <button type="button" className="rxe-btn is-primary" onClick={ui.close}>
-          Done
-        </button>
       </footer>
     </aside>
     </>

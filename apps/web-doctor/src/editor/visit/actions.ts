@@ -27,14 +27,18 @@ import { SPECIALTY_FORMS } from "../sections/specialties/forms";
 import { formTexts } from "../sections/specialties/forms/learned";
 import { fitsOneChild } from "../sections/medicine/childDose";
 import { rememberDose } from "../sections/medicine/model";
+import { calcPatient, staleCalcFindings } from "../sections/onExamination/calc";
 import { useEditor } from "../store/context";
 import type { RxContentV2 } from "../content";
 import type { SavedRx } from "../store/VisitStore";
-import { blocking, rxAlerts, warnings } from "../safety/rxSafety";
+import { INTERACTION_SHEET } from "../safety/interactionOverrides";
+import { blocking, rxAlerts, staleInteractionOverrides, warnings } from "../safety/rxSafety";
 import { enqueueQueueDone, finishOfflineSave } from "./offlineSign";
 import { printData, signPayload } from "./output";
 import type { Handoff } from "./handoff";
 import { contentFromPast, startingVitals } from "./pastVisit";
+import { startRepeat, withSaved } from "./repeat";
+import { flySave, saveInFlight, saveSettled } from "./saveFlight";
 import { forgetOpenVisit, readOpenVisit, rememberOpenVisit } from "./visitMemory";
 
 /** Flush the outbox; if another flush is already running, wait for that one to finish. */
@@ -52,6 +56,9 @@ async function flushPendingSign(id: string) {
 function mergeLocalRx(patientId: string, list: Prescription[] | null) {
   return withLocalRx(list, localRxForPatient(patientId), pendingPrescriptionSign);
 }
+
+/** The prescription saved last for each patient since the app opened. */
+const justSaved = new Map<string, { rx: Prescription; previousId?: string }>();
 
 function markQueueDoneLocal(visit: { queueRow: QueueRow | null }) {
   if (visit.queueRow) visit.queueRow = { ...visit.queueRow, status: "done" };
@@ -107,6 +114,10 @@ export function useVisitActions() {
       const vitals = { ...doc.content.oe.vitals };
       doc.replace(content);
       for (const [k, v] of Object.entries(vitals)) if (v) doc.setVital(k as never, v);
+      // A copied BSA or MAP follows today's vitals even when O/E stays closed.
+      for (const s of staleCalcFindings(doc.content.oe.findings, doc.content.oe.vitals, calcPatient(visit.patient))) {
+        doc.updateItem("oe", s.index, { value: s.value });
+      }
     };
 
     /** Puts a draft on the pad, with the saved prescription it changes or none. */
@@ -132,7 +143,8 @@ export function useVisitActions() {
       // A new patient always starts a blank pad. Vitals from the previous
       // patient must not stay, even when nothing else was written.
       if (prev && prev.id !== p.id) {
-        if (drafts.leave()) {
+        const saving = drafts.saving;
+        if (drafts.leave() && !saving) {
           toast(`${prev.name}'s unsaved prescription is kept. Open ${prev.name} again to continue it.`, "ok");
         }
         doc.clear();
@@ -188,11 +200,15 @@ export function useVisitActions() {
     /** An empty pad for the same patient, as a prescription of its own. */
     const blankPrescription = () => {
       const p = visit.patient;
+      const was = visit.saved?.id;
       drafts.blank();
       doc.clear();
       visit.setSaved(null);
       ui.close();
       if (!p) return;
+      // The prescription just finished is now this patient's last visit.
+      const last = justSaved.get(p.id);
+      if (was && last?.rx.id === was) visit.setPastRx(withSaved([...visit.pastRx], last.rx, last.previousId));
       for (const [k, v] of Object.entries(startingVitals(p, visit.queueRow))) doc.setVital(k as never, v);
     };
 
@@ -254,22 +270,16 @@ export function useVisitActions() {
       selectPatient(row?.patient ?? patient, row);
     };
 
+    /** Copies one of the open patient's past prescriptions as a new one. */
+    const repeatAs = (rx: Prescription, text: string) =>
+      startRepeat(visit, drafts, () => copyPast(contentFromPast(rx, undefined, visit.patient?.id), text));
+
     const repeatLast = () => {
       const last = visit.lastVisit;
-      if (!last) return;
-      copyPast(contentFromPast(last), "Last visit copied. Change what you need.");
-      drafts.replaced();
+      if (last) repeatAs(last, "Last visit copied. Change what you need.");
     };
 
-    /** Copies one of the open patient's past prescriptions as a new one. */
-    const repeatPast = (rx: Prescription) => {
-      if (visit.saved) {
-        drafts.blank();
-        visit.setSaved(null);
-      }
-      copyPast(contentFromPast(rx), "Prescription copied. Change what you need.");
-      drafts.replaced();
-    };
+    const repeatPast = (rx: Prescription) => repeatAs(rx, "Prescription copied. Change what you need.");
 
     /**
      * Opens a patient sent from their chart, by the same rules as the drawer:
@@ -324,6 +334,11 @@ export function useVisitActions() {
         return;
       }
       const gen = ++chartStart;
+      // Coming back while this patient's save is on its way: wait, so its draft is not offered.
+      if (saveInFlight(remembered.patientId)) {
+        await saveSettled(remembered.patientId);
+        if (gen !== chartStart || visit.patient) return;
+      }
       let patient: Patient | null = null;
       let offline = false;
       try {
@@ -369,12 +384,34 @@ export function useVisitActions() {
         return null;
       }
       if (isSavedNow()) return visit.saved;
+      if (saveInFlight(visit.patient.id)) {
+        toast(`${visit.patient.name}'s earlier prescription is still being saved. Try again in a moment.`, "err");
+        return null;
+      }
+      // Everything is read now: the doctor may move to another visit while this save waits.
+      const patient = visit.patient;
+      const queueRow = visit.queueRow;
+      const signChamberId = visit.chamberId || chamberId;
+      const previousId = visit.saved?.id;
+      const spot = drafts.spot();
+      const previous = visit.saved ? (JSON.parse(visit.saved.snapshot) as typeof doc.content) : undefined;
+      // A reason for a pair of drugs no longer prescribed is not kept.
+      for (const k of staleInteractionOverrides(doc.content)) doc.setSpecialtyField(INTERACTION_SHEET, k, "");
+      const content = doc.toContent();
+      const left = () => drafts.padId !== spot.padId || drafts.isClosed;
+      const showRx = (index?: number) => {
+        if (!left()) ui.open("rx", "list", index);
+      };
+      const refuse = (text: string) => {
+        toast(left() ? `${patient.name}'s prescription was not saved: ${text}` : text, "err");
+        return null;
+      };
       // Checked here for online and offline saves alike. Covers a draft or open pad written before a block.
       const limitProblem = () => {
-        const { dropped } = allowedLines(doc.content.rx);
+        const { dropped } = allowedLines(content.rx);
         if (dropped.length) return `Blocked by the administrator: ${dropped.join(", ")}. Remove or replace to save.`;
         const features = getOrgPublicCached().features;
-        const c = doc.content;
+        const c = content;
         if (features.eyeGlass === false && c.specialty?.["eye-glass"]) return "Eye glass is locked by the administrator. Remove it to save.";
         const dentalWriting =
           !!c.specialty?.["dental-chart"] ||
@@ -382,7 +419,7 @@ export function useVisitActions() {
         if (features.dentalChart === false && dentalWriting) return "Dental chart is locked by the administrator. Remove it to save.";
         if (features.dietChart === false && (c.diet?.length || c.specialty?.["diet-goals"])) return "Diet chart is locked by the administrator. Remove it to save.";
         if (features.physiotherapy === false && c.physio?.length) return "Physiotherapy is locked by the administrator. Remove it to save.";
-        return rxLimitProblem(doc.content.rx);
+        return rxLimitProblem(content.rx);
       };
       visit.setBusy("save");
       try {
@@ -391,19 +428,17 @@ export function useVisitActions() {
           if (navigator.onLine !== false) await loadOrgPublic().catch(() => undefined);
           const problem = limitProblem();
           if (problem) {
-            toast(problem, "err");
-            ui.open("rx", "list");
-            return null;
+            showRx();
+            return refuse(problem);
           }
         }
-        const alerts = rxAlerts(visit.patient, doc.content);
+        const alerts = rxAlerts(patient, content);
         const stop = blocking(alerts);
         if (stop.length) {
           const { treatment } = stop[0];
-          toast(`${stop[0].message}. Remove the medicine or give a reason in ${treatment ? "Oncology treatment" : "Rx"}.`, "err");
-          if (treatment) ui.open("plan", "form:oncology-treatment", treatment.line);
-          else ui.open("rx", "list");
-          return null;
+          if (treatment && !left()) ui.open("plan", "form:oncology-treatment", treatment.line);
+          else showRx();
+          return refuse(`${stop[0].message}. Remove the medicine or give a reason in ${treatment ? "Oncology treatment" : "Rx"}.`);
         }
         const warn = warnings(alerts);
         if (
@@ -413,10 +448,10 @@ export function useVisitActions() {
             { title: "Check before saving", confirmText: "Save anyway" }
           ))
         ) {
-          ui.open("rx", "list");
+          showRx();
           return null;
         }
-        const noDose = doc.content.rx.filter((l) => !l.dose.trim()).map((l) => l.brand);
+        const noDose = content.rx.filter((l) => !l.dose.trim()).map((l) => l.brand);
         if (
           noDose.length &&
           !(await getDialog().confirm(`No dose for ${noDose.join(", ")}. Save anyway?`, {
@@ -424,96 +459,85 @@ export function useVisitActions() {
             confirmText: "Save anyway",
           }))
         ) {
-          ui.open("rx", "list", doc.content.rx.findIndex((l) => !l.dose.trim()));
+          showRx(content.rx.findIndex((l) => !l.dose.trim()));
           return null;
         }
-        if (!getOrgPublicCached().features.prescriptionSign) {
-          toast("Saving prescriptions is locked by the administrator", "err");
-          return null;
-        }
-        const content = doc.toContent();
-        const signChamberId = visit.chamberId || chamberId;
-        const previousId = visit.saved?.id;
-        const previous = visit.saved ? (JSON.parse(visit.saved.snapshot) as typeof content) : undefined;
-        // An earlier offline save must land first, or the server would keep two signed copies.
-        if (previousId && pendingPrescriptionSign(previousId)) await flushPendingSign(previousId);
-        const keepLocal = (saved: SavedRx) => {
-          visit.setSaved(saved);
-          drafts.signed();
-          content.rx.filter((l) => !fitsOneChild(visit.patient?.ageYears, l)).forEach(rememberDose);
-          const lists = cachedDefaultProfile(signChamberId)?.config.body.sections ?? [];
-          countUses(
-            newUses(content, {
-              previous,
-              patient: visit.patient,
-              knownNotes: notesInSection,
-              customTitle: (id) => {
-                // An untitled section reads "Notes" on the pad (ProfileListCard.tsx).
-                const list = lists.find((s) => s.id === id);
-                return list && (list.title || "Notes");
-              },
-              formTexts: (c) => formTexts(c, SPECIALTY_FORMS),
-            }),
-          );
-          markQueueDoneLocal(visit);
-          return saved;
-        };
-        const saveOffline = () => {
-          const saved = finishOfflineSave({
-            content,
-            patient: visit.patient!,
-            chamberId: signChamberId,
-            queueRow: visit.queueRow,
-            previousId,
-          });
-          keepLocal(saved);
-          toast(
-            `Saved on this computer. It will be sent when the connection returns. Verify code ${saved.verifyCode ?? "—"}.`,
-            "ok"
-          );
-          void flush();
-          return saved;
-        };
-        if (previousId && pendingPrescriptionSign(previousId)) return saveOffline();
-        try {
-          const rx = await api.signPrescription({
-            ...signPayload(content, visit.patient.id, signChamberId),
-            ...(previousId ? { previousId } : {}),
-          });
-          const saved: SavedRx = {
-            id: rx.id,
-            verifyCode: rx.verifyCode,
-            shareToken: rx.shareToken,
-            authoredOn: rx.authoredOn,
-            snapshot: JSON.stringify(content),
-          };
-          keepLocal(saved);
-          upsertLocalRx(rx);
-          if (previousId) markLocalRxSuperseded(previousId);
-          if (visit.queueRow) {
+        if (!getOrgPublicCached().features.prescriptionSign) return refuse("Saving prescriptions is locked by the administrator");
+
+        const hold = drafts.hold(content, patient, spot);
+        let signed: Prescription | null = null;
+        const done = () => (hold.left() ? `${patient.name}'s prescription saved.` : "Saved.");
+        return await flySave({
+          patientId: patient.id,
+          patientName: patient.name,
+          previousId,
+          hold,
+          pending: pendingPrescriptionSign,
+          flushPending: flushPendingSign,
+          isNetworkError,
+          toast,
+          alert: (text) => void getDialog().alert(text, { title: "Prescription not saved" }),
+          sign: async () => {
+            const rx = await api.signPrescription({
+              ...signPayload(content, patient.id, signChamberId),
+              ...(previousId ? { previousId } : {}),
+            });
+            signed = rx;
+            return { id: rx.id, verifyCode: rx.verifyCode, shareToken: rx.shareToken, authoredOn: rx.authoredOn, snapshot: JSON.stringify(content) };
+          },
+          signOffline: () => finishOfflineSave({ content, patient, chamberId: signChamberId, queueRow, previousId }),
+          recorded: async (saved, offline) => {
+            if (!hold.left()) markQueueDoneLocal(visit);
+            const rx: Prescription | null = signed ?? localRxForPatient(patient.id).find((r) => r.id === saved.id) ?? null;
+            if (rx) justSaved.set(patient.id, { rx: { ...rx, content: rx.content ?? (content as unknown as Record<string, unknown>) }, previousId });
             try {
-              await api.updateQueueStatus(visit.queueRow.id, "done");
-            } catch (qErr) {
-              if (isNetworkError(qErr)) enqueueQueueDone(visit.queueRow, visit.patient.id, signChamberId);
+              content.rx.filter((l) => !fitsOneChild(patient.ageYears, l)).forEach(rememberDose);
+              const lists = cachedDefaultProfile(signChamberId)?.config.body.sections ?? [];
+              countUses(
+                newUses(content, {
+                  previous,
+                  patient,
+                  knownNotes: notesInSection,
+                  customTitle: (id) => {
+                    // An untitled section reads "Notes" on the pad (ProfileListCard.tsx).
+                    const list = lists.find((s) => s.id === id);
+                    return list && (list.title || "Notes");
+                  },
+                  formTexts: (c) => formTexts(c, SPECIALTY_FORMS),
+                }),
+              );
+            } catch (e) {
+              console.warn("Could not remember what was prescribed", e);
             }
-          }
-          const fu = rx.followUp;
-          const fuText =
-            fu?.status === "booked" && fu.date
-              ? ` Follow-up booked for ${new Date(`${fu.date}T00:00:00`).toLocaleDateString([], { day: "numeric", month: "short" })}.`
-              : fu?.status === "cancelled"
-                ? " Follow-up cancelled."
-                : "";
-          toast(`Saved. Verify code ${rx.verifyCode ?? "—"}.${fuText}`, "ok");
-          void flush();
-          return saved;
-        } catch (e) {
-          if (!isNetworkError(e)) throw e;
-          return saveOffline();
-        }
+            if (offline || !signed) {
+              const where = hold.left() ? `${patient.name}'s prescription saved on this computer.` : "Saved on this computer.";
+              toast(`${where} It will be sent when the connection returns. Verify code ${saved.verifyCode ?? "—"}.`, "ok");
+              void flush();
+              return;
+            }
+            const res: Prescription = signed;
+            upsertLocalRx(res);
+            if (previousId) markLocalRxSuperseded(previousId);
+            if (queueRow) {
+              try {
+                await api.updateQueueStatus(queueRow.id, "done");
+              } catch (qErr) {
+                if (isNetworkError(qErr)) enqueueQueueDone(queueRow, patient.id, signChamberId);
+              }
+            }
+            const fu = res.followUp;
+            const fuText =
+              fu?.status === "booked" && fu.date
+                ? ` Follow-up booked for ${new Date(`${fu.date}T00:00:00`).toLocaleDateString([], { day: "numeric", month: "short" })}.`
+                : fu?.status === "cancelled"
+                  ? " Follow-up cancelled."
+                  : "";
+            toast(`${done()} Verify code ${res.verifyCode ?? "—"}.${fuText}`, "ok");
+            void flush();
+          },
+        });
       } catch (e) {
-        toast(errText(e, "Could not save. Check the internet connection and try again."), "err");
-        return null;
+        return refuse(errText(e, "Could not save. Check the internet connection and try again."));
       } finally {
         visit.setBusy(null);
       }
@@ -541,7 +565,9 @@ export function useVisitActions() {
         return;
       }
       try {
-        await printWithProfile(await printLayout(choice), sheet(saved), { once: choice?.tweaks.once });
+        // Read before waiting, so the sheet is of the visit that was saved.
+        const data = sheet(saved);
+        await printWithProfile(await printLayout(choice), data, { once: choice?.tweaks.once });
       } catch (e) {
         toast(errText(e, "Print failed"), "err");
       }

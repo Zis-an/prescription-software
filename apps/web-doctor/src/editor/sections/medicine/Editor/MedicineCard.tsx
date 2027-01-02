@@ -23,7 +23,8 @@ import {
   resizeSlots,
   slotLabels,
   timesDailyBn,
-  unitsForForm,
+  typedDurationNumber,
+  unitChoices,
   type DurUnit,
 } from "../dose";
 import { useItemsVersion } from "../../../../doctorData/items";
@@ -40,7 +41,6 @@ import { MedicinePicker } from "./MedicinePicker";
 import { Pill, useFitPopover, type PillOption } from "./Pill";
 
 const toBn = (s: string) => s.replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
-const fromBn = (s: string) => s.replace(/[০-৯]/g, (x) => String("০১২৩৪৫৬৭৮৯".indexOf(x)));
 const opts = (values: string[]): PillOption[] => values.map((v) => ({ value: v, label: toBn(v) }));
 
 /**
@@ -188,7 +188,7 @@ const SigRow = observer(function SigRow({ line, set, onMark }: { line: RxLine; s
             label="Unit"
             lang="bn"
             value={line.unit}
-            options={unitChoices(line).map((u) => ({ value: u, label: UNIT_BN[u] ?? u }))}
+            options={unitChoices(line.form, line.unit).map((u) => ({ value: u, label: UNIT_BN[u] ?? u }))}
             onPick={(unit) => set({ unit })}
             type={{ placeholder: "Other unit…" }}
           />
@@ -316,11 +316,6 @@ function Field({ caption, extra, children, grow }: { caption: string; extra?: Re
   );
 }
 
-function unitChoices(line: RxLine): string[] {
-  const list = unitsForForm(line.form);
-  return line.unit && !list.includes(line.unit) ? [...list, line.unit] : list;
-}
-
 /** Dose: one pill per time of day, and "3×" to change how many times a day. */
 const DoseField = observer(function DoseField({ line, set }: { line: RxLine; set: (p: Partial<RxLine>) => void }) {
   const parsed = parseSlots(line.dose);
@@ -432,7 +427,7 @@ function DurationField({ value, onChange }: { value: string; onChange: (v: strin
               options={opts(DUR_NUM_PAGE)}
               more={opts(DUR_NUM_MORE)}
               onPick={(n) => onChange(n ? `${n}${unit}` : "")}
-              type={{ placeholder: "Type…", normalize: (s) => fromBn(s).replace(/\D/g, "") }}
+              type={{ placeholder: "Type…", normalize: typedDurationNumber }}
               align="right"
             />
           )}
@@ -579,7 +574,7 @@ const Remarks = observer(function Remarks({ line, set }: { line: RxLine; set: (p
           } else if (e.key === "ArrowUp" && list.length) {
             e.preventDefault();
             setCursor((at - 1 + list.length) % list.length);
-          } else if (e.key === "Enter") {
+          } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
             if (open && list[at]) choose(list[at]);
             else if (query) choose({ kind: "remark", label: query });

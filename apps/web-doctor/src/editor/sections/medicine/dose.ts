@@ -84,6 +84,15 @@ export const DUR_UNITS: { value: DurUnit; label: string; labelBn: string }[] = [
   { value: "m", label: "Months", labelBn: "মাস" },
 ];
 
+/**
+ * The whole number in a typed duration ("10", "10 days"). Null for "1.5" or
+ * "5-7", whose digits joined would read as 15 or 57.
+ */
+export function typedDurationNumber(s: string): string | null {
+  const runs = s.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).match(/\d+/g) ?? [];
+  return runs.length > 1 ? null : (runs[0] ?? "");
+}
+
 /** "7d" / "2w" / "1m" / "cont"; null for empty or free text. */
 export function parseDuration(s: string): Duration {
   const v = s.trim().toLowerCase();
@@ -123,6 +132,15 @@ export function unitsForForm(form: string): string[] {
     default:
       return ["tablet", "teaspoon", "ml", "drop", "puff"];
   }
+}
+
+/** The short names doctors write for a tablet and a capsule. They print as written. */
+export const SHORT_UNITS = ["tab", "cap"];
+
+/** What the Unit field offers: the form's units, "tab" and "cap", then a unit typed before. */
+export function unitChoices(form: string, current: string): string[] {
+  const list = [...unitsForForm(form), ...SHORT_UNITS];
+  return current && !list.includes(current) ? [...list, current] : list;
 }
 
 /** Cream / ointment: applied N times a day instead of a per-slot dose. */

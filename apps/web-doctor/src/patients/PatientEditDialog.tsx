@@ -56,14 +56,15 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
     const weight = num("weightKg", 400);
     const height = num("heightCm", 260);
     if (!f.name.trim()) return setError("Write the patient's name.");
-    if (f.phone.trim() && !PHONE.test(f.phone.trim())) return setError("Mobile number should be digits only, e.g. 01711000000.");
-    if (f.kinPhone.trim() && !PHONE.test(f.kinPhone.trim())) return setError("The contact's mobile number should be digits only, e.g. 01711000000.");
-    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError("The email address is not complete.");
+    // Only what was changed is checked: an older stored value must not block other edits.
+    if (f.phone !== start.phone && f.phone.trim() && !PHONE.test(f.phone.trim())) return setError("Mobile number should be digits only, e.g. 01711000000.");
+    if (f.kinPhone !== start.kinPhone && f.kinPhone.trim() && !PHONE.test(f.kinPhone.trim())) return setError("The contact's mobile number should be digits only, e.g. 01711000000.");
+    if (f.email !== start.email && f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError("The email address is not complete.");
     // A card number is 10 or 17 digits, an old one 13; other papers (birth certificate) have 17.
     if (f.nationalId !== start.nationalId && f.nationalId.trim() && !/^(\d{10}|\d{13}|\d{17})$/.test(f.nationalId.replace(/[\s-]/g, ""))) return setError("A national ID or birth certificate number has 10, 13 or 17 digits.");
-    if (!age) return setError(AGE_HELP);
-    if (weight === undefined) return setError("Weight should be a number in kg.");
-    if (height === undefined) return setError("Height should be a number in cm.");
+    if (!age && f.age !== start.age) return setError(AGE_HELP);
+    if (weight === undefined && f.weightKg !== start.weightKg) return setError("Weight should be a number in kg.");
+    if (height === undefined && f.heightCm !== start.heightCm) return setError("Height should be a number in cm.");
 
     const all = {
       name: f.name.trim(),
@@ -79,7 +80,7 @@ export function PatientEditDialog({ patient: p, onClose, onSaved }: { patient: P
       chronicMeds: splitList(f.chronicMeds),
     };
     const changed: Record<string, unknown> = Object.fromEntries(Object.entries(all).filter(([k]) => f[k as Key] !== start[k as Key]));
-    if (f.age !== start.age) Object.assign(changed, age.birthDate ? age : { birthDate: null });
+    if (age && f.age !== start.age) Object.assign(changed, age.birthDate ? age : { birthDate: null });
     if (f.chamberId !== start.chamberId) changed.chamberId = f.chamberId || null;
     if (referredBy.join("\n") !== (p.referredBy ?? []).join("\n")) changed.referredBy = referredBy;
     if (!Object.keys(changed).length) return onClose();
