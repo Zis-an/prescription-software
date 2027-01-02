@@ -2,6 +2,7 @@ import { makeAutoObservable, toJS } from "mobx";
 import {
   defaultScreenLayout,
   getSection,
+  offersSection,
   type PadColumn,
   type ScreenLayout,
   type SectionKey,
@@ -142,6 +143,8 @@ export class EditorUi {
   }
 
   isHidden(key: SectionKey): boolean {
+    // Turned on before, by a doctor of another specialty.
+    if (!offersSection(key, this.specialty)) return true;
     const features = getOrgPublicCached().features;
     if (key === "glass" && features.eyeGlass === false) return true;
     if (key === "diet" && features.dietChart === false) return true;
@@ -159,11 +162,11 @@ export class EditorUi {
     return this.layout.left.includes(key) ? "left" : "right";
   }
 
-  /** Moves a section up (-1) or down (+1) within its column. */
-  move(key: SectionKey, dir: -1 | 1) {
+  /** Moves a section up (-1) or down (+1) within its column, past the next one listed in `shown`. */
+  move(key: SectionKey, dir: -1 | 1, shown: readonly SectionKey[] = this.layout[this.columnOf(key)]) {
     const list = this.layout[this.columnOf(key)];
     const i = list.indexOf(key);
-    const j = i + dir;
+    const j = list.indexOf(shown[shown.indexOf(key) + dir]);
     if (i < 0 || j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
   }
@@ -183,10 +186,10 @@ export class EditorUi {
   /**
    * Visible sections per rendered column. One-column mode shows left then
    * right. Glasses, physiotherapy or a diet chart written by a colleague shows
-   * even where the doctor does not use that section: it prints.
+   * even for a doctor of another specialty: it prints.
    */
   columns(written: (key: SectionKey) => boolean): SectionKey[][] {
-    const visible = (list: SectionKey[]) => list.filter((k) => !this.layout.hidden.includes(k) || ((!!getSection(k).specialties || !getSection(k).visibleByDefault) && written(k)));
+    const visible = (list: SectionKey[]) => list.filter((k) => !this.isHidden(k) || ((!!getSection(k).specialties || !getSection(k).visibleByDefault) && written(k)));
     const left = visible(this.layout.left);
     const right = visible(this.layout.right);
     return this.layout.columns === 1 ? [[...left, ...right]] : [left, right];

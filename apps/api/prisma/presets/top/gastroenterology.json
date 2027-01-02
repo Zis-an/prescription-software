@@ -63,5 +63,7 @@
       {"label": "Refer to nutritionist", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "adv", "name": "Acidity advice", "score": 40, "items": [{"label": "তেল ও মসল্লা যুক্ত খাবার এড়িয়ে চলুন"}, {"label": "খেয়ে সঙ্গে সঙ্গে শুয়ে পড়বেন না"}, {"label": "শোয়ার অন্তত দুই ঘণ্টা আগে খাওয়াদাওয়া সেরে ফেলুন"}, {"label": "ধূমপান করবেন না"}]}
+  ]
 }

@@ -78,5 +78,7 @@
       {"label": "Sac patency test", "score": 32}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "adv", "name": "Eye care advice", "score": 40, "items": [{"label": "চোখ চুলকাবেন না"}, {"label": "চোখে পানি লাগাবেন না"}, {"label": "রোদে Sun Glass ব্যাবহার করুন"}]}
+  ]
 }

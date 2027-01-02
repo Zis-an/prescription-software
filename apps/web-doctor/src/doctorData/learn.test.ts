@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RxContentV2 } from "../editor/content";
 import { newUses, usesIn } from "./learn.ts";
+import { customSectionKey } from "./notes.ts";
 
 const line = (brand: string, over = {}) => ({ brand, generic: "", form: "tab", strength: "500 mg", ...over });
 const content = (over: object) => ({ cc: [], hx: [], oe: { vitals: {}, findings: [] }, inv: [], dx: [], rx: [], plan: [], adv: [], ...over }) as unknown as RxContentV2;
@@ -37,6 +38,19 @@ describe("what a saved prescription counts", () => {
     const uses = newUses(c, { knownNotes: () => ["At night"] });
     assert.deepEqual(uses.filter((u) => u.kind === "note").map((u) => u.data), [{ label: "At night", item: "Fever" }, { label: "Tepid sponging", item: "Fever" }]);
     assert.deepEqual(uses.filter((u) => u.key.startsWith("rxnote|")).map((u) => u.data.label), ["With plenty of water", "Taper slowly"]);
+  });
+
+  it("remembers custom sections by title, and typed specialty text", () => {
+    const c = content({ custom: { "lst-1a-2": [{ label: "Walking", note: "30 min" }], gone: [{ label: "Old" }] } });
+    const uses = newUses(c, {
+      customTitle: (id) => (id === "lst-1a-2" ? " Exercise | Plan " : undefined),
+      formTexts: () => [
+        { section: "form.cardiac-exam.murmur", item: "Murmur", text: "pansystolic", whole: false },
+        { section: "form.vascular-exam.skin", item: "Skin", text: "Shiny, thin", whole: true },
+      ],
+    });
+    assert.equal(uses[0].key, `${customSectionKey("Exercise | Plan")}|walking`);
+    assert.deepEqual(uses.map((u) => [u.kind, u.data.label]), [["term", "Walking"], ["note", "30 min"], ["note", "pansystolic"], ["note", "Shiny, thin"]]);
   });
 
   it("does not keep text about the patient", () => {

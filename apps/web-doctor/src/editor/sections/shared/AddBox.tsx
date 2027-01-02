@@ -10,7 +10,7 @@ import { FloatList } from "./FloatList";
 import { ItemNoteMenu, NoteButton, opensNotes, useNoteMenu, type NoteTarget } from "./NoteMenu";
 import { PickMark } from "./PickMark";
 import { rankTerms } from "./rankTerms";
-import { loadRecent, mergeSuggestions, type Suggestion } from "./recentTerms";
+import { hiddenTerms, loadRecent, mergeSuggestions, withoutHidden, type Suggestion } from "./recentTerms";
 import { capitalFirst, focusSelected, readTyped, useSelectOnClick } from "./searchBox";
 
 /** How many quick-pick chips show with an empty box, and how many matches while typing. */
@@ -41,6 +41,7 @@ export const AddBox = observer(function AddBox({
   recentKey,
   common,
   placeholder,
+  label = placeholder,
   onAdd,
   onRemove,
   chipsLabel = "Common",
@@ -55,7 +56,10 @@ export const AddBox = observer(function AddBox({
   recentKey: string;
   common: Suggestion[];
   placeholder: string;
-  onAdd: (s: Suggestion) => void;
+  /** Name of the box for screen readers, when the placeholder does not say it. */
+  label?: string;
+  /** `typed`: the text as written, not a suggestion. */
+  onAdd: (s: Suggestion & { typed?: boolean }) => void;
   /** Takes a ticked suggestion's item out of the section (the ✕ on it). */
   onRemove?: (s: Suggestion) => void;
   chipsLabel?: string;
@@ -98,15 +102,15 @@ export const AddBox = observer(function AddBox({
   // Empty box: recents, then the section's top presets (or the built-in list).
   const quick = useMemo(() => {
     // The built-in list follows the catalogue presets, so a short preset list is filled up.
-    const base = useCat ? mergeSuggestions(index!.top(catalog!.sections, QUICK_LIMIT, catalog!.subType).map(termSuggestion), common) : common;
-    return mergeSuggestions(recent, base).slice(0, QUICK_LIMIT);
+    const base = useCat ? mergeSuggestions(index!.top(catalog!.sections, QUICK_LIMIT + hiddenTerms(recentKey).size, catalog!.subType).map(termSuggestion), common) : common;
+    return mergeSuggestions(recent, withoutHidden(recentKey, base)).slice(0, QUICK_LIMIT);
   }, [useCat, index, sections, catalog?.subType, common, recent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Typing: the full text, then the doctor's own by score, then catalogue matches.
   const matches = useMemo(() => {
     if (!q) return [];
     const presets = useCat ? index!.search(catalog!.sections, q, MATCH_LIMIT, catalog!.subType).map(termSuggestion) : [];
-    return rankTerms(recent, mergeSuggestions(presets, common), q, MATCH_LIMIT);
+    return rankTerms(recent, withoutHidden(recentKey, mergeSuggestions(presets, common)), q, MATCH_LIMIT);
   }, [q, useCat, index, sections, catalog?.subType, common, recent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const exact = matches.some((m) => m.label.toLowerCase() === q.toLowerCase());
@@ -172,7 +176,7 @@ export const AddBox = observer(function AddBox({
           type="text"
           value={query}
           placeholder={placeholder}
-          aria-label={placeholder}
+          aria-label={label}
           aria-expanded={open && options.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"

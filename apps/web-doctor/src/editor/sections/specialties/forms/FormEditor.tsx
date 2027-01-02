@@ -4,6 +4,7 @@ import { todayIso } from "../../shared/padFormat";
 import { NoteInput } from "../../shared/NoteInput";
 import type { SectionEditorProps } from "../../types";
 import { CollapsedForm } from "./CollapsedForm";
+import { learnedAt } from "./learned";
 import { blockAt, formSheet, isShown } from "./lines";
 import type { FormBlock, FormField, SpecialtyForm } from "./types";
 
@@ -44,7 +45,7 @@ const OpenForm = observer(function OpenForm({
                 {b.fields
                   .filter((f) => isShown(f, sheet))
                   .map((f) => (
-                    <FieldInput key={f.id} field={f} value={sheet[f.id] ?? ""} onChange={(v) => doc.setSpecialtyField(form.id, f.id, v)} />
+                    <FieldInput key={f.id} formId={form.id} field={f} value={sheet[f.id] ?? ""} onChange={(v) => doc.setSpecialtyField(form.id, f.id, v)} />
                   ))}
               </div>
             )}
@@ -56,7 +57,7 @@ const OpenForm = observer(function OpenForm({
   );
 });
 
-function FieldInput({ field: f, value, onChange }: { field: FormField; value: string; onChange: (v: string) => void }) {
+function FieldInput({ formId, field: f, value, onChange }: { formId: string; field: FormField; value: string; onChange: (v: string) => void }) {
   const label = f.unit ? `${f.label} (${f.unit})` : f.label;
   if (f.kind === "chips") {
     const other = value && !f.options?.includes(value) ? value : "";
@@ -76,7 +77,7 @@ function FieldInput({ field: f, value, onChange }: { field: FormField; value: st
       </div>
     );
   }
-  if (f.kind === "text") return <NoteInput label={label} value={value} placeholder={f.placeholder ?? ""} onSave={onChange} />;
+  if (f.kind === "text") return <NoteInput label={label} value={value} placeholder={f.placeholder ?? ""} onSave={onChange} suggest={learnedAt(formId, f)} />;
   return (
     <label className="rxe-field">
       <span>{label}</span>

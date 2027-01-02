@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { getDialog } from "../../lib/dialog";
 import { SIGNATURE_EVENT } from "../../lib/doctorSignature";
@@ -29,6 +29,9 @@ type TabKey = (typeof TABS)[number]["key"];
 /** Five-tab print profile editor with a live preview of the printed page. */
 export function PrintProfileEditorPage() {
   const { id = "" } = useParams();
+  // The first-login setup opens this page, and takes the doctor back.
+  const setup = (useLocation().state as { back?: { to: string; label: string } } | null)?.back;
+  const back = setup ?? { to: "/print-profiles", label: "Print profiles" };
   const { session } = useAuth();
   const { toast } = useToast();
   const [profile, setProfile] = useState<PrintProfile | null>(null);
@@ -142,17 +145,17 @@ export function PrintProfileEditorPage() {
       <header className="pp-page-head">
         <div>
           <Link
-            to="/print-profiles"
+            to={back.to}
             className="pp-back"
             onClick={(e) => {
               if (!dirty) return;
               e.preventDefault();
               void getDialog()
                 .confirm("Leave without saving your changes?", { title: "Unsaved changes", confirmText: "Leave", danger: true, focusCancel: true })
-                .then((leave) => leave && navigate("/print-profiles"));
+                .then((leave) => leave && navigate(back.to));
             }}
           >
-            ← Print profiles
+            ← {back.label}
           </Link>
           <h1>
             {name || "Untitled profile"}

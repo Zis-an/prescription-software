@@ -1,6 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useRef } from "react";
-import { getSection, type PadColumn, type SectionKey } from "../sections";
+import { getSection, offersSection, type PadColumn, type SectionKey } from "../sections";
 import { useEditor } from "../store/context";
 
 /**
@@ -83,7 +83,7 @@ export const LayoutDrawer = observer(function LayoutDrawer() {
 
 const ColumnList = observer(function ColumnList({ column, title }: { column: PadColumn; title: string }) {
   const { ui } = useEditor();
-  const keys = ui.layout[column];
+  const keys = ui.layout[column].filter((k) => offersSection(k, ui.specialty));
   const other: PadColumn = column === "left" ? "right" : "left";
   return (
     <div className="rxe-layout-col">
@@ -110,7 +110,7 @@ const ColumnList = observer(function ColumnList({ column, title }: { column: Pad
                   className="rxe-icon-btn"
                   aria-label={`Move ${def.title} up`}
                   disabled={i === 0}
-                  onClick={() => ui.move(k, -1)}
+                  onClick={() => ui.move(k, -1, keys)}
                 >
                   ↑
                 </button>
@@ -119,7 +119,7 @@ const ColumnList = observer(function ColumnList({ column, title }: { column: Pad
                   className="rxe-icon-btn"
                   aria-label={`Move ${def.title} down`}
                   disabled={i === keys.length - 1}
-                  onClick={() => ui.move(k, 1)}
+                  onClick={() => ui.move(k, 1, keys)}
                 >
                   ↓
                 </button>

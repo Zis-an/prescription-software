@@ -100,8 +100,6 @@
 }
 
 .mi h2 {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
   font-size: 0.95rem;
   font-weight: 600;
 }
@@ -122,15 +120,189 @@
 
 .mi-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 92px 28px;
+  grid-template-columns: minmax(0, 1fr) 64px 92px 48px;
   align-items: center;
   gap: 8px;
   min-height: 34px;
   font-size: var(--fs-ui);
 }
 
-.mi-row.is-med {
-  grid-template-columns: 78px minmax(0, 1fr) 64px 92px 28px;
+.mi-row.is-movable {
+  grid-template-columns: 78px minmax(0, 1fr) 64px 92px 48px;
+}
+
+.mi-title,
+.mi-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mi-title {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mi-group + .mi-group {
+  margin-top: 14px;
+}
+
+.mi-group-head {
+  min-height: 32px;
+}
+
+.mi-group-head h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+
+.mi-group-head .mi-link {
+  margin-left: auto;
+}
+
+.mi-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.mi-tabs button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+  cursor: pointer;
+}
+
+.mi-tabs button.is-on {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.mi-place {
+  display: grid;
+  grid-template-columns: 20px 26px 1fr;
+  align-items: center;
+}
+
+.mi-pos {
+  grid-column: 3;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mi-action {
+  text-align: right;
+}
+
+.mi-row > .mi-x {
+  justify-self: end;
+}
+
+.mi-notes {
+  margin-left: 8px;
+}
+
+.mi-list li.is-dragging {
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 28, 24, 0.16);
+}
+
+.mi-more {
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: var(--fs-ui);
+  cursor: pointer;
+}
+
+.mi .mi-unsent {
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: var(--fs-ui);
+}
+
+.mi-link {
+  margin-left: auto;
+}
+
+.mi-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.mi-tabs button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+  cursor: pointer;
+}
+
+.mi-tabs button.is-on {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.mi-place {
+  display: grid;
+  grid-template-columns: 20px 26px 1fr;
+  align-items: center;
+}
+
+.mi-pos {
+  grid-column: 3;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mi-action {
+  text-align: right;
+}
+
+.mi-row > .mi-x {
+  justify-self: end;
+}
+
+.mi-notes {
+  margin-left: 8px;
+}
+
+.mi-list li.is-dragging {
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 28, 24, 0.16);
+}
+
+.mi-more {
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: var(--fs-ui);
+  cursor: pointer;
+}
+
+.mi .mi-unsent {
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: var(--fs-ui);
 }
 
 .mi .mi-order {
@@ -148,11 +320,9 @@
   cursor: pointer;
 }
 
-.mi-moves {
-  display: flex;
-}
-
 .mi-move {
+  display: grid;
+  place-items: center;
   width: 26px;
   height: 28px;
   padding: 0;
@@ -163,14 +333,9 @@
   cursor: pointer;
 }
 
-.mi-move:hover:not(:disabled) {
+.mi-move:hover {
   background: var(--brand-soft);
   color: var(--brand);
-}
-
-.mi-move:disabled {
-  opacity: 0.25;
-  cursor: default;
 }
 
 .mi-lock {
@@ -180,16 +345,17 @@
   color: var(--muted);
 }
 
-.mi-label .mi-sponsored {
+.mi-label .mi-tag {
   padding: 0 5px;
   border: 1px solid var(--line);
   border-radius: 4px;
 }
 
 .mi-row.is-note {
-  grid-template-columns: minmax(0, 1fr) 28px;
-  min-height: 28px;
-  padding-left: 18px;
+  grid-template-columns: 20px minmax(0, 1fr) 64px 48px;
+  min-height: 30px;
+  margin-left: 78px;
+  border-bottom: 0;
   color: var(--ink-2);
 }
 
@@ -268,7 +434,16 @@
   }
 
   .mi-row {
-    grid-template-columns: minmax(0, 1fr) 56px 28px;
+    grid-template-columns: minmax(0, 1fr) 56px 44px;
+  }
+
+  .mi-row.is-movable {
+    grid-template-columns: 66px minmax(0, 1fr) 56px 44px;
+  }
+
+  .mi-row.is-note {
+    grid-template-columns: 20px minmax(0, 1fr) 56px 44px;
+    margin-left: 24px;
   }
 
   .mi-date {

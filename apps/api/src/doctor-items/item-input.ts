@@ -43,11 +43,15 @@ export function cleanKind(v: unknown): ItemKind {
   return v as ItemKind;
 }
 
+/** "cc", "hx.medical"; a custom section by its title; a specialty field (notes only). */
+const TERM_KEY = /^(?:[a-z.]+|custom\.[^|]+)\|.+/;
+const NOTE_KEY = /^(?:[a-z.]+|custom\.[^|]+|form\.[A-Za-z0-9.-]+)\|.+\|[a-z0-9]+$/;
+
 export function cleanKey(kind: ItemKind, v: unknown): string {
   const key = typeof v === "string" ? v.trim().slice(0, MAX_KEY) : "";
   if (!key) throw new ContentError("key is required");
-  if (kind === "term" && !/^[a-z.]+\|.+/.test(key)) throw new ContentError('a term key is "<section>|<label>"');
-  if (kind === "note" && !/^[a-z.]+\|.+\|[a-z0-9]+$/.test(key)) throw new ContentError('a note key is "<section>|<item>|<hash>"');
+  if (kind === "term" && !TERM_KEY.test(key)) throw new ContentError('a term key is "<section>|<label>"');
+  if (kind === "note" && !NOTE_KEY.test(key)) throw new ContentError('a note key is "<section>|<item>|<hash>"');
   if (kind === "dose" && !/^[bg]:.+/.test(key)) throw new ContentError('a dose key starts with "b:" (brand) or "g:" (generic)');
   if (kind === "prefs" && key !== "editor") throw new ContentError('the prefs key is "editor"');
   return key;
@@ -59,11 +63,11 @@ export function cleanData(kind: ItemKind, v: unknown): Obj {
   let out: Obj;
   switch (kind) {
     case "term":
-      out = compact({ label: str(o.label, 500), labelBn: str(o.labelBn, 500), hint: str(o.hint, 60), termId: str(o.termId, 80) });
+      out = compact({ label: str(o.label, 500), labelBn: str(o.labelBn, 500), hint: str(o.hint, 60), termId: str(o.termId, 80), pos: cleanCount(o.pos), hidden: o.hidden === true || undefined });
       if (!out.label) throw new ContentError("a term needs a label");
       break;
     case "note":
-      out = compact({ label: str(o.label, 500), item: str(o.item, 500) });
+      out = compact({ label: str(o.label, 500), item: str(o.item, 500), pos: cleanCount(o.pos) });
       if (!out.label) throw new ContentError("a note needs text");
       break;
     case "dose":

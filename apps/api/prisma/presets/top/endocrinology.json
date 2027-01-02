@@ -68,5 +68,7 @@
       {"label": "Weight monitoring", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "dx", "name": "Osteoporosis with low vitamin D", "score": 40, "items": [{"label": "Osteoporosis"}, {"label": "Vitamin D deficiency"}]}
+  ]
 }

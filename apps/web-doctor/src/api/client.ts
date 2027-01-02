@@ -441,6 +441,8 @@ export async function updateMyProfile(body: {
   email?: string;
   specialty?: string;
   avatarUrl?: string | null;
+  /** The first-login setup was finished or skipped. */
+  onboarded?: true;
 }): Promise<DoctorSession> {
   const me = await request<Record<string, unknown>>("/auth/me", {
     method: "PATCH",

@@ -18,14 +18,12 @@ import { PHYSIO_DURATIONS } from "../../physiotherapy/suggestions";
 import { PLAN_COMMON } from "../suggestions";
 
 /** Catalogue sections suggested here (presets from the platform admin). */
-const ALL = { sections: ["plan", "physio"] as TermSection[] };
 const PLAN = { sections: ["plan"] as TermSection[] };
 
 /**
  * Treatment plan: referral, procedure, next steps… with a note. Dentists add
  * teeth and a date; orthopaedic doctors a date, the next plan and its date.
- * Physiotherapy has its own section; where that is hidden, its names are
- * suggested here too.
+ * Physiotherapy has its own section, for the specialties that write it.
  */
 export const TreatmentPlanEditor = observer(function TreatmentPlanEditor(props: SectionEditorProps) {
   const { doc, ui } = props;
@@ -40,7 +38,7 @@ export const TreatmentPlanEditor = observer(function TreatmentPlanEditor(props: 
       <AddBox
         recentKey="plan"
         added={doc.content.plan.map((x) => x.label)}
-        catalog={ui.isHidden("physio") ? ALL : PLAN}
+        catalog={PLAN}
         common={PLAN_COMMON}
         placeholder="Type a plan item, e.g. refer to surgeon, and press Enter"
         onAdd={add}

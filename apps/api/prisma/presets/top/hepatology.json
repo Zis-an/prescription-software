@@ -65,5 +65,9 @@
       {"label": "Hepatitis B vaccination of family", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "cc", "name": "Jaundice", "score": 40, "items": [{"label": "Jaundice"}, {"label": "Loss of appetite"}, {"label": "Nausea"}, {"label": "Easy Fatigueability"}]},
+    {"section": "oe", "name": "Liver findings", "score": 40, "items": [{"label": "Jaundice"}, {"label": "Hepatomegaly"}, {"label": "Ascites"}]},
+    {"section": "inv", "name": "Jaundice tests", "score": 40, "items": [{"label": "LFT"}, {"label": "Serum Bilirubin"}, {"label": "SGPT"}, {"label": "HBsAg"}, {"label": "Anti - HCV"}, {"label": "PT with INR"}, {"label": "USG - Whole Abdomen"}]}
+  ]
 }

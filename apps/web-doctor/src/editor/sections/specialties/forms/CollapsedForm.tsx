@@ -5,15 +5,18 @@ import { useEditor } from "../../../store/context";
 import { NoteInput } from "../../shared/NoteInput";
 import { todayIso } from "../../shared/padFormat";
 import { fixedOptions, PickInput } from "../../shared/PickInput";
+import { notesFor } from "../../shared/recentTerms";
+import { useItemsVersion } from "../../../../doctorData/items";
 import { drugItemLabel, DrugSearch } from "../../history/Editor/DrugSearch";
 import type { SectionEditorProps } from "../../types";
 import { DIAGRAMS } from "../diagrams";
 import { blockAt, blockText, formSheet, isShown } from "./lines";
+import { learnedAt } from "./learned";
 import { formPatient } from "./patient";
 import { filledRepeats, multiOf, toggleMulti, val, withoutRepeat } from "./text";
 import type { DrugWork, FormBlock, FormField, SpecialtyForm } from "./types";
 
-type Cell = { value: string; onChange: (v: string) => void };
+type Cell = { value: string; onChange: (v: string) => void; /** Where this field's earlier texts are kept, when it is remembered. */ learn?: { section: string; item: string } };
 
 /**
  * A specialty form as headings: the open one shows its fields, the others the
@@ -29,7 +32,7 @@ export const CollapsedForm = observer(function CollapsedForm({ form, doc, ui }: 
     setOpen(fromPad);
     root.current?.querySelector(`[data-block="${fromPad}"]`)?.scrollIntoView({ block: "nearest" });
   }, [fromPad]);
-  const cell = (f: FormField): Cell => ({ value: sheet[f.id] ?? "", onChange: (v) => doc.setSpecialtyField(form.id, f.id, v) });
+  const cell = (f: FormField): Cell => ({ value: sheet[f.id] ?? "", onChange: (v) => doc.setSpecialtyField(form.id, f.id, v), learn: learnedAt(form.id, f) });
 
   return (
     <div ref={root} className="rxe-fold-list">
@@ -310,7 +313,11 @@ const CalcResult = observer(function CalcResult({ block, sheet, set }: { block: 
   );
 });
 
-function Pick({ field: f, label, value, onChange, width, withLabel }: Cell & { field: FormField; label: string; width?: number; withLabel?: boolean }) {
+function Pick({ field: f, label, value, onChange, learn, width, withLabel }: Cell & { field: FormField; label: string; width?: number; withLabel?: boolean }) {
+  useItemsVersion();
+  const fixed = f.options ?? [];
+  // What the doctor typed here before follows the fixed choices.
+  const own = learn ? notesFor(learn.section, learn.item).filter((t) => !fixed.some((o) => o.toLowerCase() === t.toLowerCase())) : [];
   return (
     <PickInput
       label={label}
@@ -318,7 +325,7 @@ function Pick({ field: f, label, value, onChange, width, withLabel }: Cell & { f
       // Side by side, "Normal" alone would not say what is normal.
       display={withLabel && value ? `${f.label}: ${value}` : undefined}
       placeholder={withLabel ? f.label : f.placeholder ?? ""}
-      options={fixedOptions((f.options ?? []).map((o) => ({ value: o, label: o })))}
+      options={fixedOptions([...fixed, ...own].map((o) => ({ value: o, label: o })))}
       onPick={onChange}
       width={width}
       free
@@ -326,10 +333,10 @@ function Pick({ field: f, label, value, onChange, width, withLabel }: Cell & { f
   );
 }
 
-function Control({ field: f, label, value, onChange }: Cell & { field: FormField; label: string }) {
+function Control({ field: f, label, value, onChange, learn }: Cell & { field: FormField; label: string }) {
   switch (f.kind) {
     case "pick":
-      return <Pick field={f} label={label} value={value} onChange={onChange} />;
+      return <Pick field={f} label={label} value={value} onChange={onChange} learn={learn} />;
     case "chips":
     case "multi": {
       const on = f.kind === "multi" ? multiOf(value) : [value];
@@ -360,7 +367,7 @@ function Control({ field: f, label, value, onChange }: Cell & { field: FormField
         </button>
       );
     case "text":
-      return <NoteInput compact label={label} value={value} placeholder={f.placeholder ?? ""} onSave={onChange} />;
+      return <NoteInput compact label={label} value={value} placeholder={f.placeholder ?? ""} onSave={onChange} suggest={learn} ownLabel />;
     default:
       return (
         <input

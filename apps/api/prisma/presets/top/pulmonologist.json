@@ -70,5 +70,7 @@
       {"label": "Refer to DOTS centre", "score": 34}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "dx", "name": "Asthma with nose allergy", "score": 40, "items": [{"label": "Bronchial asthma"}, {"label": "Allergic rhinitis"}]}
+  ]
 }

@@ -1,8 +1,9 @@
 import { observer } from "mobx-react-lite";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useCatalog } from "../../../../catalog/catalog";
 import type { AdvItem } from "../../../content";
 import type { TermSection } from "../../../../catalog/search";
+import { useArranged } from "../../../components/groups/useTemplates";
 import { AddBox } from "../../shared/AddBox";
 import { ItemRows } from "../../shared/ItemRows";
 import { NoteInput } from "../../shared/NoteInput";
@@ -68,7 +69,7 @@ export const AdviceEditor = observer(function AdviceEditor(props: SectionEditorP
 /** Preset advice sets (e.g. "Advices (OSA)"): one click adds every line. */
 const AdviceGroups = observer(function AdviceGroups({ doc }: SectionEditorProps) {
   const { index } = useCatalog();
-  const groups = index?.groupsFor("adv", 12) ?? [];
+  const groups = useArranged(useMemo(() => index?.groupsFor("adv", 200) ?? [], [index])).slice(0, 12);
   if (!groups.length) return null;
   return (
     <div className="rxe-quick">

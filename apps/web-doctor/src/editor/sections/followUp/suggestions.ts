@@ -6,3 +6,5 @@ export const FU_TEXTS = [
   "খালি পেটে আসবেন",
   "পুরাতন প্রেসক্রিপশন সাথে আনবেন",
 ];
+
+export const FU_COMMON = FU_TEXTS.map((label) => ({ label }));

@@ -115,6 +115,8 @@ model User {
   companyManager Boolean   @default(false) @map("company_manager")
   /// Agent / reseller code used when a clinic registers from the store.
   referralCode   String?   @unique @map("referral_code")
+  /// When the doctor finished or skipped the first-login setup; null = show it
+  onboardedAt    DateTime? @map("onboarded_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 

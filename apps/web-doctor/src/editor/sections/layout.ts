@@ -15,6 +15,16 @@ export type ScreenLayout = {
 const startsHidden = (s: SectionDef, specialty: EditorSpecialty | null) =>
   !s.visibleByDefault || (!!s.specialties && !(specialty && s.specialties.includes(specialty)));
 
+/**
+ * The doctor may use this section: it is general, or for their specialty.
+ * Another specialty's section shows only on a prescription that already has
+ * something written in it (`EditorUi.columns`).
+ */
+export const offersSection = (key: SectionKey, specialty: EditorSpecialty | null): boolean => {
+  const { specialties } = getSection(key);
+  return !specialties || (!!specialty && specialties.includes(specialty));
+};
+
 export function defaultScreenLayout(specialty: EditorSpecialty | null = null): ScreenLayout {
   return {
     columns: 2,

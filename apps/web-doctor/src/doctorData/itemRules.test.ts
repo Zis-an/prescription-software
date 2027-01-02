@@ -28,7 +28,12 @@ describe("the doctor's own medicine order", () => {
 
   it("numbers only what is needed when one is moved", () => {
     const list = ["a", "b", "c", "d"].map((k) => med(k, 1));
-    assert.deepEqual(movePlaces(list, 2, 0).map((m) => [m.it.key, m.pos]), [["c", 0], ["a", 1], ["b", 2]]);
+    assert.deepEqual(movePlaces(list, 2, 0).map((m) => [m.it.key, m.pos]), [["c", 0]]);
+  });
+
+  it("places the items passed on the way down", () => {
+    const list = [med("a", 3), med("b", 2), med("c", 1), med("d", 1)];
+    assert.deepEqual(movePlaces(list, 0, 2).map((m) => [m.it.key, m.pos]), [["b", 0], ["c", 1], ["a", 2]]);
   });
 
   it("keeps the places already given below the moved one", () => {
@@ -75,6 +80,15 @@ describe("mergeItem", () => {
     const m = mergeItem(item({ data: { label: "mine" }, updatedAt: "2026-12-16T12:00:00Z" }), item({ useCount: 9 }));
     assert.deepEqual(m?.data, { label: "mine" });
     assert.equal(m?.useCount, 9);
+  });
+
+  it("keeps the server's place for an item first made here by a use", () => {
+    const placed = item({ kind: "med", key: "m1", data: { brand: "Napa", pos: 2 }, useCount: 7 });
+    const used = item({ kind: "med", key: "m1", data: { brand: "Napa" }, updatedAt: "2026-12-16T12:00:00Z" });
+    assert.deepEqual(mergeItem({ ...used, byUse: true }, placed)?.data, { brand: "Napa", pos: 2 });
+    assert.equal(mergeItem({ ...used, byUse: true }, placed)?.byUse, undefined);
+    // An edit made here, such as taking the place away, still wins.
+    assert.deepEqual(mergeItem(used, placed)?.data, { brand: "Napa" });
   });
 
   it("drops a deleted item unless edited here later", () => {

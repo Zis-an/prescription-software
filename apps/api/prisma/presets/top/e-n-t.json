@@ -68,5 +68,9 @@
       {"label": "Hearing aid trial", "score": 33}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "cc", "name": "Nose allergy", "score": 40, "items": [{"label": "Sneezing"}, {"label": "Runny Nose"}, {"label": "Nasal Obstruction"}]},
+    {"section": "oe", "name": "Throat findings", "score": 40, "items": [{"label": "Congested Pharynx"}, {"label": "Enlarged congested tonsils"}]},
+    {"section": "oe", "name": "Nose findings", "score": 39, "items": [{"label": "Septal deviation/DNS"}, {"label": "Nasal polyp"}]}
+  ]
 }

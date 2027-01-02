@@ -11,3 +11,7 @@ export const CC_COMMON: Suggestion[] = [
 
 /** Usual durations: value + unit. */
 export const CC_DURATIONS = ["1d", "2d", "3d", "5d", "7d", "2w", "1m", "3m", "6m", "1y"] as const;
+
+export const DENTAL_COMPLAINTS = [
+  "Toothache", "Sensitivity to cold", "Sensitivity to hot", "Pain on chewing", "Swelling", "Bleeding gum", "Loose tooth", "Broken tooth", "Food impaction", "Missing tooth", "Discoloured tooth", "Bad breath",
+].map((label) => ({ label }));

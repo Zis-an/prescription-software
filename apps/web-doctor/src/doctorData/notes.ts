@@ -16,6 +16,9 @@ function hash(s: string): string {
   return h.toString(36);
 }
 
+/** Section key of a custom section. By title, so chambers whose print profiles share a title share its items. */
+export const customSectionKey = (title: string) => `custom.${labelKey(title).replace(/\|/g, " ").slice(0, 60).trim()}`;
+
 /** Key prefix of one item's notes: "cc|fever|". */
 export const notePrefix = (section: string, item: string) => `${section}|${labelKey(item).slice(0, 120)}|`;
 export const noteKey = (section: string, item: string, note: string) => notePrefix(section, item) + hash(labelKey(note));

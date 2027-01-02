@@ -9,7 +9,7 @@ import type { RxContentV2, RxMed } from "../editor/content";
 import { parseCalcTermId } from "../editor/sections/onExamination/calc.ts";
 import { splitRemarks, timingOf } from "../editor/sections/medicine/remarks.ts";
 import { labelKey, usageKey, type ItemKind } from "./itemRules.ts";
-import { MAX_NOTE, namesPatient, noteKey, noteParts } from "./notes.ts";
+import { customSectionKey, MAX_NOTE, namesPatient, noteKey, noteParts } from "./notes.ts";
 
 export type Use = { kind: ItemKind; key: string; data: Record<string, unknown> };
 
@@ -22,10 +22,14 @@ export type LearnFrom = {
   patient?: { name?: string; nameBn?: string } | null;
   /** This doctor's notes in a section, to tell picked notes in a field apart. */
   knownNotes?: (section: string) => string[];
+  /** Title of a custom section, by its id. Without it the section is not learned. */
+  customTitle?: (id: string) => string | undefined;
+  /** What was typed in specialty fields (specialties/forms/learned.ts). */
+  formTexts?: (c: RxContentV2) => { section: string; item: string; text: string; whole: boolean }[];
 };
 
 /** Every medicine, term, note and remark on a prescription, once each. */
-export function usesIn(c: RxContentV2, { patient, knownNotes }: LearnFrom = {}): Use[] {
+export function usesIn(c: RxContentV2, { patient, knownNotes, customTitle, formTexts }: LearnFrom = {}): Use[] {
   const out = new Map<string, Use>();
   const add = (kind: ItemKind, key: string, data: Record<string, unknown>) => {
     const k = `${kind}|${key}`;
@@ -80,6 +84,17 @@ export function usesIn(c: RxContentV2, { patient, knownNotes }: LearnFrom = {}):
   c.plan.forEach((i) => notes(i.kind === "physio" ? "plan.physio" : "plan", i.label, i.note));
   c.physio?.forEach((i) => notes("plan.physio", i.label, i.note));
   c.diet?.forEach((i) => notes("diet", i.label, i.note));
+  for (const [id, items] of Object.entries(c.custom ?? {})) {
+    const title = customTitle?.(id)?.trim();
+    if (!title) continue;
+    const section = customSectionKey(title);
+    items.forEach((i) => term(section, i.label));
+    items.forEach((i) => notes(section, i.label, i.note));
+  }
+  for (const { section, item, text, whole } of formTexts?.(c) ?? []) {
+    if (!whole) notes(section, item, text);
+    else if (text.length <= MAX_NOTE && !namesPatient(text, patient)) add("note", noteKey(section, item, text), { label: text, item });
+  }
   return [...out.values()];
 }
 

@@ -6,11 +6,12 @@
  * the best rank for this doctor. Order:
  *   1. the text typed in full
  *   2. terms ranked for the doctor's field or for general practice, then the
- *      rest of those lists, then other specialties; in each, names starting
- *      with the text, then a later word starting with it ("pain": Back pain).
+ *      rest of those lists; in each, names starting with the text, then a later word starting with it ("pain": Back pain).
  *      A single letter puts every name starting with it first.
  *   3. the text inside a word
  * and within each: specialty, platform score (admin-editable), shorter, alphabetical.
+ *
+ * Terms and groups of other specialties are never shown.
  *
  * Search text is folded and the lists are put in rank order once, when the
  * catalogue loads. A keystroke is one pass over ready strings that drops each
@@ -217,7 +218,7 @@ export class CatalogIndex {
     return this.meds.length;
   }
 
-  /** Has terms here (of this sub-type, when given), from any specialty. */
+  /** Has terms for this doctor here (of this sub-type, when given). */
   hasIn(sections: TermSection[], subType?: string): boolean {
     return this.pool(sections, subType).length > 0;
   }
@@ -231,7 +232,8 @@ export class CatalogIndex {
     let pool = this.pools.get(key);
     if (!pool) {
       pool = sections.flatMap((s) => this.bySection.get(s) ?? []);
-      if (subType) pool = pool.filter((t) => t.subType === subType);
+      // Another specialty's terms are never offered; their details (detailsFor) still serve old prescriptions.
+      pool = pool.filter((t) => (t.tier > 0 || t.section === "sheet") && (!subType || t.subType === subType));
       if (sections.length > 1) pool.sort(byRank);
       this.pools.set(key, pool);
     }
@@ -241,8 +243,7 @@ export class CatalogIndex {
   /** Best-ranked terms with no query (the section's quick picks). */
   top(sections: TermSection[], limit = 25, subType?: string): CatalogTerm[] {
     const all = this.pool(sections, subType);
-    // Another specialty's terms are found by typing; they are not suggestions.
-    return all.filter((t) => t.tier > 0 || t.section === "sheet").sort((a, b) => b.quick - a.quick || byRank(a, b)).slice(0, limit);
+    return [...all].sort((a, b) => b.quick - a.quick || byRank(a, b)).slice(0, limit);
   }
 
   /** Terms matching every typed word, best first. */
@@ -276,8 +277,9 @@ export class CatalogIndex {
     return this.details.get(`${section}|${label.trim().toLowerCase()}`);
   }
 
+  /** Preset groups of the doctor's own specialty and the general lists. */
   groupsFor(section: CatalogGroupSection, limit = 20): CatalogGroup[] {
-    return this.groups.filter((g) => g.section === section).slice(0, limit);
+    return this.groups.filter((g) => g.section === section && g.tier > 0).slice(0, limit);
   }
 
   /** Medicines matching the query by name, or name with strength or form (medicineMatch.ts), from one letter. */
@@ -414,6 +416,11 @@ export class CatalogIndex {
 
   medicineById(id: string): CatalogMedicine | undefined {
     return (this.byId ??= new Map(this.meds.map((m) => [m.id, m]))).get(id);
+  }
+
+  /** Every medicine, in the platform's order (My items). */
+  rankedMedicines(): CatalogMedicine[] {
+    return this.searchable.map((x) => x.m);
   }
 
   allMedicines(): readonly CatalogMedicine[] {

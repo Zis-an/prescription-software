@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { updateMyProfile } from "../api/client";
 import { DevicesCard } from "../components/DevicesCard";
 import { useAuth } from "../lib/auth";
 import { useT } from "../lib/i18n";
 import { useToast } from "../lib/toast";
+import { ONBOARDING_PATH } from "../onboarding/model";
 import { imageFileToDataUrl } from "../print-profiles/image";
 
 function initials(name: string) {
@@ -94,6 +96,9 @@ export function ProfilePage() {
             Update how you appear in the panel. Phone and BMDC stay locked — ask admin if those need changing.
           </p>
         </div>
+        <Link className="btn btn-secondary" to={ONBOARDING_PATH}>
+          Open setup
+        </Link>
       </header>
 
       <form className="card profile-card" onSubmit={(e) => void onSubmit(e)}>

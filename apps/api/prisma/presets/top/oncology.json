@@ -67,5 +67,7 @@
       {"label": "Port insertion", "score": 35}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "plan", "name": "Surgery with chemotherapy", "score": 40, "items": [{"label": "Neoadjuvant Chemotherapy"}, {"label": "Operative Treatment"}, {"label": "Adjuvant Chemotherapy"}]}
+  ]
 }

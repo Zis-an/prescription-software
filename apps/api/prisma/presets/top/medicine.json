@@ -68,5 +68,16 @@
       {"label": "Weight monitoring", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "cc", "name": "Fever", "score": 40, "items": [{"label": "Fever"}, {"label": "Headache"}, {"label": "Bodyache"}, {"label": "Weakness"}]},
+    {"section": "cc", "name": "Cough and cold", "score": 39, "items": [{"label": "Cough"}, {"label": "Fever"}, {"label": "Sore Throat"}, {"label": "Runny Nose"}]},
+    {"section": "cc", "name": "Loose motion", "score": 38, "items": [{"label": "Loose motion"}, {"label": "Vomiting"}, {"label": "Abdominal pain"}]},
+    {"section": "cc", "name": "Burning urine", "score": 37, "items": [{"label": "Burning micturition"}, {"label": "Frequent Urination"}, {"label": "Fever"}]},
+    {"section": "oe", "name": "General findings", "score": 40, "items": [{"label": "Anaemia"}, {"label": "Jaundice"}, {"label": "Oedema"}, {"label": "Lymph Node"}, {"label": "Dehydration"}]},
+    {"section": "inv", "name": "Fever tests", "score": 40, "items": [{"label": "CBC"}, {"label": "Dengue NS 1 Ag"}, {"label": "Urine R/M/E"}, {"label": "Blood for C/S"}, {"label": "SGPT"}]},
+    {"section": "inv", "name": "General check-up", "score": 39, "items": [{"label": "CBC"}, {"label": "RBS"}, {"label": "S. Creatinine"}, {"label": "SGPT"}, {"label": "Lipid profile"}, {"label": "Urine R/M/E"}, {"label": "ECG"}]},
+    {"section": "inv", "name": "Burning urine tests", "score": 38, "items": [{"label": "Urine R/M/E"}, {"label": "Urine for C/S"}, {"label": "RBS"}, {"label": "S. Creatinine"}]},
+    {"section": "adv", "name": "Fever advice", "score": 40, "items": [{"label": "বেশি করে পানি পান করুন"}, {"label": "পর্যাপ্ত বিশ্রাম নিন"}, {"label": "সময়মত ঔষধ সেবন করুন"}]},
+    {"section": "adv", "name": "Cold and throat advice", "score": 39, "items": [{"label": "কুসুম গরম পানিতে হালকা লবন মিশিয়ে গড়গড়া করবেন"}, {"label": "ঠাণ্ডা, ধুলাবালি এড়িয়ে চলবেন"}, {"label": "বেশি করে পানি পান করুন"}]}
+  ]
 }
