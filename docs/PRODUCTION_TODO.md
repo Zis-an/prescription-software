@@ -6,6 +6,14 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 ## Pending for the next production deployment
 
+### First-login setup and specialty templates
+
+- [ ] Apply migration `20270102100000_doctor_onboarding` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API. Doctors who exist already are marked as done, so only new doctors see the setup.
+- [ ] Seed the database to load the 48 ready-made templates. Docker seeds on every API start; otherwise run `npm run prisma:seed` in `apps/api`.
+- [ ] Have doctors review the templates in `apps/api/prisma/presets/top/*.json` (`groups`) before launch. They hold no medicines or doses. A seed never changes a template that is already in the database: correct those in Admin, Clinical presets.
+- [ ] Deploy the API before the doctor panel and the Windows desktop release. With an older API the setup does not open by itself.
+- [ ] Sections of another specialty (physiotherapy, eye glass, diet chart) are now hidden even for doctors who had turned them on. Check doctors' specialties first, as below.
+
 ### My items, custom sections and specialty forms
 
 - [ ] No migration. Deploy the API before the doctor panel and the Windows desktop release: an older API refuses these items, so they would not sync.

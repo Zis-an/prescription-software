@@ -11,6 +11,7 @@ Status: **Open** (not started), **Fixing**, **Fixed**.
 | 3 | The past-prescriptions script fills only notes and remarks | Suggestions | Open, needs a decision | No, found by reading the code |
 | 4 | Custom sections and specialty fields do not learn or suggest | Suggestions | Fixed, to test in the app | No, found by reading the code |
 | 5 | My items should show every preset, template and medicine, and let the doctor order them | My items | Fixed, to test in the app | Not applicable, new request |
+| 6 | First-login setup, strict specialty sections, and ready-made templates | Onboarding, templates | Fixed, to test in the app | Physiotherapy names in Treatment plan: found by reading the code |
 
 ---
 
@@ -211,5 +212,34 @@ The score works today. Each saved prescription adds 1 to every remark and note o
 ### Confirmed with the mockup
 
 - Position only. The doctor does not type a score; the number of uses is shown.
-- Doctors who already use a section outside their specialty keep it. Others cannot turn it on.
+- ~~Doctors who already use a section outside their specialty keep it.~~ Changed on 2027-01-02, see issue 6.
 - No "Not used for 60 days" label.
+
+---
+
+## 6. First-login setup, strict specialty sections, ready-made templates
+
+**Requested and built:** 2027-01-02
+
+### First-login setup (`apps/web-doctor/src/onboarding`)
+
+- New doctors only. It opens once after login, can be skipped, and opens again from My profile.
+- Step 1: name, specialty and chamber. Sign-up in the store does not ask for a specialty, so it is required here.
+- Step 2: the default print profile with a preview, the doctor's degrees, other layouts, and the full editor.
+- Step 3: the sections of the specialty with their templates. Nothing is ticked at first; accepted templates become the doctor's own.
+
+### Specialty sections
+
+- Physiotherapy, eye glass and diet chart show only for their own specialties, also where a doctor had turned them on before. They still show on a prescription that has something written in them.
+- Treatment plan suggested physiotherapy names to every doctor whose Physiotherapy section was hidden. It no longer does.
+
+### Templates
+
+- DigitalRx had templates for ENT only (16 advice groups), and its item scores are mostly 1 to 3, so they say little about real use.
+- 48 templates, 5 to 10 for each section, replace the first 350. Every line comes from the DigitalRx term lists and a test checks that; which lines go together was chosen by us. They have no medicines or doses. Specialties without their own are offered the general ones.
+
+### To do
+
+- [ ] A doctor reviews the templates before launch.
+- [ ] Test the setup with a new account on the real API, online and in the desktop app.
+- [ ] If the DigitalRx operation panel has published template files, import them in Admin, Clinical presets.
