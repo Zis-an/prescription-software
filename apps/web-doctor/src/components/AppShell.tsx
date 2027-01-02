@@ -19,7 +19,7 @@ import { hydratePrefsFromServer } from "../lib/prefs";
 import { useToast } from "../lib/toast";
 import { useChamberGeoAuto } from "../lib/useChamberGeoAuto";
 import {
-  flush,
+  flushNow,
   getStatus,
   start as startSync,
   subscribe,
@@ -96,7 +96,7 @@ export function AppShell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "p") return;
+      if (!(e.ctrlKey || e.metaKey) || e.key?.toLowerCase() !== "p") return;
       if (location.pathname === "/rx-editor") return;
       e.preventDefault();
       window.print();
@@ -140,9 +140,11 @@ export function AppShell() {
 
   const syncNow = async () => {
     await refresh();
-    const result = await flush();
+    const result = await flushNow();
     if (result.error) toast(result.error, "err");
     else if (result.remaining) toast(`Still pending · ${result.remaining}`, "err");
+    else if (result.pull?.error) toast(result.pull.error, "err");
+    else if (result.pull?.reason === "offline") toast("Offline · could not reach the server", "err");
     else {
       const bits = [];
       if (result.flushed) bits.push(`pushed ${result.flushed}`);

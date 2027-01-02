@@ -291,6 +291,8 @@ export async function checkForUpdates(interactive: boolean): Promise<UpdateState
     applyFeedUrl();
     setState({ status: "checking", message: "Checking for updates…" });
     const result = await autoUpdater.checkForUpdates();
+    // A failed download is already reported through the "error" event.
+    result?.downloadPromise?.catch(() => undefined);
     if (interactive && state.status === "not-available") {
       const win = getWindow?.() || undefined;
       await dialog.showMessageBox(win as BrowserWindow, {

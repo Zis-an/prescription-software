@@ -1,4 +1,4 @@
-import { request as doctorRequest } from "../api/client";
+import { getSession, request as doctorRequest } from "../api/client";
 import { adminHost } from "./host";
 import { normalizeConfig } from "./defaults";
 import { pickDefault } from "./pick";
@@ -75,7 +75,12 @@ export function cachedDefaultProfile(chamberId: string | null | undefined): Prin
   if (!chamberId) return null;
   try {
     const raw = localStorage.getItem(CACHE_PREFIX + chamberId);
-    return raw ? normalize(JSON.parse(raw) as Raw) : null;
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Raw;
+    // Another doctor's own profile for a shared chamber is not this doctor's.
+    const me = getSession()?.doctor?.id;
+    if (p.doctorId && me && p.doctorId !== me) return null;
+    return normalize(p);
   } catch {
     return null;
   }

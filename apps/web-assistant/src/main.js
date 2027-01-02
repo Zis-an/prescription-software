@@ -214,6 +214,13 @@ function showLoggedOut() {
   me = null;
   session.clear();
   goLive();
+  // The next person to sign in here may belong to another clinic.
+  queueAsk += 1;
+  patientAsk += 1;
+  queueRows = [];
+  document.getElementById("queue-body").innerHTML = "";
+  document.getElementById("patient").innerHTML = "";
+  document.getElementById("chamber").innerHTML = "";
   void loadOrgPublic();
   document.getElementById("login").hidden = false;
   document.getElementById("desk").hidden = true;
@@ -292,9 +299,11 @@ document.getElementById("logout")?.addEventListener("click", () => logout());
 
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (sending.has("login-form")) return;
   const fd = new FormData(e.target);
   const err = document.getElementById("login-error");
   err.hidden = true;
+  sending.add("login-form");
   try {
     const data = await api("/auth/login", {
       method: "POST",
@@ -306,6 +315,8 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   } catch (ex) {
     err.textContent = ex.message;
     err.hidden = false;
+  } finally {
+    sending.delete("login-form");
   }
 });
 
@@ -324,7 +335,8 @@ function goLive() {
         url: `${apiBase()}/events${chamberId ? `?chamberId=${chamberId}` : ""}`,
         fetch: session.fetch,
         onChange: (names) => {
-          if (names.has("queue") || names.has("ready")) void refreshQueue().catch(() => {});
+          if (names.has("queue")) void refreshQueue().catch(() => {}).then(() => accountsPos.refresh());
+          else if (names.has("ready")) void refreshQueue().catch(() => {});
           if (names.has("org") || names.has("ready")) void loadOrgPublic();
         },
       })
@@ -437,6 +449,10 @@ document.getElementById("refresh").addEventListener("click", () => {
 });
 document.getElementById("chamber").addEventListener("change", () => {
   goLive();
+  // The rows of the chamber left behind must not be acted on while the new ones load.
+  queueRows = [];
+  showBookedFee();
+  document.getElementById("queue-body").innerHTML = "";
   void refreshQueue()
     .catch(showError)
     .then(() => accountsPos.refresh());
@@ -488,12 +504,26 @@ document.getElementById("ui-locale")?.addEventListener("change", (e) => {
 });
 
 let patientAsk = 0;
+/** True from typing a search until its patients are listed. */
+let searching = false;
 async function fillPatients(q, pick = "") {
   const query = (q || "").trim();
   if (query.length < 2) return;
   const ask = ++patientAsk;
-  const raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
+  let raw;
+  try {
+    raw = await api(`/patients?q=${encodeURIComponent(query)}&take=40&page=1`);
+  } catch (ex) {
+    if (ask === patientAsk && searching) {
+      // The list still holds an earlier search.
+      searching = false;
+      document.getElementById("patient").innerHTML = "";
+      showBookedFee();
+    }
+    throw ex;
+  }
   if (ask !== patientAsk) return; // a newer search is on its way
+  searching = false;
   const patients = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
   const sel = document.getElementById("patient");
   sel.innerHTML = patients
@@ -508,6 +538,7 @@ document.getElementById("patient").addEventListener("change", showBookedFee);
 function showCreated(created) {
   document.getElementById("pq").value = created.name;
   clearTimeout(searchTimer);
+  searching = false;
   patientAsk += 1;
   document.getElementById("patient").innerHTML = `<option value="${esc(created.id)}">${esc(created.name)} · ${esc(created.phone || "no phone")}</option>`;
   return fillPatients(created.name, created.id).catch(() => {});
@@ -516,9 +547,18 @@ function showCreated(created) {
 let searchTimer;
 document.getElementById("pq").addEventListener("input", (e) => {
   clearTimeout(searchTimer);
+  patientAsk += 1;
+  searching = e.target.value.trim().length >= 2;
   searchTimer = setTimeout(() => {
     fillPatients(e.target.value).catch(() => {});
   }, 250);
+});
+// Enter in the search box searches; it must not assign a serial.
+document.getElementById("pq").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  clearTimeout(searchTimer);
+  fillPatients(e.target.value).catch(showError);
 });
 
 /** Says at once how a typed age was read, so "5" is not taken for 5 months. */
@@ -528,7 +568,11 @@ function showAgeRead() {
   document.getElementById("age-read").textContent = !typed ? "" : born ? ageText(born, undefined, "long") : t(loadLocale(), "ageWrong");
 }
 document.querySelector('#create-patient [name="age"]').addEventListener("input", showAgeRead);
-document.getElementById("create-patient").addEventListener("reset", () => setTimeout(showAgeRead));
+document.getElementById("create-patient").addEventListener("reset", (e) => {
+  // What the mic heard belonged to the patient just created.
+  delete e.target.elements.name.dataset.voiceLastHeard;
+  setTimeout(showAgeRead);
+});
 
 document.getElementById("create-patient").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -602,6 +646,7 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
   const fd = new FormData(e.target);
   const patientId = document.getElementById("patient").value;
   const chamberId = document.getElementById("chamber").value;
+  if (searching) return alert("Still searching for patients. Check the selected patient, then try again.");
   if (!patientId) return alert("Select a patient");
   const form = e.target;
   await sendOnce("add-form", async () => {

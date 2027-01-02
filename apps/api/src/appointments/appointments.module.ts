@@ -273,7 +273,6 @@ export class AppointmentsService {
       const doctor = await this.prisma.user.findUnique({ where: { id: was.doctorId }, select: { clinicId: true } });
       if (doctor?.clinicId !== user.clinicId) throw new ForbiddenException("Appointment is outside your clinic");
     }
-    if (dto.status === "room_in" && was.status !== "room_in") await this.bringIn(user, was, dto.chamberId);
     const status = dto.status ?? was.status;
     const moving = dto.date !== undefined && dto.date !== was.date.toISOString().slice(0, 10);
     // A visit that happened keeps its day; its status can still be corrected.
@@ -283,6 +282,8 @@ export class AppointmentsService {
     const fee = dto.feeBdt !== undefined ? dto.feeBdt : was.feeBdt;
     const off = dto.discountBdt !== undefined ? dto.discountBdt : was.discountBdt;
     if (off && (fee == null || off > fee)) throw new BadRequestException("The discount is more than the visit fee");
+    // Only once the change is known to be valid: a refused one must leave the queue alone.
+    if (dto.status === "room_in" && was.status !== "room_in") await this.bringIn(user, was, dto.chamberId);
     let row;
     try {
       row = await this.prisma.appointment.update({

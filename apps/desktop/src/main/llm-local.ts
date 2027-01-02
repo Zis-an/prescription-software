@@ -11,6 +11,7 @@ import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import { app } from "electron";
 import { resolveBundledOllama, resolveOllamaModelsDir } from "./runtime-paths";
 
@@ -194,6 +195,7 @@ function httpJson<T>(
       },
       (res) => {
         const chunks: Buffer[] = [];
+        res.on("error", (err) => resolve({ ok: false, status: 0, data: null, error: err.message || "Ollama unreachable" }));
         res.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
         res.on("end", () => {
           const raw = Buffer.concat(chunks).toString("utf8");
@@ -247,30 +249,29 @@ function modelPresent(tags: string[], want: string): boolean {
 
 function downloadFile(url: string, dest: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
     https
       .get(url, (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          file.close();
-          fs.unlink(dest, () => undefined);
-          downloadFile(res.headers.location, dest).then(resolve, reject);
+          res.resume();
+          downloadFile(new URL(res.headers.location, url).href, dest).then(resolve, reject);
           return;
         }
         if ((res.statusCode || 500) >= 400) {
+          res.resume();
           reject(new Error(`Download failed HTTP ${res.statusCode}`));
           return;
         }
-        res.pipe(file);
-        file.on("finish", () => file.close(() => resolve()));
+        // Named only when complete: a cut-off download must not be reused.
+        const part = `${dest}.part`;
+        pipeline(res, fs.createWriteStream(part), (err) => {
+          if (err) {
+            fs.unlink(part, () => reject(err));
+            return;
+          }
+          fs.rename(part, dest, (e) => (e ? reject(e) : resolve()));
+        });
       })
-      .on("error", (err) => {
-        try {
-          fs.unlinkSync(dest);
-        } catch {
-          /* ignore */
-        }
-        reject(err);
-      });
+      .on("error", reject);
   });
 }
 
@@ -303,6 +304,10 @@ async function installOllamaIfNeeded(): Promise<string | null> {
       );
       ps.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`expand exit ${code}`))));
       ps.on("error", reject);
+    }).catch((ex) => {
+      // A damaged archive would fail again on every start.
+      fs.rmSync(zipPath, { force: true });
+      throw ex;
     });
     // Flatten one nested folder if present.
     if (!fs.existsSync(path.join(extractDir, "ollama.exe"))) {
@@ -356,6 +361,7 @@ async function ensureServe(exe: string): Promise<boolean> {
       },
       cwd: path.dirname(exe),
     });
+    serveProc.on("error", (err) => console.warn("[llm] ollama serve spawn failed", err));
     serveProc.unref();
   } catch (ex) {
     console.warn("[llm] ollama serve spawn failed", ex);
@@ -533,9 +539,15 @@ export async function ensureLocalLlm(): Promise<boolean> {
     });
     console.info(`[llm] ready model=${modelName()}`);
     return true;
-  })().finally(() => {
-    ensuring = null;
-  });
+  })()
+    .catch((ex) => {
+      console.warn("[llm] setup failed", ex);
+      setStatus({ phase: "error", ready: false, message: "Local LLM setup failed", error: String(ex) });
+      return false;
+    })
+    .finally(() => {
+      ensuring = null;
+    });
   return ensuring;
 }
 

@@ -47,6 +47,7 @@ export function AdvancedReport({ chamberId }: { chamberId: string }) {
   const [key, setKey] = useState<RangeKey | "own">("30d");
   const [own, setOwn] = useState(() => rangeDays("30d", today));
   const [data, setData] = useState<Advanced | null>(null);
+  const [dataOf, setDataOf] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const { from, to } = key === "own" ? own : rangeDays(key, today);
@@ -58,7 +59,11 @@ export function AdvancedReport({ chamberId }: { chamberId: string }) {
     // Typing a date changes it several times.
     const wait = window.setTimeout(() => {
       request<Advanced>(`/reports/advanced?from=${from}&to=${to}${chamberId ? `&chamberId=${encodeURIComponent(chamberId)}` : ""}`).then(
-        (r) => live && setData(r),
+        (r) => {
+          if (!live) return;
+          setData(r);
+          setDataOf(chamberId);
+        },
         (e) => {
           if (!live) return;
           // Never the old dates' figures under the new dates.
@@ -89,7 +94,7 @@ export function AdvancedReport({ chamberId }: { chamberId: string }) {
     await printSheet(await profile.configFor(chamber), sheet, { certificate: { title: "Practice Report", html: toHtml(title, tables(data!)) } });
   };
 
-  const fresh = data && data.from === from && data.to === to;
+  const fresh = data && data.from === from && data.to === to && dataOf === chamberId;
   return (
     <>
       <div className="rp-bar">
@@ -136,7 +141,7 @@ export function AdvancedReport({ chamberId }: { chamberId: string }) {
           </button>
         </p>
       )}
-      {!data && !error && <p className="rp-muted">Loading…</p>}
+      {!data && !error && <p className="rp-muted">{from && to ? "Loading…" : "Choose the first and the last day"}</p>}
       {data && <Figures a={data} oneChamber={!!chamberId} busy={!fresh} />}
     </>
   );

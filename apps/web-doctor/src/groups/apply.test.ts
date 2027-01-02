@@ -226,3 +226,29 @@ describe("removeGroup", () => {
     assert.deepEqual(content.fu, { date: "2027-01-05", texts: ["Bring reports"] });
   });
 });
+
+describe("what groups must not carry or take", () => {
+  it("drops a safety override reason when saving and when applying", () => {
+    const line = { ...napa, allergyOverride: "Tolerated before" };
+    assert.deepEqual(contentForGroup({ ...empty(), rx: [line] }, "rx"), { rx: [napa] });
+    assert.deepEqual(applyGroup(empty(), { rx: [line] }).content.rx, [napa]);
+  });
+
+  it("gives added food the time its meal already has", () => {
+    const base = { ...empty(), diet: [{ label: "Rice", meal: "lunch", time: "14:00" }] };
+    const { content } = applyGroup(base, contentFromLabels("diet", [{ label: "Lunch: Dal" }]));
+    assert.deepEqual(content.diet.map((d) => d.time), ["14:00", "14:00"]);
+  });
+
+  it("removes the date that goes with the group's follow-up days", () => {
+    const base = { ...empty(), fu: { days: 7, date: "2027-01-09", texts: [] } };
+    assert.equal(removeGroup(base, { fu: { days: 7, texts: [] } }).content.fu, null);
+  });
+
+  it("keeps this visit's report when removing a group that advised the test", () => {
+    const report = { label: "CBC", mode: "report" as const, value: "Normal" };
+    const base = { ...empty(), inv: [report] };
+    assert.deepEqual(removeGroup(base, { inv: [{ label: "CBC", mode: "advised" }] }).content.inv, [report]);
+    assert.deepEqual(removeGroup(base, { inv: [report] }).content.inv, []);
+  });
+});

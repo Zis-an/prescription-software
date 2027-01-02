@@ -89,7 +89,8 @@ function store(key: string, value: string) {
 function saveOutbox(items: SyncOp[]) {
   outboxCache = items.slice();
   store(OUTBOX_KEY, JSON.stringify(items));
-  if (hasDesktopDb()) {
+  // Before hydrate the desktop copy may hold ops not read yet: hydrate saves the merged list.
+  if (hasDesktopDb() && outboxHydrated) {
     void window.clinicalOSDesktop!.localDbSetOutbox(
       items.map((op) => ({
         id: op.id,
@@ -138,7 +139,11 @@ async function hydrateOutbox(): Promise<SyncOp[]> {
       }
     }
     // Re-read live cache + hydrateBuffer after the async gap so enqueues are not lost.
-    const merged = claimOps(mergeOutboxById(fromDesktop, before, loadOutbox(), hydrateBuffer), signedInDoctor());
+    const all = mergeOutboxById(fromDesktop, before, loadOutbox(), hydrateBuffer);
+    // A draft changed before the desktop copy was read replaces that copy's older op.
+    const early = hydrateBuffer.filter(isDraftOp);
+    const earlyIds = new Set(early.map((op) => op.id));
+    const merged = claimOps(early.length ? withDraftOps(all.filter((op) => !earlyIds.has(op.id)), early) : all, signedInDoctor());
     hydrateBuffer = [];
     outboxHydrated = true;
     hydrateInFlight = null;
@@ -283,6 +288,7 @@ export function enqueueDrafts(doctorId: string, list: { type: string; payload: R
   saveOutbox(withDraftOps(loadOutbox(), ops));
   emit();
   if (outboxHydrated && status.apiReachable && getToken() && !flushing) void flush();
+  else if (!outboxHydrated && hasDesktopDb()) void hydrateOutbox();
 }
 
 export function queuedDraft(doctorId: string, id: string): string | undefined {
@@ -464,6 +470,7 @@ async function pull(depth = 0): Promise<{
   try {
     const res = await authFetch(`${apiBase()}/sync/pull${qs}`);
     if (res.status === 401) {
+      if (getToken() && signedInDoctor() !== owner) return { pulled: false, reason: "other-doctor" };
       clearAuth();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("cos:auth-expired"));
@@ -501,6 +508,7 @@ async function pull(depth = 0): Promise<{
       if (gone.length) ds.dropPatients(gone);
       const used = await ds.receive(body.drafts, ticket);
       if (!used || body.drafts.hasMore || ds.ticket().since !== body.drafts.rev) await ds.pull();
+      if (signedInDoctor() !== owner) return { pulled: false, reason: "other-doctor" };
     }
     if (body.conflicts?.length) rememberConflicts(body.conflicts);
     if (applied.conflicts.length) rememberConflicts(applied.conflicts);
@@ -622,6 +630,7 @@ async function flushOnce(): Promise<FlushResult> {
       body: JSON.stringify({ ops: wireOps }),
     });
     if (res.status === 401) {
+      if (getToken() && signedInDoctor() !== owner) return { flushed: 0, remaining: myOps().length, deferred: true };
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("cos:auth-expired"));
       }

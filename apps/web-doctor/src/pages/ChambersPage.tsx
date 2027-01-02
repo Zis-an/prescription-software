@@ -119,11 +119,22 @@ export function ChambersPage() {
       toast("Chamber name is required", "err");
       return;
     }
+    if ([form.feeBdt, form.feeFollowupBdt, form.feeReportBdt].some((v) => v.trim() && taka(v) === null)) {
+      toast("Fees should be whole taka, e.g. 800", "err");
+      return;
+    }
     setBusy(true);
     try {
       const body = bodyFromForm(form);
       if (editingId) {
-        const updated = await updateChamber(editingId, body);
+        // A field left out keeps its old value, so emptied ones are sent empty.
+        const was = chambers.find((c) => c.id === editingId);
+        const updated = await updateChamber(editingId, {
+          ...body,
+          address: form.address.trim() || (was?.address ? "" : undefined),
+          phone: form.phone.trim() || (was?.phone ? "" : undefined),
+          feeBdt: body.feeBdt ?? (was?.feeBdt ? null : undefined),
+        });
         toast(`Chamber “${updated.name}” updated`, "ok");
       } else {
         const created = await createChamber(body);

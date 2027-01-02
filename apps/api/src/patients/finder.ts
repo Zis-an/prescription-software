@@ -125,6 +125,8 @@ const numeric = (text: Prisma.Sql) => Prisma.sql`(CASE WHEN trim(${text}) ~ '^[0
 /** `p` is the patients table. An edited prescription's older version is not looked at. */
 function ruleSql(r: FinderRule, doctorId: string, today: string): Prisma.Sql {
   const recent = (col: Prisma.Sql) => (r.within ? Prisma.sql`AND ${col} >= ${since(today, r.within)}::timestamp` : Prisma.empty);
+  /** The same days for a DATE column, which has no time of day. */
+  const recentDay = (col: Prisma.Sql) => (r.within ? Prisma.sql`AND ${col} > ${today}::date - ${r.within}::int` : Prisma.empty);
   const written = (match: Prisma.Sql) => Prisma.sql`EXISTS (
     SELECT 1 FROM prescriptions r WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId} AND r.status = 'SIGNED'
       ${recent(Prisma.sql`r.signed_at`)} AND ${match})`;
@@ -175,10 +177,12 @@ function ruleSql(r: FinderRule, doctorId: string, today: string): Prisma.Sql {
         OR EXISTS (
           SELECT 1 FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
           WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
-            AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')) ${recent(Prisma.sql`q.created_at`)}))`;
+            AND ((q.appointment_id IS NULL ${recent(Prisma.sql`q.created_at`)})
+              /* A booked serial was made when it was booked: the day of the visit counts. */
+              OR (q.appointment_id IS NOT NULL AND q.status IN ('current', 'done') ${recentDay(Prisma.sql`q.visit_date`)}))))`;
     case "vaccine":
       return Prisma.sql`EXISTS (SELECT 1 FROM patient_vaccines v WHERE v.patient_id = p.id
-        AND ${hasWord([Prisma.sql`v.name`, Prisma.sql`v.brand`], r.text)} ${recent(Prisma.sql`v.given_on`)})`;
+        AND ${hasWord([Prisma.sql`v.name`, Prisma.sql`v.brand`], r.text)} ${recentDay(Prisma.sql`v.given_on`)})`;
     case "dues": {
       // The same sum as summary() in treatments/treatments-math.ts.
       const balance = Prisma.sql`(

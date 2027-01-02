@@ -142,7 +142,7 @@ function PickerBody({
           } else if (e.key === "ArrowUp" && list.length) {
             e.preventDefault();
             setCursor((at - 1 + list.length) % list.length);
-          } else if (e.key === "Enter" && list[at]) {
+          } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && list[at]) {
             e.preventDefault();
             onPick(list[at]);
           }

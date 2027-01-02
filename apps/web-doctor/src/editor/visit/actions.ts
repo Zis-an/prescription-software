@@ -25,6 +25,7 @@ import { notesInSection } from "../sections/shared/recentTerms";
 import { newUses } from "../../doctorData/learn";
 import { fitsOneChild } from "../sections/medicine/childDose";
 import { rememberDose } from "../sections/medicine/model";
+import { calcPatient, staleCalcFindings } from "../sections/onExamination/calc";
 import { useEditor } from "../store/context";
 import type { RxContentV2 } from "../content";
 import type { SavedRx } from "../store/VisitStore";
@@ -105,6 +106,10 @@ export function useVisitActions() {
       const vitals = { ...doc.content.oe.vitals };
       doc.replace(content);
       for (const [k, v] of Object.entries(vitals)) if (v) doc.setVital(k as never, v);
+      // A copied BSA or MAP follows today's vitals even when O/E stays closed.
+      for (const s of staleCalcFindings(doc.content.oe.findings, doc.content.oe.vitals, calcPatient(visit.patient))) {
+        doc.updateItem("oe", s.index, { value: s.value });
+      }
     };
 
     /** Puts a draft on the pad, with the saved prescription it changes or none. */
@@ -230,11 +235,11 @@ export function useVisitActions() {
     /** Opens a draft from the list. A finished serial or a day with no serial still opens, because drafts last 14 days. */
     const openDraft = async (d: Draft) => {
       visit.close();
-      if (visit.patient?.id === d.id) {
+      if (visit.patient?.id === d.patient.id) {
         writeDraft(d, "Draft opened");
         return;
       }
-      const fresh = await api.getPatient(d.id).catch(() => null);
+      const fresh = await api.getPatient(d.patient.id).catch(() => null);
       const patient = fresh ?? d.patient;
       let row: QueueRow | null = null;
       if (chamberId) {
@@ -382,11 +387,15 @@ export function useVisitActions() {
         if (features.physiotherapy === false && c.physio?.length) return "Physiotherapy is locked by the administrator. Remove it to save.";
         return rxLimitProblem(doc.content.rx);
       };
+      // Another visit may be opened while this save waits: nothing of it belongs there.
+      const padId = drafts.padId;
+      const left = () => drafts.padId !== padId;
       visit.setBusy("save");
       try {
         if (limitProblem()) {
           // The limits may have been relaxed meanwhile.
           if (navigator.onLine !== false) await loadOrgPublic().catch(() => undefined);
+          if (left()) return null;
           const problem = limitProblem();
           if (problem) {
             toast(problem, "err");
@@ -429,6 +438,9 @@ export function useVisitActions() {
           toast("Saving prescriptions is locked by the administrator", "err");
           return null;
         }
+        if (left()) return null;
+        const patient = visit.patient;
+        const queueRow = visit.queueRow;
         const content = doc.toContent();
         const signChamberId = visit.chamberId || chamberId;
         const previousId = visit.saved?.id;
@@ -436,33 +448,35 @@ export function useVisitActions() {
         // An earlier offline save must land first, or the server would keep two signed copies.
         if (previousId && pendingPrescriptionSign(previousId)) await flushPendingSign(previousId);
         const keepLocal = (saved: SavedRx) => {
-          visit.setSaved(saved);
-          drafts.signed();
-          content.rx.filter((l) => !fitsOneChild(visit.patient?.ageYears, l)).forEach(rememberDose);
-          countUses(newUses(content, { previous, patient: visit.patient, knownNotes: notesInSection }));
-          markQueueDoneLocal(visit);
-          return saved;
+          if (!left()) {
+            visit.setSaved(saved);
+            drafts.signed();
+          }
+          content.rx.filter((l) => !fitsOneChild(patient.ageYears, l)).forEach(rememberDose);
+          countUses(newUses(content, { previous, patient, knownNotes: notesInSection }));
+          if (!left()) markQueueDoneLocal(visit);
+          return left() ? null : saved;
         };
         const saveOffline = () => {
           const saved = finishOfflineSave({
             content,
-            patient: visit.patient!,
+            patient,
             chamberId: signChamberId,
-            queueRow: visit.queueRow,
+            queueRow,
             previousId,
           });
-          keepLocal(saved);
+          const kept = keepLocal(saved);
           toast(
             `Saved on this computer. It will be sent when the connection returns. Verify code ${saved.verifyCode ?? "—"}.`,
             "ok"
           );
           void flush();
-          return saved;
+          return kept;
         };
         if (previousId && pendingPrescriptionSign(previousId)) return saveOffline();
         try {
           const rx = await api.signPrescription({
-            ...signPayload(content, visit.patient.id, signChamberId),
+            ...signPayload(content, patient.id, signChamberId),
             ...(previousId ? { previousId } : {}),
           });
           const saved: SavedRx = {
@@ -472,14 +486,14 @@ export function useVisitActions() {
             authoredOn: rx.authoredOn,
             snapshot: JSON.stringify(content),
           };
-          keepLocal(saved);
+          const kept = keepLocal(saved);
           upsertLocalRx(rx);
           if (previousId) markLocalRxSuperseded(previousId);
-          if (visit.queueRow) {
+          if (queueRow) {
             try {
-              await api.updateQueueStatus(visit.queueRow.id, "done");
+              await api.updateQueueStatus(queueRow.id, "done");
             } catch (qErr) {
-              if (isNetworkError(qErr)) enqueueQueueDone(visit.queueRow, visit.patient.id, signChamberId);
+              if (isNetworkError(qErr)) enqueueQueueDone(queueRow, patient.id, signChamberId);
             }
           }
           const fu = rx.followUp;
@@ -491,7 +505,7 @@ export function useVisitActions() {
                 : "";
           toast(`Saved. Verify code ${rx.verifyCode ?? "—"}.${fuText}`, "ok");
           void flush();
-          return saved;
+          return left() ? null : kept;
         } catch (e) {
           if (!isNetworkError(e)) throw e;
           return saveOffline();
@@ -526,7 +540,9 @@ export function useVisitActions() {
         return;
       }
       try {
-        await printWithProfile(await printLayout(choice), sheet(saved), { once: choice?.tweaks.once });
+        // Read before waiting, so the sheet is of the visit that was saved.
+        const data = sheet(saved);
+        await printWithProfile(await printLayout(choice), data, { once: choice?.tweaks.once });
       } catch (e) {
         toast(errText(e, "Print failed"), "err");
       }

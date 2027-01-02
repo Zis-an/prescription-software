@@ -91,7 +91,7 @@ export type BookedPatient = {
 /** An announcement pausing visits; `until` null = until the doctor resumes. */
 export type QueuePause = { text: string; textBn: string; startedAt: string; until: string | null; speak: boolean };
 
-export type QueueBoard = { rows: QueueRow[]; booked: BookedPatient[]; setupVersion: string; serverTime?: string; pause: QueuePause | null };
+export type QueueBoard = { rows: QueueRow[]; booked: BookedPatient[]; setupVersion: string; serverTime?: string; /** Server clock less this device's, in ms. */ skew?: number; pause: QueuePause | null };
 
 /** A patient as the waiting room sees or hears them. */
 export type PublicPatient = { serial: number; name: string; nameBn: string };
@@ -99,6 +99,8 @@ export type PublicPatient = { serial: number; name: string; nameBn: string };
 export type ScreenData = {
   version: string;
   serverTime?: string;
+  /** Server clock less this device's, in ms. */
+  skew?: number;
   now: (PublicPatient & { call: string; calledAt?: string | null }) | null;
   next: PublicPatient[];
   waiting: number;

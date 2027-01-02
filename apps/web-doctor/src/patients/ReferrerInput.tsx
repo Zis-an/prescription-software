@@ -1,9 +1,17 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
-import { listReferrers } from "../api/client";
+import { getSession, listReferrers } from "../api/client";
 
 let cached: Promise<string[]> | null = null;
-/** Referrers used before, loaded once per page load. */
-const referrers = () => (cached ??= listReferrers().catch(() => ((cached = null), [])));
+let cachedFor: string | undefined;
+/** Referrers used before, loaded once per page load for each doctor. */
+const referrers = () => {
+  const who = getSession()?.doctor?.id;
+  if (who !== cachedFor) {
+    cachedFor = who;
+    cached = null;
+  }
+  return (cached ??= listReferrers().catch(() => ((cached = null), [])));
+};
 
 /** Adds a referrer to the cache, so the next patient is offered it too. */
 export function rememberReferrers(names: string[]) {

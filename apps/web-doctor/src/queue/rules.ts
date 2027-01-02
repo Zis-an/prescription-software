@@ -47,6 +47,18 @@ export function isFreshCall(calledAt: string | null | undefined, serverTime: str
   return !Number.isFinite(now) || now - at < FRESH_CALL_MS;
 }
 
+/** How far the server's clock is ahead of this device's, measured when an answer arrives. */
+export function clockSkew(serverTime: string | undefined, now = Date.now()): number {
+  const t = serverTime ? Date.parse(serverTime) : NaN;
+  return Number.isFinite(t) ? t - now : 0;
+}
+
+/** The pause while it holds, on the server's clock. */
+export function livePause<T extends { until: string | null }>(from: { pause?: T | null; skew?: number } | null | undefined, now = Date.now()): T | null {
+  const p = from?.pause;
+  return p && (p.until === null || Date.parse(p.until) > now + (from?.skew ?? 0)) ? p : null;
+}
+
 export const bnDigits = (n: number | string) => String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
 
 /** Fills {serial} and {name}. Without a name, the commas around it go too. */

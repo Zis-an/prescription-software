@@ -33,9 +33,37 @@ export type DoctorSignature = {
   name?: string;
 };
 
+/** Each doctor on a shared computer has their own signature. */
+function ownKey(): string {
+  let me: { id?: string; name?: string } | undefined;
+  try {
+    // The session api/client.ts keeps; read here so this file needs no imports.
+    me = JSON.parse(localStorage.getItem("cos.doctor.session") || "null")?.doctor;
+  } catch {
+    /* no session */
+  }
+  if (!me?.id) return KEY;
+  const key = `${KEY}.${me.id}`;
+  // Saved before each doctor had their own: only the doctor it was saved for takes it.
+  try {
+    const old = localStorage.getItem(KEY);
+    if (old) {
+      const name = String((JSON.parse(old) as Partial<DoctorSignature>).name || "").trim().toLowerCase();
+      const mine = String(me.name || "").trim().toLowerCase();
+      if (!name || name === mine || (isAyeshaRahmanDoctor(name) && isAyeshaRahmanDoctor(mine))) {
+        if (!localStorage.getItem(key)) localStorage.setItem(key, old);
+        localStorage.removeItem(KEY);
+      }
+    }
+  } catch {
+    /* unreadable or storage full */
+  }
+  return key;
+}
+
 export function loadDoctorSignature(): DoctorSignature | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(ownKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<DoctorSignature>;
     if (!parsed.dataUrl || !String(parsed.dataUrl).startsWith("data:image/")) return null;
@@ -51,7 +79,7 @@ export function loadDoctorSignature(): DoctorSignature | null {
 
 export function clearDoctorSignature(): void {
   try {
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(ownKey());
   } catch {
     /* ignore */
   }
@@ -64,7 +92,7 @@ export function saveDoctorSignature(dataUrl: string, name?: string): DoctorSigna
     updatedAt: new Date().toISOString(),
     name: name || undefined,
   };
-  localStorage.setItem(KEY, JSON.stringify(next));
+  localStorage.setItem(ownKey(), JSON.stringify(next));
   window.dispatchEvent(new Event(SIGNATURE_EVENT));
   return next;
 }

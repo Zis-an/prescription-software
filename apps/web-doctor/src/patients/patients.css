@@ -455,6 +455,15 @@ h1 .pt-muted {
   border-bottom: 1px solid var(--line);
 }
 
+/* Six or seven tabs do not fit one row on a laptop: wrap them so none is cut off. */
+@media (min-width: 821px) {
+  .pt-tabs {
+    flex-wrap: wrap;
+    row-gap: 0;
+    overflow-x: visible;
+  }
+}
+
 .pt-tabs button {
   padding: 12px 0 10px;
   border: 0;

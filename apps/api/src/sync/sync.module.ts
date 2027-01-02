@@ -109,7 +109,10 @@ async function clearRoom(tx: Prisma.TransactionClient, day: { chamberId: string;
   const where = { ...day, status: "current", ...(except ? { NOT: { id: except } } : {}) };
   const out = await tx.queueItem.findMany({ where, select: { patientId: true } });
   if (!out.length) return;
-  await markLeftRoom(tx, day.chamberId, out.map((r) => r.patientId), "confirmed");
+  // Work from an earlier day must not touch today's appointments.
+  if (todayVisitDateCandidates().some((d) => d.getTime() === day.visitDate.getTime())) {
+    await markLeftRoom(tx, day.chamberId, out.map((r) => r.patientId), "confirmed");
+  }
   await tx.queueItem.updateMany({ where, data: { status: "waiting", position: await frontPosition(tx, day) } });
 }
 
@@ -678,7 +681,9 @@ class SyncController {
           select: { id: true },
         });
         if (!visiblePatient) throw new Error("Patient is outside your access");
-        const visitDate = visitDateFromClient(p.visitDate);
+        // Without a day, a new row belongs to the day it was written offline.
+        const written = this.clientStamp(op, p);
+        const visitDate = visitDateFromClient(p.visitDate, written.getTime() > 0 && written.getTime() < Date.now() ? written : new Date());
         const status = normalizeQueueStatus(p.status);
         if (typeof p.feeBdt === "number" && (!Number.isInteger(p.feeBdt) || p.feeBdt < 0)) {
           throw new Error("feeBdt must be a whole taka amount of 0 or more");
@@ -910,7 +915,8 @@ class SyncController {
         }
         if (!signed) throw new Error("Could not allocate a prescription verify code");
         // The follow-up appointment (A-01); the prescription is saved either way.
-        if (controls.appointmentsEnabled) {
+        // None for a deleted patient: deleting cancelled their bookings.
+        if (controls.appointmentsEnabled && !patient.deletedAt) {
           await this.appointments
             .fromPrescription({
               doctorId,

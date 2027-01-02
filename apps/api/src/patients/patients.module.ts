@@ -52,7 +52,12 @@ const lastSeen = (doctorId: string) => Prisma.sql`CROSS JOIN LATERAL (
     SELECT GREATEST(
       (SELECT max(r.signed_at) FROM prescriptions r
         WHERE r.patient_id = p.id AND r.doctor_id = ${doctorId} AND r.status IN ('SIGNED', 'SUPERSEDED')),
-      (SELECT max(q.created_at) FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
+      /* A booked serial was made when it was booked: count a moment of the visit day. */
+      (SELECT max(CASE
+          WHEN q.appointment_id IS NULL OR (q.created_at + interval '6 hours')::date = q.visit_date THEN q.created_at
+          WHEN (q.called_at + interval '6 hours')::date = q.visit_date THEN q.called_at
+          ELSE q.visit_date - interval '6 hours' END)
+        FROM queue_items q JOIN user_chambers uc ON uc.chamber_id = q.chamber_id
         WHERE q.patient_id = p.id AND uc.user_id = ${doctorId}
           AND (q.appointment_id IS NULL OR q.status IN ('current', 'done')))
     ) AS last_seen

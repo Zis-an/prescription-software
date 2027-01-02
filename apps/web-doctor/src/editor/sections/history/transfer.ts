@@ -9,10 +9,13 @@ import type { HxItem, InvItem } from "../../content.ts";
 /** An investigation as an investigation history line: result, unit, date and flag kept. */
 export function invToHistory(it: InvItem): HxItem {
   const fields: Record<string, string> = {};
-  if (it.value) fields.result = it.value;
-  if (it.unit) fields.unit = it.unit;
-  if (it.date) fields.date = it.date;
-  if (it.flag) fields.flag = it.flag;
+  // A test switched back to advised keeps its old result hidden: that is not history.
+  if (it.mode === "report") {
+    if (it.value) fields.result = it.value;
+    if (it.unit) fields.unit = it.unit;
+    if (it.date) fields.date = it.date;
+    if (it.flag) fields.flag = it.flag;
+  }
   return {
     subType: "investigation",
     label: it.label,

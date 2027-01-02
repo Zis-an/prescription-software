@@ -74,7 +74,7 @@ export class EditorRoot {
       if (this.ui.layoutOpen) return;
       const item = getItem("prefs", "editor");
       if (!item?.data) return;
-      const next = normalizePrefs(item.data);
+      const next = normalizePrefs(item.data, editorSpecialty(this.specialty));
       const json = JSON.stringify(next);
       if (json === saved) return;
       // Keep a local edit that has not been saved yet.

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { bnDigits } from "./rules";
+import { bnDigits, livePause } from "./rules";
 import { VideoLoop } from "./VideoLoop";
 import type { PublicPatient, QueuePause, QueueSetup, ScreenData } from "./types";
 import "./screen.css";
@@ -58,7 +58,7 @@ export function ScreenView({
   const locale = lang === "bn" ? "bn-BD" : "en-GB";
 
   const now = data?.now;
-  const pause = data?.pause && (data.pause.until === null || Date.parse(data.pause.until) > clock.getTime()) ? data.pause : null;
+  const pause = livePause(data, clock.getTime());
   const doctor = config.doctor;
   const vars = { "--scr-panel": theme.panel, "--scr-accent": theme.accent, "--scr-bg": theme.bg, "--scr-ink": theme.ink } as CSSProperties;
 
@@ -160,7 +160,7 @@ export function ScreenView({
               {part}
             </div>
           ))}
-          {pause && <PauseBoard pause={pause} label={label} locale={locale} now={clock} />}
+          {pause && <PauseBoard pause={pause} label={label} locale={locale} now={new Date(clock.getTime() + (data?.skew ?? 0))} />}
         </div>
         {(config.notice || offline) && (
           <footer className="scr-foot">

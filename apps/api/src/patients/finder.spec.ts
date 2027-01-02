@@ -44,3 +44,13 @@ test("the last days start at midnight in Bangladesh, today included", () => {
   assert.ok(sql({ rules: [{ field: "seen", within: 1 }] }).values.includes("2026-12-30T18:00:00"));
   assert.ok(sql({ rules: [{ field: "seen", within: 30 }] }).values.includes("2026-12-01T18:00:00"));
 });
+
+
+test("date columns count whole clinic days, and a booked visit counts on its own day", () => {
+  const vax = sql({ rules: [{ field: "vaccine", text: "BCG", within: 7 }] });
+  assert.match(vax.sql, /v\.given_on > \?::date - \?::int/);
+  assert.ok(vax.values.includes("2026-12-31") && vax.values.includes(7));
+  const seen = sql({ rules: [{ field: "seen", within: 7 }] }).sql;
+  assert.match(seen, /q\.visit_date > \?::date - \?::int/);
+  assert.equal(seen.split("(").length, seen.split(")").length);
+});

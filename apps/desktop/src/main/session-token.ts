@@ -22,9 +22,18 @@ export async function getSessionToken(app: string): Promise<string | null> {
   }
 }
 
+let writing: Promise<void> = Promise.resolve();
+
 export async function setSessionToken(app: string, token: string | null): Promise<void> {
   const name = file(app);
   memory.set(app, token);
+  // One at a time: overlapping writes share the same temporary file.
+  const job = writing.then(() => writeToken(name, token));
+  writing = job.catch(() => undefined);
+  return job;
+}
+
+async function writeToken(name: string, token: string | null): Promise<void> {
   if (!token || !safeStorage.isEncryptionAvailable()) return fs.rm(name, { force: true });
   // Written beside and renamed, so a power cut never leaves half a file.
   await fs.writeFile(`${name}.tmp`, safeStorage.encryptString(token));

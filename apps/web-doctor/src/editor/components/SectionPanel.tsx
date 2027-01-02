@@ -11,6 +11,7 @@ import type { RxDocument } from "../store/RxDocument";
 import { allowedContent, leftOutText } from "../../catalog/blocklist";
 import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
+import { commitFocused } from "../sections/shared/commitFocused";
 import { contentFromPast } from "../visit/pastVisit";
 import { useDoctorGroups } from "../../groups/store";
 import { GroupsTab } from "./groups/GroupsTab";
@@ -64,6 +65,7 @@ export const SectionPanel = observer(function SectionPanel() {
       const t = e.target;
       if (!(t instanceof Element) || t === document.documentElement) return;
       if (t.closest(OUTSIDE_IGNORE)) return;
+      commitFocused();
       ui.close();
     };
     document.addEventListener("pointerdown", onDown, true);
@@ -129,7 +131,7 @@ export const SectionPanel = observer(function SectionPanel() {
       </header>
       <div className="rxe-panel-body" role="tabpanel" id={`${tabId(tab)}-panel`} aria-labelledby={tabId(tab)}>
         {tab === "groups" ? (
-          <GroupsTab section={active.section} />
+          <GroupsTab key={active.section} section={active.section} />
         ) : open.form ? (
           <FormTab doc={doc} ui={ui} form={open.form} />
         ) : tab === "teeth" ? (

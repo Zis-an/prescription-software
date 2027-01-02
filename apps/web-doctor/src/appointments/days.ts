@@ -2,6 +2,13 @@
 
 export const clinicToday = (now = Date.now()) => new Date(now + 6 * 3_600_000).toISOString().slice(0, 10);
 
+/** The clinic day of a timestamp with a zone; anything else is returned as it is. */
+export function clinicDayOfStamp(at: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/i.test(at)) return at;
+  const t = Date.parse(at);
+  return Number.isNaN(t) ? at : clinicToday(t);
+}
+
 export function addDays(day: string, n: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);

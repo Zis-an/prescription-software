@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session, systemPreferences } from "electron";
+import { app, BrowserWindow, dialog, session, systemPreferences } from "electron";
 import { installBluetoothChooser } from "./bluetooth";
 import { registerIpcHandlers } from "./ipc";
 import { initLocalDb } from "./local-db";
@@ -8,7 +8,7 @@ import { ensureLocalLlm } from "./llm-local";
 import { ensureLocalStt } from "./speech-local";
 import { initAutoUpdater } from "./updater";
 import { stopVoiceLocal } from "./voice-local";
-import { createMainWindow, openPanelWindow } from "./window";
+import { createMainWindow, getPanelWindows, openPanelWindow } from "./window";
 import type { PanelKind } from "./paths";
 
 app.setName("Clinical OS");
@@ -41,6 +41,9 @@ function installMediaPermissions(): void {
     permission === "audioCapture" ||
     permission === "mediaKeySystem" ||
     permission === "geolocation" ||
+    // Copy buttons and the full-screen anatomy / waiting-room views.
+    permission === "clipboard-sanitized-write" ||
+    permission === "fullscreen" ||
     // Receipt printers
     permission === "bluetooth";
 
@@ -92,11 +95,11 @@ async function boot(): Promise<void> {
     const allowed = new Set<PanelKind>(["admin", "assistant", "patient", "pharmacy", "store"]);
     for (const raw of panelList.split(/[,+\s]+/)) {
       const kind = raw.trim().toLowerCase() as PanelKind;
-      if (allowed.has(kind)) void openPanelWindow(kind);
+      if (allowed.has(kind)) openPanelWindow(kind).catch(console.error);
     }
   } else if (String(process.env.CLINICAL_OS_OPEN_ALL || "").trim() === "1") {
     const all: PanelKind[] = ["admin", "assistant", "patient", "pharmacy", "store"];
-    for (const kind of all) void openPanelWindow(kind);
+    for (const kind of all) openPanelWindow(kind).catch(console.error);
   }
 
   initAutoUpdater(getWindow);
@@ -119,17 +122,44 @@ async function boot(): Promise<void> {
 
 app.on("web-contents-created", (_event, contents) => {
   installBluetoothChooser(contents);
+  // A page with unsaved changes holds the window; Electron asks nothing by itself, so closing would silently fail.
+  contents.on("will-prevent-unload", (event) => {
+    const opts = {
+      type: "question" as const,
+      buttons: ["Leave", "Stay"],
+      defaultId: 1,
+      cancelId: 1,
+      title: "Unsaved changes",
+      message: "Leave without saving your changes?",
+    };
+    const win = BrowserWindow.fromWebContents(contents);
+    if ((win ? dialog.showMessageBoxSync(win, opts) : dialog.showMessageBoxSync(opts)) === 0) event.preventDefault();
+  });
   contents.on("preload-error", (_e, preloadPath, error) => {
     console.error("[preload-error]", preloadPath, error);
   });
 });
 
-app.whenReady().then(() => void boot());
+// app.quit() is asynchronous: a second instance must not boot in the meantime.
+if (gotLock) {
+  app
+    .whenReady()
+    .then(() => boot())
+    .catch((err) => {
+      console.error("[boot] failed", err);
+      if (mainWindow) return;
+      // Without a window the process would stay alive unseen and hold the lock.
+      dialog.showErrorBox("Clinical OS could not start", err instanceof Error ? err.message : String(err));
+      app.quit();
+    });
+}
 
 app.on("second-instance", () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+  // The doctor window may be closed while a panel is still open.
+  const win = mainWindow ?? getPanelWindows()[0];
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
   }
 });
 

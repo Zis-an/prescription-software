@@ -41,6 +41,7 @@ export class DraftSession {
   private deps: SessionDeps;
   private patient: Patient | null = null;
   private gen = 0;
+  private padGen = 0;
   private checking = false;
   private lookup: Promise<void> = Promise.resolve();
   /** The draft this pad writes to. */
@@ -64,6 +65,11 @@ export class DraftSession {
       this.unsub?.();
       this.unsub = null;
     };
+  }
+
+  /** Changes whenever the pad is given over to another visit or prescription. */
+  get padId() {
+    return this.padGen;
   }
 
   get activeId() {
@@ -101,6 +107,7 @@ export class DraftSession {
   private reset(patient: Patient | null) {
     this.cancel();
     this.gen++;
+    this.padGen++;
     this.patient = patient ? copy(patient) : null;
     this.active = null;
     this.kept = false;
@@ -159,6 +166,7 @@ export class DraftSession {
   }
 
   private load(d: Draft) {
+    this.padGen++;
     this.deps.pad.write(copy(d.content));
     // Always the draft's own link, or none: never the prescription that was on the pad before.
     this.adopt(d);
@@ -236,6 +244,7 @@ export class DraftSession {
   /** The pad was emptied on purpose. */
   blank() {
     this.cancel();
+    this.padGen++;
     if (this.active && !this.kept) void this.deps.store.remove(this.active.id, this.active.version);
     this.active = null;
     this.kept = false;
@@ -323,6 +332,7 @@ export class DraftSession {
 
   /** The prescription was signed: its draft goes, drafts that were not opened stay. */
   signed() {
+    const pending = this.timer !== null;
     this.cancel();
     if (this.active) void this.deps.store.remove(this.active.id, this.active.version);
     this.active = null;
@@ -330,6 +340,8 @@ export class DraftSession {
     this.quiet = null;
     this.copied = false;
     this.view();
+    // Writing added while the save was on its way still needs autosaving.
+    if (pending && this.unsaved()) this.touch();
   }
 
   private remote(changes: DraftChange[]) {

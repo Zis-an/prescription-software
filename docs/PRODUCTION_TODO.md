@@ -6,6 +6,14 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 ## Pending for the next production deployment
 
+### Reliability fixes
+
+No migration or new packages.
+
+- [ ] Deploy the API, the doctor and assistant panels, and publish a new Windows desktop release.
+- [ ] Doctors who uploaded a signature under a different name than their profile name must upload it again, because signatures are now kept per doctor.
+- [ ] Check that the waiting-room screen, library links and billing checkout still open from the desktop app.
+
 ### Disease-control log, advanced reports and vaccination — PR 35
 
 - [ ] Publish the doctor panel and a new Windows desktop release for the Done button in the section panel header and the `tab` / `cap` dose units. No migration or API change is needed for these two.

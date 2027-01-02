@@ -18,6 +18,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import {
   asDate,
   assertCollection,
+  freeNumber,
   INCOME_PERIODS,
   invoiceNo,
   isoDay,
@@ -309,9 +310,13 @@ export class VisitFeesService {
           create: { doctorId, lastNo: 1 },
           update: { lastNo: { increment: 1 } },
         });
+        const number = await freeNumber(
+          (length) => invoiceNo(seq.lastNo, day, doctorId, length),
+          (no) => tx.visitFeeReceipt.findUnique({ where: { invoiceNo: no }, select: { id: true } }),
+        );
         return tx.visitFeeReceipt.create({
           data: {
-            invoiceNo: invoiceNo(seq.lastNo, day, doctorId),
+            invoiceNo: number,
             doctorId,
             chamberId: body.chamberId,
             patientId: queue.patientId,

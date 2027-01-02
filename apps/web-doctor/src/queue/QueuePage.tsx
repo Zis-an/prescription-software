@@ -15,7 +15,7 @@ import { useToast } from "../lib/toast";
 import { AnnounceDialog, pauseText } from "./AnnounceDialog";
 import { openLiveScreen } from "./api";
 import { PronounceDialog } from "./PronounceDialog";
-import { waitedText } from "./rules";
+import { livePause, waitedText } from "./rules";
 import { currentRow, refreshQueue, useQueue, waitingRows } from "./store";
 import { VISIT_TYPES, type BookedPatient } from "./types";
 import { typeLabel, useQueueActions, type QueueActions } from "./useQueueActions";
@@ -64,7 +64,7 @@ export function QueuePage() {
   const skipped = board?.rows.filter((r) => r.status === "skipped") ?? [];
   const booked = board?.booked ?? [];
   const solo = doctorDoesOwnIntake(chamberId);
-  const pause = board?.pause && (board.pause.until === null || Date.parse(board.pause.until) > now) ? board.pause : null;
+  const pause = livePause(board, now);
 
   return (
     <div className="q">

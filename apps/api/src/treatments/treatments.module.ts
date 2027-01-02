@@ -14,7 +14,7 @@ import { assertFeature } from "../org/feature-locks";
 import { loadEffectiveOrgControls } from "../org/org.module";
 import { patientWhereFor } from "../patients/patient-access";
 import { PrismaService } from "../prisma/prisma.service";
-import { asDate, isoDay, isoFromDate, todayIso } from "../visit-fees/visit-fees-math";
+import { asDate, freeNumber, isoDay, isoFromDate, todayIso } from "../visit-fees/visit-fees-math";
 import { cleanTeeth, MAX_TAKA, PAYMENT_KINDS, PAYMENT_METHODS, receiptNo, summary, TREATMENT_STATUSES, type TreatmentStatus } from "./treatments-math";
 
 class UpdateWorkDto {
@@ -74,6 +74,8 @@ class TreatmentsController {
   async add(@Req() req: Authed, @Param("patientId", ParseUUIDPipe) patientId: string, @Body() dto: CreateWorkDto) {
     await this.assertOpen(req.user);
     await this.assertPatient(req.user, patientId);
+    // The optional `name` of UpdateWorkDto still applies to this DTO.
+    if (!dto.name?.trim()) throw new BadRequestException("Write the name of the work");
     const doctorId = req.user.id;
     const status = dto.status ?? "planned";
     const data = { ...this.fields(dto), name: dto.name.trim(), status, doneOn: status === "done" ? asDate(todayIso()) : null };
@@ -124,10 +126,14 @@ class TreatmentsController {
       if (dto.kind === "refund" && dto.amountBdt > paidBdt) throw new BadRequestException(`Only ${paidBdt} Tk was paid, so no more than that can be given back`);
       // Payments are never deleted, so under the lock their count is the last number used.
       const seq = (await tx.treatmentPayment.count({ where: { doctorId } })) + 1;
+      const number = await freeNumber(
+        (length) => receiptNo(seq, today, doctorId, length),
+        (no) => tx.treatmentPayment.findUnique({ where: { receiptNo: no }, select: { id: true } }),
+      );
       await tx.treatmentPayment.create({
         data: {
           id: dto.id,
-          receiptNo: receiptNo(seq, today, doctorId),
+          receiptNo: number,
           doctorId,
           patientId,
           chamberId: dto.chamberId ?? null,

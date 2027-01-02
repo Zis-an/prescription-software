@@ -23,6 +23,7 @@ import {
   resizeSlots,
   slotLabels,
   timesDailyBn,
+  typedDurationNumber,
   unitChoices,
   type DurUnit,
 } from "../dose";
@@ -40,7 +41,6 @@ import { MedicinePicker } from "./MedicinePicker";
 import { Pill, useFitPopover, type PillOption } from "./Pill";
 
 const toBn = (s: string) => s.replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
-const fromBn = (s: string) => s.replace(/[০-৯]/g, (x) => String("০১২৩৪৫৬৭৮৯".indexOf(x)));
 const opts = (values: string[]): PillOption[] => values.map((v) => ({ value: v, label: toBn(v) }));
 
 /**
@@ -427,7 +427,7 @@ function DurationField({ value, onChange }: { value: string; onChange: (v: strin
               options={opts(DUR_NUM_PAGE)}
               more={opts(DUR_NUM_MORE)}
               onPick={(n) => onChange(n ? `${n}${unit}` : "")}
-              type={{ placeholder: "Type…", normalize: (s) => fromBn(s).replace(/\D/g, "") }}
+              type={{ placeholder: "Type…", normalize: typedDurationNumber }}
               align="right"
             />
           )}
@@ -573,7 +573,7 @@ const Remarks = observer(function Remarks({ line, set }: { line: RxLine; set: (p
           } else if (e.key === "ArrowUp" && list.length) {
             e.preventDefault();
             setCursor((at - 1 + list.length) % list.length);
-          } else if (e.key === "Enter") {
+          } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
             if (open && list[at]) choose(list[at]);
             else if (query) choose({ kind: "remark", label: query });

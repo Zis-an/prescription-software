@@ -1,5 +1,6 @@
-import { BrowserWindow } from "electron";
+import { BrowserWindow, shell, type WebContents } from "electron";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   DOCTOR_VITE_DEV_URL,
   PanelKind,
@@ -34,6 +35,61 @@ function iconPath() {
   return path.join(__dirname, "..", "..", "resources", "icon.png");
 }
 
+function parseUrl(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+function openOutside(url: string): void {
+  if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url).catch((err) => console.warn("[window] openExternal failed", err));
+}
+
+/**
+ * Pages in these windows get the desktop bridge (session token, local DB), so only
+ * the app's own pages may load in them. Other links open in the system browser.
+ */
+function guardNavigation(contents: WebContents, homes: string[], allowOutside = false): void {
+  const roots = homes.map(parseUrl).filter((u): u is URL => !!u);
+  const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const trusted = (raw: string): boolean => {
+    const u = parseUrl(raw);
+    if (!u) return false;
+    return roots.some((home) => {
+      if (u.protocol !== home.protocol) return false;
+      if (u.protocol === "http:" || u.protocol === "https:") return u.origin === home.origin;
+      if (u.protocol !== "file:") return false;
+      try {
+        const dir = norm(path.dirname(fileURLToPath(home))) + path.sep;
+        return norm(path.resolve(fileURLToPath(u))).startsWith(dir);
+      } catch {
+        return false;
+      }
+    });
+  };
+  const guard = (wc: WebContents) => {
+    wc.setWindowOpenHandler(({ url }) => {
+      // The waiting-room screen opens blank first, then goes to its own page.
+      if (!url || url === "about:blank" || trusted(url)) return { action: "allow" };
+      openOutside(url);
+      return { action: "deny" };
+    });
+    wc.on("will-navigate", (event, url) => {
+      if (trusted(url)) return;
+      if (allowOutside && /^https?:/i.test(url)) return;
+      event.preventDefault();
+      openOutside(url);
+    });
+    wc.on("did-create-window", (child) => guard(child.webContents));
+  };
+  guard(contents);
+}
+
+const homeOf = (target: { type: "file" | "url"; target: string }) =>
+  target.type === "file" ? pathToFileURL(target.target).href : target.target;
+
 function injectApiUrl(win: BrowserWindow) {
   const api = resolveApiBase(win.webContents.getURL());
   const patient =
@@ -64,6 +120,12 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
   });
 
   win.once("ready-to-show", () => win.show());
+  guardNavigation(
+    win.webContents,
+    options.remoteUrl
+      ? [options.remoteUrl]
+      : [homeOf(resolveDoctorLoadTarget("login.html")), pathToFileURL(resolveDoctorPage("login.html")).href, DOCTOR_VITE_DEV_URL]
+  );
 
   // Prefer Vite same-origin `/api` when loading :5177 so CORS/PNA never blocks medicine search.
   win.webContents.on("dom-ready", () => injectApiUrl(win));
@@ -161,7 +223,7 @@ export function createMainWindow(options: CreateWindowOptions): BrowserWindow {
     }
   };
 
-  void load();
+  load().catch((err) => console.error("Failed to load window:", err));
   return win;
 }
 
@@ -200,8 +262,12 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
 
   win.webContents.on("dom-ready", () => injectApiUrl(win));
   win.webContents.on("did-finish-load", () => injectApiUrl(win));
+  // Known at once, so a second request while it loads does not open another.
+  panelWindows.set(kind, win);
 
   const target = resolvePanelLoadTarget(kind);
+  // The store pays through the gateway's own pages inside this window.
+  guardNavigation(win.webContents, [homeOf(target)], kind === "store");
   try {
     if (target.type === "file") {
       await win.loadFile(target.target);
@@ -221,7 +287,6 @@ export async function openPanelWindow(kind: PanelKind): Promise<BrowserWindow> {
     );
   }
 
-  panelWindows.set(kind, win);
   return win;
 }
 

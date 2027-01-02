@@ -1,5 +1,5 @@
 import { BrowserWindow, Menu, shell } from "electron";
-import { openPanelWindow } from "./window";
+import { getPanelWindows, openPanelWindow } from "./window";
 import {
   DOCTOR_VITE_DEV_URL,
   resolveDoctorLoadTarget,
@@ -22,9 +22,10 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
         DOCTOR_VITE_DEV_URL;
       const route = hashRoute || "/login";
       if (remote || target.type === "url") {
-        void win.loadURL(`${base.replace(/\/$/, "")}/#${route}`);
+        // CLINICAL_OS_URL may carry its own hash route.
+        win.loadURL(`${base.split("#")[0].replace(/\/$/, "")}/#${route}`).catch(console.error);
       } else {
-        void win.loadFile(target.target, { hash: route });
+        win.loadFile(target.target, { hash: route }).catch(console.error);
       }
     } else {
       win.loadFile(resolveDoctorPage(page)).catch(console.error);
@@ -44,6 +45,11 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
           click: () => {
             const win = BrowserWindow.getFocusedWindow() || getWindow();
             if (!win) return;
+            // Role panels have no Ctrl+P handler of their own.
+            if (getPanelWindows().includes(win)) {
+              win.webContents.print({ printBackground: true });
+              return;
+            }
             // Let the doctor UI open Rx print preview (Ctrl+P). Printing the
             // live window would capture the editor chrome instead of the pad.
             void win.webContents.executeJavaScript(
@@ -117,35 +123,35 @@ export function buildAppMenu(getWindow: () => BrowserWindow | null): void {
           label: "Admin / Super Admin",
           accelerator: "CmdOrCtrl+Shift+A",
           click: () => {
-            void openPanelWindow("admin");
+            openPanelWindow("admin").catch(console.error);
           },
         },
         {
           label: "Assistant",
           accelerator: "CmdOrCtrl+Shift+S",
           click: () => {
-            void openPanelWindow("assistant");
+            openPanelWindow("assistant").catch(console.error);
           },
         },
         {
           label: "Patient Rx view",
           accelerator: "CmdOrCtrl+Shift+P",
           click: () => {
-            void openPanelWindow("patient");
+            openPanelWindow("patient").catch(console.error);
           },
         },
         {
           label: "Pharmacy verify",
           accelerator: "CmdOrCtrl+Shift+Y",
           click: () => {
-            void openPanelWindow("pharmacy");
+            openPanelWindow("pharmacy").catch(console.error);
           },
         },
         {
           label: "Store / download",
           accelerator: "CmdOrCtrl+Shift+O",
           click: () => {
-            void openPanelWindow("store");
+            openPanelWindow("store").catch(console.error);
           },
         },
       ],

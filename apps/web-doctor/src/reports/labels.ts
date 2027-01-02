@@ -15,7 +15,7 @@ export function periodLabel(unit: Unit, from: string, to: string): string {
 }
 
 /** What "now" is compared with: the same number of days of the period before. */
-export const COMPARED: Record<Unit, string> = { day: "yesterday", week: "same days last week", month: "same days last month" };
+export const COMPARED: Record<Unit, string> = { day: "yesterday", week: "this time last week", month: "this time last month" };
 export const NOW: Record<Unit, string> = { day: "Today", week: "This week", month: "This month" };
 
 /** "3 more", "2 fewer" or "same". No percentage: from a small number it misleads. */

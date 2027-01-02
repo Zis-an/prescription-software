@@ -27,12 +27,19 @@ export function PrintProfilesPage() {
   const chamber = chambers.find((c) => c.id === chamberId);
   const sample = useMemo(() => samplePayload(session?.doctor, chamber), [session?.doctor, chamber]);
 
+  // Only the newest answer for the chamber shown counts.
+  const shownChamber = useRef(chamberId);
+  shownChamber.current = chamberId;
+  const loads = useRef(0);
   const load = useCallback(async () => {
-    if (!chamberId) return;
+    if (!chamberId || shownChamber.current !== chamberId) return;
+    const turn = ++loads.current;
     setError("");
     try {
-      setProfiles(await listProfiles(chamberId));
+      const list = await listProfiles(chamberId);
+      if (turn === loads.current) setProfiles(list);
     } catch (e) {
+      if (turn !== loads.current) return;
       setProfiles([]);
       setError(e instanceof Error ? e.message : "Could not load print profiles");
     }
@@ -177,7 +184,7 @@ export function PrintProfilesPage() {
                       type="button"
                       className="pp-btn is-small"
                       disabled={busy}
-                      onClick={() => void create({ chamberId: p.chamberId, name: `${p.name} (copy)`, config: structuredClone(p.config) })}
+                      onClick={() => void create({ chamberId: p.chamberId, name: `${p.name.slice(0, 73)} (copy)`, config: structuredClone(p.config) })}
                     >
                       {shared ? "Copy and customise" : "Duplicate"}
                     </button>

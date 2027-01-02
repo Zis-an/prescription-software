@@ -1,4 +1,5 @@
 import { apiBase, getToken, mapQueueRow, request } from "../api/client";
+import { clockSkew } from "./rules";
 import { DEFAULT_THEME } from "./themes";
 import type { BookedPatient, PublicPatient, QueueBoard, QueuePause, QueueSetup, ScreenData, SetupResult, SpokenName, VisitType, VoiceScript } from "./types";
 
@@ -8,7 +9,7 @@ const chamberQuery = (id: string) => `chamberId=${encodeURIComponent(id)}`;
 
 export async function getBoard(chamberId: string): Promise<QueueBoard> {
   const b = await request<{ rows: Raw[]; booked: BookedPatient[]; setupVersion: string; serverTime?: string; pause?: QueuePause | null }>(`/queue/board?${chamberQuery(chamberId)}`);
-  return { rows: b.rows.map(mapQueueRow), booked: b.booked, setupVersion: b.setupVersion, serverTime: b.serverTime, pause: b.pause ?? null };
+  return { rows: b.rows.map(mapQueueRow), booked: b.booked, setupVersion: b.setupVersion, serverTime: b.serverTime, skew: clockSkew(b.serverTime), pause: b.pause ?? null };
 }
 
 export const callPatient = async (body: { chamberId: string; id?: string; visitType?: VisitType; currentId: string | null }) =>
@@ -114,6 +115,9 @@ export const testVoice = (body: { chamberId: string; config?: Pick<QueueSetup, "
 export const getSpokenName = (id: string, spell = "") => request<SpokenName>(`/queue/${id}/name${spell ? `?spell=${encodeURIComponent(spell)}` : ""}`);
 export const saveSpokenName = (id: string, nameBn: string) => request<SpokenName>(`/queue/${id}/name`, post({ nameBn }, "PUT"));
 
-export const getScreen = (key: string) => request<ScreenData>(`/queue-screen/${encodeURIComponent(key)}`);
+export const getScreen = async (key: string): Promise<ScreenData> => {
+  const d = await request<ScreenData>(`/queue-screen/${encodeURIComponent(key)}`);
+  return { ...d, skew: clockSkew(d.serverTime) };
+};
 export const getScreenSetup = async (key: string) =>
   fixSetup(await request<{ chamberName: string; version: string; config: QueueSetup }>(`/queue-screen/${encodeURIComponent(key)}/setup`));

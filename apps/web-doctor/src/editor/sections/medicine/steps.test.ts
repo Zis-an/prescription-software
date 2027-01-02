@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RxLine } from "../../content.ts";
-import { addAlternate, addStep, DEFAULT_JOINER, medsOfLine, promoteAlternate, removeAlternate, removeStep, stepAsLine, stepPatch, updateStep } from "./steps.ts";
+import { addAlternate, addStep, formPatch, DEFAULT_JOINER, medsOfLine, promoteAlternate, removeAlternate, removeStep, stepAsLine, stepPatch, updateStep } from "./steps.ts";
 
 const napa = (): RxLine => ({
   medicineId: "m-napa",
@@ -72,4 +72,19 @@ test("a line names its main, alternate and step medicines once each", () => {
   line.alternates = [ace];
   line.steps = [{ joiner: "এরপর", med: ace, dose: "1", unit: "tablet", timing: "", duration: "" }];
   assert.deepEqual(medsOfLine(line).map((m) => m.brand), ["Napa", "Ace"]);
+});
+
+test("a new step after another medicine's step takes the line's own unit", () => {
+  const line = napa();
+  line.steps = [{ joiner: DEFAULT_JOINER, med: { ...ace, form: "syp" }, dose: "1", unit: "tsp", timing: "", duration: "" }];
+  assert.equal(addStep(line)[1].unit, "tablet");
+});
+
+test("a change of form moves the line's own steps to the new unit and clears the route", () => {
+  const line = napa();
+  line.route = "oral";
+  const own = { joiner: DEFAULT_JOINER, dose: "1", unit: "tablet", timing: "", duration: "" };
+  const other = { ...own, med: ace };
+  line.steps = [own, other];
+  assert.deepEqual(formPatch(line, "syp", "tsp"), { form: "syp", unit: "tsp", route: undefined, steps: [{ ...own, unit: "tsp" }, other] });
 });

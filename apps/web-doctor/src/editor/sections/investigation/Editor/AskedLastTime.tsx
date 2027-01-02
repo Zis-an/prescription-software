@@ -10,7 +10,9 @@ import { newInvestigation } from "../model";
 /** The tests the last visit asked for by now and this prescription does not have. A prescription of today asks for a later day. */
 export function askedLastTime(visit: VisitStore, content: RxContentV2): { tests: string[]; day: string } | null {
   const last = visit.lastVisit;
-  if (!last || shortDate(last.authoredOn) === shortDate(new Date().toISOString())) return null;
+  if (!last) return null;
+  const at = new Date(last.authoredOn);
+  if (!Number.isNaN(at.getTime()) && todayIso(at) === todayIso()) return null;
   const tests = testsStillWanted((last.content as Partial<RxContentV2> | undefined)?.fu?.tests, content.inv);
   return tests.length ? { tests, day: shortDate(last.authoredOn) } : null;
 }

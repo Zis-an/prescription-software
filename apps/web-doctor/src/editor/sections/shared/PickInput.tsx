@@ -100,6 +100,7 @@ export function PickInput({
           setTyping(true);
           setCursor(-1);
         }}
+        data-save-on-blur
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") {

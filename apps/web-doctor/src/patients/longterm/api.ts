@@ -1,4 +1,5 @@
-import { request } from "../../api/client";
+import { request } from "../../api/client.ts";
+import { lineFields } from "./log.ts";
 
 export type Unit = "weeks" | "months";
 /** A test to repeat while the medicine is taken, as often as the doctor set. */
@@ -19,5 +20,5 @@ export const addMedicine = (patientId: string, m: About & { id: string; start: N
 export const changeMedicine = (id: string, m: About) => request<Medicine[]>(`/long-term/${id}`, send("PATCH", m));
 export const deleteMedicine = (id: string) => request<Medicine[]>(`/long-term/${id}`, send("DELETE"));
 export const recordLine = (id: string, line: NewLine) => request<Medicine[]>(`/long-term/${id}/entries`, send("POST", line));
-export const changeLine = (id: string, line: LineFields) => request<Medicine[]>(`/long-term/entries/${id}`, send("PATCH", line));
+export const changeLine = (id: string, line: LineFields) => request<Medicine[]>(`/long-term/entries/${id}`, send("PATCH", lineFields(line)));
 export const deleteLine = (id: string) => request<Medicine[]>(`/long-term/entries/${id}`, send("DELETE"));

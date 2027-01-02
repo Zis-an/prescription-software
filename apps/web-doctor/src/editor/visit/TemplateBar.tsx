@@ -106,7 +106,7 @@ export const TemplateBar = observer(function TemplateBar() {
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === "Enter" && rows[active]) {
+            } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && rows[active]) {
               e.preventDefault();
               run(rows[active]);
             } else if (e.key === "Escape") {

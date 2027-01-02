@@ -336,6 +336,32 @@ describe("drafts in the editor", () => {
     assert.equal(e.st.saved, null);
   });
 
+  it("still autosaves writing added while the save was on its way", async (t) => {
+    const e = await editor();
+    await e.session.begin(patient);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    e.type("A", "B");
+    e.st.saved = { id: "rx1", authoredOn: "", snapshot: JSON.stringify(rx("A")) };
+    e.session.signed();
+    t.mock.timers.tick(1000);
+    assert.ok(e.session.activeId);
+    e.session.leave();
+  });
+
+  it("gives the pad a new id only when it is handed to another prescription", async () => {
+    const e = await editor();
+    await e.session.begin(patient);
+    const id = e.session.padId;
+    e.type("A");
+    e.session.flush();
+    assert.equal(e.session.padId, id);
+    e.session.blank();
+    assert.notEqual(e.session.padId, id);
+    const next = e.session.padId;
+    await e.reopen();
+    assert.notEqual(e.session.padId, next);
+  });
+
   it("keeps a draft's own link to a signed prescription", async () => {
     const e = await editor();
     const saved = { id: "rx1", authoredOn: "", snapshot: JSON.stringify(rx("A")) };

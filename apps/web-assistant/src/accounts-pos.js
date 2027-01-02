@@ -32,7 +32,7 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
   const printer = document.getElementById("pos-printer");
   const paintPrinter = printer ? mountPrinterSetup(printer, (key) => t(getLocale(), key)) : () => {};
 
-  const state = { desk: null, doctorId: "", picked: null, busy: false };
+  const state = { desk: null, doctorId: "", picked: null, busy: false, ask: 0 };
 
   const els = {
     banner: document.getElementById("pos-banner"),
@@ -58,14 +58,25 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     els.change.textContent = money(tendered - fee);
   }
 
-  function pick(row) {
+  function paintButtons() {
+    const row = state.picked;
+    const desk = state.desk;
+    if (els.collect) els.collect.disabled = state.busy || !desk?.canCollect || !row || row.paid || row.status === "skipped";
+    if (els.close) els.close.disabled = state.busy || !desk || !!desk.dayClosed || desk.manager !== "ASSISTANT" || features().dayClose === false;
+  }
+
+  /** `keep`: the same unpaid visit after a background reload, so amounts typed by hand stay. */
+  function pick(row, keep = false) {
+    const before = state.picked;
+    const usual = String(before?.feeBdt ?? 0);
+    const typedFee = keep && els.fee && els.fee.value !== usual ? els.fee.value : null;
+    const typedCash = keep && els.tendered && els.tendered.value !== usual ? els.tendered.value : null;
     state.picked = row;
     if (els.patient) els.patient.textContent = row ? `#${row.serial} · ${row.patient.name}` : t(getLocale(), "posPick");
-    if (els.fee) els.fee.value = String(row?.feeBdt ?? 0);
-    if (els.tendered) els.tendered.value = row && !row.paid ? String(row.feeBdt ?? 0) : "";
+    if (els.fee) els.fee.value = typedFee ?? String(row?.feeBdt ?? 0);
+    if (els.tendered) els.tendered.value = typedCash ?? (row && !row.paid ? String(row.feeBdt ?? 0) : "");
+    paintButtons();
     if (els.collect) {
-      const skipped = row?.status === "skipped";
-      els.collect.disabled = state.busy || !state.desk?.canCollect || !row || row.paid || skipped;
       els.collect.textContent = row?.paid
         ? t(getLocale(), "posPaid")
         : t(getLocale(), "posCollect");
@@ -108,8 +119,18 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     });
   }
 
+  /** Another chamber or doctor is chosen: the old desk must not take money for it. */
+  function dropDesk() {
+    state.desk = null;
+    if (els.queue) els.queue.innerHTML = "";
+    if (els.totals) els.totals.textContent = "—";
+    pick(null);
+  }
+
   async function refresh() {
     const chamberId = getChamberId();
+    const ask = ++state.ask;
+    if (state.desk && (state.desk.chamber?.id !== chamberId || (state.doctorId && state.desk.doctorId !== state.doctorId))) dropDesk();
     if (!chamberId || !card) return;
     if (features().visitFees === false) {
       card.hidden = true;
@@ -118,6 +139,7 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     card.hidden = false;
     try {
       const settings = await api(`/visit-fees/settings?chamberId=${encodeURIComponent(chamberId)}`);
+      if (ask !== state.ask) return; // a newer load is on its way
       const doctors = settings.doctors || [];
       if (els.doctor) {
         els.doctor.innerHTML = doctors
@@ -128,11 +150,15 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
         } else if (doctors[0]) {
           state.doctorId = doctors[0].doctorId;
           els.doctor.value = state.doctorId;
+        } else {
+          state.doctorId = "";
         }
       }
       const q = new URLSearchParams({ chamberId });
       if (state.doctorId) q.set("doctorId", state.doctorId);
-      state.desk = await api(`/visit-fees/desk?${q}`);
+      const desk = await api(`/visit-fees/desk?${q}`);
+      if (ask !== state.ask) return;
+      state.desk = desk;
       const manager = state.desk.manager;
       if (els.banner) {
         if (state.desk.dayClosed) {
@@ -146,10 +172,10 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
       if (els.totals) {
         els.totals.textContent = `${state.desk.totals.receiptCount} · ${money(state.desk.totals.feeTotalBdt)}`;
       }
-      if (els.close) els.close.disabled = state.busy || !!state.desk.dayClosed || manager !== "ASSISTANT" || features().dayClose === false;
       const keep = state.picked && state.desk.queue.find((r) => r.queueItemId === state.picked.queueItemId);
-      pick(keep || state.desk.queue.find((r) => !r.paid) || state.desk.queue[0] || null);
+      pick(keep || state.desk.queue.find((r) => !r.paid) || state.desk.queue[0] || null, !!keep && !keep.paid && !state.picked.paid);
     } catch (ex) {
+      if (ask !== state.ask) return;
       if (els.banner) els.banner.textContent = ex instanceof Error ? ex.message : "Accounts unavailable";
     }
   }
@@ -163,19 +189,22 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
   els.collect?.addEventListener("click", async () => {
     const chamberId = getChamberId();
     if (!chamberId || !state.picked || state.busy) return;
+    // Read at the click: connecting the printer can take a while.
+    const body = {
+      chamberId,
+      queueItemId: state.picked.queueItemId,
+      doctorId: state.doctorId || undefined,
+      // An empty field is not a fee of 0: the server takes the visit's own.
+      feeBdt: els.fee.value.trim() === "" ? undefined : Number(els.fee.value),
+      tenderedBdt: Number(els.tendered.value),
+    };
     state.busy = true;
-    if (els.collect) els.collect.disabled = true;
+    paintButtons();
     await readyPrinter();
     try {
       const receipt = await api("/visit-fees/collect", {
         method: "POST",
-        body: JSON.stringify({
-          chamberId,
-          queueItemId: state.picked.queueItemId,
-          doctorId: state.doctorId || undefined,
-          feeBdt: Number(els.fee.value),
-          tenderedBdt: Number(els.tendered.value),
-        }),
+        body: JSON.stringify(body),
       });
       try {
         await printReceipt(receipt);
@@ -191,7 +220,7 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
       alert(ex instanceof Error ? ex.message : "Could not collect fee");
     } finally {
       state.busy = false;
-      if (els.collect) els.collect.disabled = !state.desk?.canCollect || !state.picked || state.picked.paid;
+      paintButtons();
     }
   });
   els.close?.addEventListener("click", async () => {
@@ -199,16 +228,19 @@ export function mountAssistantAccounts({ api, getChamberId, getLocale, t, featur
     if (!chamberId || state.busy) return;
     if (!confirm(t(getLocale(), "posCloseConfirm"))) return;
     state.busy = true;
+    paintButtons();
     try {
       await api("/visit-fees/day-close", {
         method: "POST",
-        body: JSON.stringify({ chamberId, doctorId: state.doctorId || undefined }),
+        // The day on screen, also when midnight has passed since it loaded.
+        body: JSON.stringify({ chamberId, doctorId: state.doctorId || undefined, day: state.desk?.day || undefined }),
       });
       await refresh();
     } catch (ex) {
       alert(ex instanceof Error ? ex.message : "Could not close day");
     } finally {
       state.busy = false;
+      paintButtons();
     }
   });
 

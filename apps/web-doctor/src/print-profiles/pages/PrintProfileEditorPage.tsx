@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
+import { getDialog } from "../../lib/dialog";
 import { SIGNATURE_EVENT } from "../../lib/doctorSignature";
 import { getOrgPublicCached } from "../../lib/orgControls";
 import { useToast } from "../../lib/toast";
@@ -59,6 +60,7 @@ export function PrintProfileEditorPage() {
     };
   }, [id]);
 
+  const navigate = useNavigate();
   // Warn before leaving with unsaved changes.
   useEffect(() => {
     if (!dirty) return;
@@ -67,7 +69,10 @@ export function PrintProfileEditorPage() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  /** Counts edits, so one made while a save runs stays unsaved. */
+  const edits = useRef(0);
   const update: Update = useCallback((mutate) => {
+    edits.current += 1;
     setCfg((prev) => {
       if (!prev) return prev;
       const next = structuredClone(prev);
@@ -95,10 +100,11 @@ export function PrintProfileEditorPage() {
       return;
     }
     setSaving(true);
+    const sent = edits.current;
     try {
       const p = await updateProfile(profile.id, { name: name.trim(), config: cfg });
       setProfile(p);
-      setDirty(false);
+      if (edits.current === sent) setDirty(false);
       toast("Print profile saved", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Save failed", "err");
@@ -139,7 +145,11 @@ export function PrintProfileEditorPage() {
             to="/print-profiles"
             className="pp-back"
             onClick={(e) => {
-              if (adminHost() && dirty && !window.confirm("Leave without saving your changes?")) e.preventDefault();
+              if (!dirty) return;
+              e.preventDefault();
+              void getDialog()
+                .confirm("Leave without saving your changes?", { title: "Unsaved changes", confirmText: "Leave", danger: true, focusCancel: true })
+                .then((leave) => leave && navigate("/print-profiles"));
             }}
           >
             ← Print profiles
@@ -177,7 +187,7 @@ export function PrintProfileEditorPage() {
                 toast("Printing is locked by the administrator", "err");
                 return;
               }
-              void printWithProfile(cfg, sample);
+              void printWithProfile(cfg, sample).catch((e) => toast(e instanceof Error ? e.message : "Print failed", "err"));
             }}
           >
             Print test page
@@ -217,6 +227,7 @@ export function PrintProfileEditorPage() {
                 update={update}
                 name={name}
                 onName={(n) => {
+                  edits.current += 1;
                   setName(n);
                   setDirty(true);
                 }}

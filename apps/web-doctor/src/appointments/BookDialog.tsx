@@ -39,7 +39,9 @@ export function BookDialog({
   const [needs, setNeeds] = useState(() => ({ phone: !!edit && !edit.patient.phone?.trim(), age: !!edit && edit.patient.ageYears == null }));
   const [phone, setPhone] = useState("");
   const [age, setAge] = useState("");
-  const [date, setDate] = useState([edit?.date, day].find((d) => d && d >= today) ?? addDays(today, 1));
+  // Changing a past visit keeps its day; only booking it again starts on a later one.
+  const keptDay = edit && edit.date < today && edit.status !== "cancelled" && edit.status !== "no_show" ? edit.date : undefined;
+  const [date, setDate] = useState(keptDay ?? [edit?.date, day].find((d) => d && d >= today) ?? addDays(today, 1));
   const [time, setTime] = useState(edit?.time ?? "");
   const [type, setType] = useState<VisitType | undefined>(edit?.visitType);
   const [fee, setFee] = useState(edit?.feeBdt != null ? String(edit.feeBdt) : "");
@@ -81,7 +83,8 @@ export function BookDialog({
     pickType(t);
   };
 
-  const typeFee = type ? chamberFee(chamber, type) : undefined;
+  // The server keeps the booked fee when a change leaves it out and the visit type stays.
+  const typeFee = edit?.feeBdt != null && type === edit.visitType ? edit.feeBdt : type ? chamberFee(chamber, type) : undefined;
   const shownFee = fee.trim() ? Number(fee) : typeFee;
   const payableFee = shownFee != null ? Math.max(0, shownFee - (Number(discount) || 0)) : undefined;
 
@@ -92,10 +95,12 @@ export function BookDialog({
     const born = ageFields(age);
     if (needs.phone && !PHONE.test(phone.trim())) return setError("Write the patient's mobile number, e.g. 01711000000.");
     if (needs.age && !born?.birthDate) return setError(AGE_HELP);
-    const feeBdt = fee.trim() ? Number(fee) : undefined;
+    const feeBdt = fee.trim() ? Number(fee) : edit?.feeBdt != null ? typeFee : undefined;
     if (feeBdt != null && !(Number.isInteger(feeBdt) && feeBdt >= 0)) return setError("Visit fee should be whole taka.");
     const discountBdt = discount.trim() ? Number(discount) : 0;
-    if (discountBdt && (feeBdt == null ? typeFee == null || discountBdt > typeFee : discountBdt > feeBdt)) return setError("The discount is more than the visit fee.");
+    // With the visit type left open the server picks the fee and checks the discount.
+    const auto = !edit && !type && feeBdt == null;
+    if (discountBdt && !auto && (feeBdt == null ? typeFee == null || discountBdt > typeFee : discountBdt > feeBdt)) return setError("The discount is more than the visit fee.");
     setSaving(true);
     setError("");
     try {
@@ -176,7 +181,7 @@ export function BookDialog({
         <div className="qd-two">
           <label>
             Date
-            <input className="q-input" type="date" required min={today} max={addDays(today, 730)} value={date} onChange={(e) => setDate(e.target.value)} />
+            <input className="q-input" type="date" required min={keptDay ?? today} max={addDays(today, 730)} value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label>
             Time (optional)
@@ -220,7 +225,7 @@ export function BookDialog({
         <div className="ap-type">
           <span>
             Visit fee
-            <small>{feeHint}</small>
+            <small>{edit?.feeBdt != null && type === edit.visitType && !fee.trim() ? `Booked fee kept: ${edit.feeBdt} Tk` : feeHint}</small>
           </span>
           <span className="ap-fee">
             <input
