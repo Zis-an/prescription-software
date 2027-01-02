@@ -66,5 +66,7 @@
       {"label": "BP chart at home", "score": 35}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "inv", "name": "Kidney function", "score": 40, "items": [{"label": "S. Creatinine"}, {"label": "S. Electrolyte"}, {"label": "CBC"}, {"label": "Urine R/M/E"}, {"label": "USG - KUB"}]}
+  ]
 }

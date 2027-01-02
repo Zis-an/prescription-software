@@ -67,5 +67,11 @@
       {"label": "Implant", "score": 31}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "dx", "name": "Gum disease", "score": 40, "items": [{"label": "Chronic Gingivitis"}, {"label": "Periodontitis"}]},
+    {"section": "plan", "name": "Root canal and cap", "score": 40, "items": [{"label": "Root Canal"}, {"label": "Filling"}, {"label": "Cap"}]},
+    {"section": "plan", "name": "Missing tooth", "score": 39, "items": [{"label": "Bridges"}, {"label": "Denture"}, {"label": "Implant"}]},
+    {"section": "plan", "name": "Gum treatment", "score": 38, "items": [{"label": "Scalling"}, {"label": "Gum Surgery"}]},
+    {"section": "plan", "name": "Child tooth treatment", "score": 37, "items": [{"label": "Pulpectomy"}, {"label": "Filling"}, {"label": "Cap"}]}
+  ]
 }

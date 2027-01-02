@@ -67,5 +67,8 @@
       {"label": "Phototherapy", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "oe", "name": "Chest infection signs", "score": 40, "items": [{"label": "Fast breathing"}, {"label": "Chest indrawing"}, {"label": "Rhonchi on both lung fields"}]},
+    {"section": "adv", "name": "Loose motion food advice", "score": 40, "items": [{"label": "মায়ের দুধ দেবেন"}, {"label": "কাঁচ কলা মুরগির মাংস ও চাল দিয়ে খিচুড়ি রান্না করে ৩ বেলা খাওয়াবেন"}]}
+  ]
 }

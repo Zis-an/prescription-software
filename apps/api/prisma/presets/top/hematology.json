@@ -65,5 +65,7 @@
       {"label": "Refer for bone marrow transplant", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "inv", "name": "Anaemia tests", "score": 40, "items": [{"label": "CBC"}, {"label": "PBF"}, {"label": "Reticulocyte Count"}, {"label": "S. ferritin"}, {"label": "Iron profile"}]}
+  ]
 }

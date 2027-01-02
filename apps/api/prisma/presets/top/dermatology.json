@@ -63,5 +63,7 @@
       {"label": "Intralesional injection", "score": 35}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "adv", "name": "Skin infection advice", "score": 40, "items": [{"label": "স্যাভলন,ডেটল,সাবান ব্যবহার করবেন না।"}, {"label": "পরিবারের আক্রান্ত সকলের চিকিৎসা করাবেন"}]}
+  ]
 }

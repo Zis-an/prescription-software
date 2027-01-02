@@ -64,5 +64,8 @@
       {"label": "Refer to nutritionist", "score": 36}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "cc", "name": "High sugar symptoms", "score": 40, "items": [{"label": "Increased thirst"}, {"label": "Frequent urination"}, {"label": "Weight loss"}, {"label": "Weakness"}]},
+    {"section": "adv", "name": "Diabetes advice", "score": 40, "items": [{"label": "মিষ্টি খাওয়া এড়িয়ে চলুন"}, {"label": "ভাত, আলু, মিষ্টি জাতীয় খাবার কম খাবেন"}, {"label": "রাতে রুটি খাবেন"}, {"label": "নিয়মিত ব্যায়াম করুন"}, {"label": "সপ্তাহে একবার Diabetes পরীক্ষা করাবেন"}]}
+  ]
 }

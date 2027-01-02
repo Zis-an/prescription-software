@@ -67,5 +67,7 @@
       {"label": "Family planning counselling", "score": 34}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "inv", "name": "First pregnancy visit", "score": 40, "items": [{"label": "USG - Pregnancy Profile"}, {"label": "CBC"}, {"label": "Blood Grouping & Rh Factor"}, {"label": "RBS"}, {"label": "Urine R/M/E"}, {"label": "HBsAg"}, {"label": "VDRL"}, {"label": "S. TSH"}]}
+  ]
 }

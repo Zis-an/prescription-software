@@ -67,5 +67,12 @@
       {"label": "BP chart at home", "score": 34}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "cc", "name": "Chest pain", "score": 40, "items": [{"label": "Chest pain"}, {"label": "Palpitation"}, {"label": "Breathlessness"}, {"label": "Sweating"}]},
+    {"section": "oe", "name": "Heart failure signs", "score": 40, "items": [{"label": "Raised JVP"}, {"label": "Pedal oedema (bilateral)"}, {"label": "Lungs - Basal creps"}]},
+    {"section": "inv", "name": "Chest pain tests", "score": 40, "items": [{"label": "ECG"}, {"label": "Troponin I"}, {"label": "Echo Cardiogram - 2D"}, {"label": "CXR P/A view"}, {"label": "Lipid profile"}, {"label": "RBS"}]},
+    {"section": "inv", "name": "Hypertension tests", "score": 39, "items": [{"label": "ECG"}, {"label": "S. Creatinine"}, {"label": "S. Electrolyte"}, {"label": "Lipid profile"}, {"label": "RBS"}, {"label": "Urine R/M/E"}]},
+    {"section": "dx", "name": "Hypertension with dyslipidaemia", "score": 40, "items": [{"label": "Hypertension"}, {"label": "Dyslipidaemia"}]},
+    {"section": "adv", "name": "High blood pressure advice", "score": 40, "items": [{"label": "অতিরিক্ত লবণ খাওয়া পরিহার করুন"}, {"label": "ধূমপান পরিহার করুন"}, {"label": "নিয়মিত ব্যায়াম করুন"}, {"label": "দুশ্চিন্তা করবেন না"}]}
+  ]
 }

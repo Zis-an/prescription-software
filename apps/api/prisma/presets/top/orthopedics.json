@@ -86,5 +86,13 @@
       {"label": "Plaster removal", "score": 32}
     ]
   },
-  "groups": []
+  "groups": [
+    {"section": "cc", "name": "Neck and shoulder pain", "score": 40, "items": [{"label": "Neck Pain"}, {"label": "Shoulder pain"}, {"label": "Tingling of limbs"}]},
+    {"section": "oe", "name": "Injury examination", "score": 40, "items": [{"label": "Swelling"}, {"label": "Deformity"}, {"label": "Tenderness"}]},
+    {"section": "oe", "name": "Back examination", "score": 39, "items": [{"label": "Back – Tender"}, {"label": "Back muscle spasm"}, {"label": "Back-Restricted movement"}]},
+    {"section": "inv", "name": "Back pain tests", "score": 40, "items": [{"label": "X-ray lumbosacral spine B/V"}, {"label": "MRI of L/S Spine"}, {"label": "S. Calcium"}, {"label": "Vit D (25-OH)"}]},
+    {"section": "dx", "name": "Neck and back wear", "score": 40, "items": [{"label": "Cervical Spondylosis"}, {"label": "Lumbar Spondylosis"}]},
+    {"section": "adv", "name": "Back pain advice", "score": 40, "items": [{"label": "ভারি ওজন তোলা নিষেধ"}, {"label": "Lumbar Corset ব্যবহার করবেন"}, {"label": "হাই কমোড বা চেয়ার কমোড ব্যাবহার করবেন"}, {"label": "শেখানো ব্যায়াম করবেন"}]},
+    {"section": "adv", "name": "Knee pain advice", "score": 39, "items": [{"label": "হাঁটু ভাঁজ করে কাজ করবেন না"}, {"label": "সিড়ি দিয়ে ওঠানামা কম করবেন"}, {"label": "নামাজ চেয়ারে বসে পড়বেন"}, {"label": "ওজন কমাবেন"}]}
+  ]
 }
