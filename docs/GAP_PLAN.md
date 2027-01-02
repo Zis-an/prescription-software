@@ -25,14 +25,14 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 | 7 | Patient finder | Research | Combine filters (all/any, not), save a search, open the patient from the result | M | Done |
 | 8 | Data export | Excel report | Choose columns; names and phones left out unless asked; each export is logged | S | Done |
 | 9 | Dental work & dues | Treatment payment | Linked to the tooth chart; planned/done; estimate, discount, instalments, balance, receipt | L | Done |
-| 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | Built; a doctor must check the schedule |
-| 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | To do |
+| 10 | Immunisation record | Vaccination chart | EPI and adult schedules, next due date, batch number, printable card | M | Built and compared with WHO and EPI sources; a doctor must still sign `docs/VACCINE_REVIEW.md` |
+| 11 | Disease-control log | DMARD chart | Any long-term medicine: dose changes, effect, side effects, monitoring tests due | M | Done |
 | 12 | Baseline tests | Baseline investigation chart | Marks a result as baseline and shows change from it in the present Summary grid | S | Done |
 | 13 | Tests before next visit | Follow-up investigation | Printed with the follow-up date; offered as "advised" at that visit | S | Done |
 | 14 | Patient sticker | Patient label | Barcode sticker in common label sizes, several copies | S | Done |
 | 15 | Receipt design | Money receipt settings | Logo, header, footer and shown fields, with a live preview | S | Done |
 | 16 | Snap a report | Camera capture | Take several pages, retake, then save to Attachments | S | Done |
-| 17 | Practice insights | Reports | Adds complaints, age and sex, new/returning, and messages | M | To do |
+| 17 | Practice insights | Reports | Adds complaints, age and sex, new/returning, and messages | M | Done; messages wait for step 6 |
 
 ## Order
 
@@ -55,7 +55,9 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 
 **9. Dental work & dues.** The balance is always worked out, never stored. Payments are voided, not deleted, and have their own numbers (`DT-`). They show in Accounts > Income on their own line and are not part of the visit-fee day close. Only the doctor records them for now.
 
-**10. Immunisation record.** The schedule is one file, `apps/web-doctor/src/patients/vaccines/schedule.ts`, with its sources at the top. Points for the doctor to confirm: typhoid (TCV) at 15 months, not 9; the gaps for late doses; hepatitis B at 0, 1 and 6 months. No due date is made up when the date of birth or the last dose is not known.
+**10. Immunisation record.** The schedule is one file, `apps/web-doctor/src/patients/vaccines/schedule.ts`, with its sources at the top. It was compared with public EPI and WHO sources in January 2027; the sheet for the doctor, with the open questions, is `docs/VACCINE_REVIEW.md`. MR given before 9 months (2026 outbreak) is kept as an extra dose and the routine two stay due. Doses given too soon and courses started after 12 months get a note; no date is changed for them. **Vaccination** is also a section of the Rx editor, off for every doctor until ticked under + > Layout (saved per doctor). It offers this patient's due vaccines; each line is advised or given, and given ones go to the Immunisation tab when the prescription is saved. No due date is made up when the date of birth or the last dose is not known.
+
+**11. Disease-control log.** The **Long-term medicines** tab of the patient page, and a button beside the patient's name in the Rx editor that says when a test is late or due within 14 days. One card per medicine: dose, tests and a dated log of starts, dose changes, effects, side effects and stops. No medicine, test or interval is built in: the doctor sets how often each test is repeated. A test counts as done from a recorded result of the same name ("SGPT" is also "SGPT (ALT)") or when the doctor ticks it. Every doctor of the patient sees the log; only the one who added a medicine changes it.
 
 **12. Baseline tests.** Each doctor marks their own baseline, one day per test. Only the mark is saved, so a corrected result also corrects the change. Results in words, in another unit or like "< 0.5" are shown side by side, not subtracted.
 
@@ -67,7 +69,9 @@ Closes the gaps found in the comparison with our other product (DigitalRx web).
 
 **16. Snap a report.** In the Attachments tab. Up to 30 pages, saved as one PDF made on this device, or as separate photos. Without a camera the same dialog takes photo files. Browsers open the camera only on https.
 
+**17. Practice insights.** The Reports page has two tabs. **Overview** is in every plan: four counts by day, week or month, top diagnoses and medicines. **Advanced** is in the plans with the "Advanced reports" switch (Pro and Clinic Plus at first; an admin changes it per plan): any dates up to a year, new and returning patients, age and sex, top complaints, diagnoses, medicines and tests, busiest days and hours, follow-ups kept or missed, income, chambers compared, print and Excel. Other plans see what it holds and a link to the plans; the API refuses it too. "First visit" means this doctor had not prescribed for the patient before in any chamber. The age is the one at the visit. Income is counted as in Accounts. Message figures come with step 6.
+
 ## Open decisions (needed before the step, not now)
 
 - **6:** SMS provider and who pays for the credit.
-- **10 and 11:** a named doctor to check the vaccine schedule and monitoring intervals.
+- **10:** a named doctor to check and sign `docs/VACCINE_REVIEW.md`. Step 11 needs no check of intervals: each doctor sets their own.

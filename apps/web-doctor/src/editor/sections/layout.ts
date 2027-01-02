@@ -11,7 +11,7 @@ export type ScreenLayout = {
   hidden: SectionKey[];
 };
 
-/** Glasses, physiotherapy and diet start visible only for the specialties that write them. */
+/** Glasses, physiotherapy and diet start visible only for the specialties that write them; vaccination for nobody. */
 const startsHidden = (s: SectionDef, specialty: EditorSpecialty | null) =>
   !s.visibleByDefault || (!!s.specialties && !(specialty && s.specialties.includes(specialty)));
 

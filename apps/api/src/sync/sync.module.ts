@@ -34,6 +34,7 @@ import { featureOn, lockedSpecialtySection } from "../org/feature-locks";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { parseContentV2, toLegacy } from "../prescriptions/content";
+import { recordVaccines } from "../vaccines/from-prescription";
 import { DoctorGroupsModule, DoctorGroupsService } from "../doctor-groups/doctor-groups.module";
 import { DoctorItemsModule, DoctorItemsService } from "../doctor-items/doctor-items.module";
 import { RxDraftsModule, RxDraftsService, type DraftResult } from "../rx-drafts/rx-drafts.module";
@@ -866,6 +867,7 @@ class SyncController {
                   data: { status: PrescriptionStatus.SUPERSEDED },
                 });
               }
+              await recordVaccines(tx, { doctorId, patientId, content, previousId, signedAt: Number.isNaN(signedAt.getTime()) ? undefined : signedAt });
               return tx.prescription.create({
                 data: {
                   id: rxId,

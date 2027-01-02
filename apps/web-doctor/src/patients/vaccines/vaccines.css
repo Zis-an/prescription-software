@@ -92,3 +92,8 @@
     grid-column: 1 / -1;
   }
 }
+
+.vc-note.is-caution {
+  margin: 0;
+  border-left: 3px solid var(--warn, #b45309);
+}

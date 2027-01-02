@@ -2,13 +2,14 @@ import { useId, useState, type FormEvent } from "react";
 import { clinicToday } from "../../appointments/days";
 import { Modal } from "../../editor/visit/Modal";
 import type { Details, NewDose } from "./api";
-import { add, OTHERS, type Given, type ScheduledDose } from "./schedule";
+import { add, isEarlyMr, MR_EARLY, OTHERS, type Given, type Person, type ScheduledDose } from "./schedule";
 
 export type Asked = { doses: ScheduledDose[] } | { other: true } | { change: Given };
 
 /** Records doses given at one visit, one other vaccine by name, or changes a recorded dose. */
-export function DoseDialog({ asked, onSave, onChange, onClose }: {
+export function DoseDialog({ asked, person, onSave, onChange, onClose }: {
   asked: Asked;
+  person: Person;
   onSave: (items: NewDose[]) => Promise<void>;
   onChange: (id: string, d: Details) => Promise<void>;
   onClose: () => void;
@@ -31,17 +32,20 @@ export function DoseDialog({ asked, onSave, onChange, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const many = doses.length > 1;
+  const on = unknown ? null : givenOn;
+  const early = doses.some((d) => isEarlyMr(person, d, on));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if ("other" in asked && !name.trim()) return setError("Write the vaccine's name");
     if ("other" in asked && number.trim() && !(Number.isInteger(Number(number)) && Number(number) >= 1 && Number(number) <= 20)) return setError("The dose is a number from 1 to 20");
+    if (was && isEarlyMr(person, was, on)) return setError("MR before 9 months is an extra dose, not dose 1. Remove this one and record it again with its date.");
     setBusy(true);
     setError("");
     const shared = { givenOn: unknown ? null : givenOn, nextOn: many ? null : nextOn || null, place: place.trim(), note: note.trim() };
     try {
       if (was) await onChange(was.id, { ...shared, ...vials[0] });
-      else if (doses.length) await onSave(doses.map((d, i) => ({ id: ids[i], code: d.code, name: d.name, dose: d.dose, ...shared, ...vials[i] })));
+      else if (doses.length) await onSave(doses.map((d, i) => ({ id: ids[i], ...(isEarlyMr(person, d, on) ? MR_EARLY : { code: d.code, name: d.name, dose: d.dose }), ...shared, ...vials[i] })));
       else {
         // Hepatitis B follows its course, so its next dose is worked out.
         const hepb = /^hep(?:atitis)?[\s.-]*b$/i.test(name.trim());
@@ -95,6 +99,11 @@ export function DoseDialog({ asked, onSave, onChange, onClose }: {
         <label className="vc-check">
           <input type="checkbox" checked={unknown} onChange={(e) => setUnknown(e.target.checked)} /> Given, date not known
         </label>
+        {early && (
+          <p className="vc-note is-wide" role="status">
+            MR before 9 months is kept as an early, extra dose. Dose 1 stays due at 9 months.
+          </p>
+        )}
         {ids.map((id, i) => {
           const set = (part: Partial<(typeof vials)[number]>) => setVials(vials.map((v, k) => (k === i ? { ...v, ...part } : v)));
           const of = many ? ` of ${label(doses[i])}` : "";

@@ -5881,3 +5881,23 @@ body:has(.rxe-dial-list) .helper-fab {
   background: var(--brand);
   color: #fff;
 }
+
+/* Vaccination: due vaccines as chips, and advised or given per row. */
+.rxe-vax-chip small {
+  color: var(--muted);
+}
+
+.rxe-vax-chip small.is-late {
+  color: var(--danger);
+}
+
+.rxe-vax-state {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.rxe-input.rxe-vax-text {
+  flex: 0 1 112px;
+  width: 112px;
+  min-width: 0;
+}

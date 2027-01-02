@@ -12,7 +12,7 @@ import { useToast } from "../../lib/toast";
 import { useChamberOf, usePrintSheet, useProfileChoice } from "../pastSheet";
 import { changeVaccine, deleteVaccine, listVaccines, recordVaccines } from "./api";
 import { DoseDialog, type Asked } from "./DoseDialog";
-import { cardHtml, doseName, knownBirth, nearBirth, nextOutside, outside, schedule, type Given, type Row } from "./schedule";
+import { cardHtml, cautions, doseName, knownBirth, nearBirth, nextOutside, outside, schedule, type Given, type Row } from "./schedule";
 import "./vaccines.css";
 
 const why = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -123,6 +123,11 @@ export function VaccinesTab({ chart, doctorId, onCount, onEditPatient }: { chart
           </button>
         </p>
       )}
+      {cautions(p, given).map((note) => (
+        <p key={note} className="vc-note is-caution" role="status">
+          {note}
+        </p>
+      ))}
       {!rows.length && !given.length && <p className="pt-empty">No routine vaccine for this age. Record any other one with “Another vaccine”.</p>}
 
       {visits.map((v) => (
@@ -175,11 +180,12 @@ export function VaccinesTab({ chart, doctorId, onCount, onEditPatient }: { chart
         </section>
       )}
 
-      {rows.length > 0 && <small>The dates follow the Bangladesh EPI schedule as of December 2026 and are a guide. For a late dose or a new EPI card, your own judgement comes first.</small>}
+      {rows.length > 0 && <small>The dates follow the Bangladesh EPI schedule as of January 2027 and are a guide. For a late dose or a new EPI card, your own judgement comes first.</small>}
 
       {asked && (
         <DoseDialog
           asked={asked}
+          person={p}
           onClose={() => setAsked(null)}
           onSave={async (items) => {
             show(await recordVaccines(p.id, items));

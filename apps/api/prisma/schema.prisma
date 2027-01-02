@@ -136,6 +136,7 @@ model User {
   patientSearches        PatientSearch[]
   treatments             PatientTreatment[]
   vaccines PatientVaccine[]
+  longTermMedicines LongTermMedicine[]
   receiptDesigns ReceiptDesign[]
   testBaselines TestBaseline[]
   treatmentPayments      TreatmentPayment[]     @relation("TreatmentPaymentDoctor")
@@ -483,6 +484,7 @@ model Patient {
   rxDrafts           RxDraft[]
   treatments        PatientTreatment[]
   vaccines PatientVaccine[]
+  longTermMedicines LongTermMedicine[]
   testBaselines TestBaseline[]
   treatmentPayments TreatmentPayment[]
 
@@ -668,6 +670,52 @@ model PatientVaccine {
   /// The same dose cannot be recorded twice (null codes and doses may repeat)
   @@unique([patientId, code, dose])
   @@map("patient_vaccines")
+}
+
+/// A medicine the patient takes for long, in the Disease-control log. Which tests
+/// are due is worked out in the doctor app (patients/longterm/log.ts). Every
+/// doctor of the patient sees it; the one who added it keeps it.
+model LongTermMedicine {
+  id        String   @id @default(uuid())
+  patientId String   @map("patient_id")
+  doctorId  String   @map("doctor_id")
+  name      String
+  /// The disease it is for
+  reason    String?
+  /// [{ name, every, unit: "weeks" | "months" }]: how often, as the doctor set it
+  tests     Json     @default("[]")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  patient Patient         @relation(fields: [patientId], references: [id])
+  doctor  User            @relation(fields: [doctorId], references: [id])
+  entries LongTermEntry[]
+
+  @@index([patientId])
+  @@map("long_term_medicines")
+}
+
+/// One line of the log: started, looked at again, or stopped. The last line by
+/// day says whether the medicine is being taken and in which dose.
+model LongTermEntry {
+  id          String   @id @default(uuid())
+  medicineId  String   @map("medicine_id")
+  day         DateTime @db.Date
+  stopped     Boolean  @default(false)
+  dose        String?
+  effect      String?
+  sideEffects String?  @map("side_effects")
+  /// Why it was stopped or the dose changed, or anything else
+  note        String?
+  /// Tests seen on this day, by the names in LongTermMedicine.tests
+  testsDone   String[] @default([]) @map("tests_done")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  medicine LongTermMedicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+
+  @@index([medicineId, day])
+  @@map("long_term_entries")
 }
 
 /// The result a doctor compares later ones of the same test with, in the

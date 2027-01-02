@@ -67,6 +67,7 @@ export const SAMPLE_CONTENT: RxContentV2 = {
   plan: [{ label: "Home BP check twice daily, keep a log" }],
   physio: [],
   diet: [],
+  vax: [],
   adv: [
     { label: "Low salt diet", labelBn: "লবণ কম খাবেন" },
     { label: "Walk 30 minutes daily", labelBn: "নিয়মিত ৩০ মিনিট হাঁটবেন" },

@@ -23,7 +23,7 @@ export type SavedRx = {
   snapshot: string;
 };
 
-export type VisitDialog = "patient" | "patientNew" | "preview" | "printOptions" | "drafts" | "sms" | "builder" | "patientInfo" | null;
+export type VisitDialog = "patient" | "patientNew" | "preview" | "printOptions" | "drafts" | "sms" | "builder" | "patientInfo" | "longTerm" | null;
 
 /**
  * The visit around the prescription: who the patient is, their past

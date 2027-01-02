@@ -22,6 +22,7 @@ import { physiotherapy } from "./physiotherapy";
 import { fieldsOf } from "./shared/fields";
 import { getSpecialtySection, isSpecialtyKey, type SpecialtySectionModule } from "./specialties";
 import { treatmentPlan } from "./treatmentPlan";
+import { vaccination } from "./vaccination";
 import type { CoreSectionModule, FieldDef, OptionalSectionKey, SectionDef, SectionKey, SectionModule, TermSection } from "./types";
 
 /** Built-in sections in default pad order. */
@@ -35,6 +36,7 @@ export const CORE_SECTIONS: readonly CoreSectionModule[] = [
   eyeGlass,
   physiotherapy,
   dietChart,
+  vaccination,
   treatmentPlan,
   advice,
   followUp,

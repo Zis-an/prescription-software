@@ -12,6 +12,7 @@ import { formatSection } from "../format";
 import { getSpecialtySection, type SectionKey } from "../sections";
 import { clockBn, dietMeals, dietText, clock } from "../sections/dietChart/format";
 import { physioText } from "../sections/physiotherapy/format";
+import { vaxText } from "../sections/vaccination/format";
 import { eyeGlassForm, glassTable } from "../sections/specialties/eye/glass";
 import { figures, formSheet, sectionFormLines } from "../sections/specialties/forms";
 import { VITALS_LINE_INDEX } from "../sections/onExamination/model";
@@ -79,7 +80,7 @@ function treatmentPrint(c: RxContentV2, today = todayIso()): { line: string; hea
   return sectionFormLines("plan", c, today).map((l) => ({ line: l.text, head: l.head, items: l.items }));
 }
 
-/** Glasses, physiotherapy, a diet chart or the treatment plan for print, under its own heading: `lines` are its texts among the advice. */
+/** Glasses, physiotherapy, a diet chart, vaccination or the treatment plan for print, under its own heading: `lines` are its texts among the advice. */
 export type ExtraBlock = {
   title: string;
   lines: string[];
@@ -122,6 +123,10 @@ function extraBlocks(c: RxContentV2, today: string): (ExtraBlock & { en: string[
         items: goals.map((text) => ({ text })),
       }),
     );
+  }
+  if (c.vax.length) {
+    const lines = c.vax.map((v) => `Vaccination: ${noted(vaxText(v), v.note)}`);
+    out.push(block("Vaccination", lines, lines, { items: c.vax.map((v) => ({ text: vaxText(v), note: v.note, hl: v.hl })) }));
   }
   // Last, so older readers find the plan where it was: just before the oncology treatment and the advice.
   const plan = formatSection("plan", c, today)

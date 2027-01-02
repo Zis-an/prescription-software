@@ -269,6 +269,7 @@ const PLAN_FEATURES_FREE = {
   visitFees: false,
   assistantPresence: false,
   dayClose: false,
+  advancedReports: false,
 };
 
 const PLAN_FEATURES_STARTER = {
@@ -298,6 +299,7 @@ const PLAN_FEATURES_STARTER = {
   visitFees: true,
   assistantPresence: true,
   dayClose: true,
+  advancedReports: false,
 };
 
 const PLAN_FEATURES_PRO = {
@@ -327,6 +329,7 @@ const PLAN_FEATURES_PRO = {
   visitFees: true,
   assistantPresence: true,
   dayClose: true,
+  advancedReports: true,
 };
 
 const PLAN_FEATURES_PLUS = {

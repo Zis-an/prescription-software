@@ -161,6 +161,23 @@ export type DietItem = {
   hl?: Highlight;
 };
 
+/** A vaccine given at this visit, or advised (sections/vaccination). Given ones go to the Immunisation record when signed. */
+export type VaxItem = {
+  /** Made once in the editor: also the id of the record. */
+  id?: string;
+  label: string;
+  /** Code and dose in the vaccine schedule; none for a vaccine typed by name. */
+  code?: string;
+  dose?: number;
+  status: "given" | "advised";
+  /** The day given, or the day it is due. */
+  date?: string;
+  brand?: string;
+  batchNo?: string;
+  note?: string;
+  hl?: Highlight;
+};
+
 export type AdvItem = { termId?: string; label: string; labelBn?: string; note?: string; hl?: Highlight };
 
 /** `tests`: to be done before the next visit; that visit offers them (sections/followUp). */
@@ -183,6 +200,7 @@ export type RxContentV2 = {
   plan: PlanItem[];
   physio: PhysioItem[];
   diet: DietItem[];
+  vax: VaxItem[];
   adv: AdvItem[];
   fu: FuContent | null;
   /** Group ids applied on this prescription, for usage and analytics. */
@@ -205,6 +223,7 @@ export function emptyContent(): RxContentV2 {
     plan: [],
     physio: [],
     diet: [],
+    vax: [],
     adv: [],
     fu: null,
     groupsApplied: [],
@@ -224,6 +243,7 @@ const GLASS_MOVED: Record<string, readonly string[]> = {
 export function upgradeContent(c: RxContentV2): RxContentV2 {
   c.physio ??= [];
   c.diet ??= [];
+  c.vax ??= [];
   const exam = c.specialty?.["eye-exam"];
   if (!exam) return c;
   for (const [from, to] of Object.entries(GLASS_MOVED)) {

@@ -6,11 +6,18 @@ This is the single source of truth for production deployment tasks. Add tasks wh
 
 ## Pending for the next production deployment
 
+### Disease-control log
+
+- [ ] Apply migration `20270101100000_long_term_medicines` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.
+- [ ] Deploy the API before or together with the doctor panel, and publish a new Windows desktop release. An older API answers the new tab with an error; the rest of the panel keeps working.
+- [ ] Apply migration `20270101110000_advanced_reports_plans`: it turns Advanced reports on for Pro and Clinic Plus and off for every other plan, custom plans included. Then check each plan in Admin and tick "Advanced reports" where it is sold.
+- [ ] Publish the admin panel and the store with the API, so the new switch can be changed and is listed. Save plans only from the new admin panel.
+
 ### Clinic essentials — PR 34
 
 - [ ] Apply migrations `20261231100000_patient_birth`, `20261231110000_patient_contact`, `20261231120000_patient_searches`, `20261231130000_dental_work`, `20261231140000_patient_vaccines`, `20261231150000_test_baselines` and `20261231160000_receipt_designs` (`npx prisma migrate deploy`) and run `npx prisma generate` before starting the new API.
 - [ ] Deploy the API with the doctor and assistant panels together. Older apps that still send only `ageYears` keep working; the new age box, finder, export, dental dues, immunisation, stickers, snap-to-attachments, route and quantity, next-visit tests, and receipt design need the new panels.
-- [ ] Have a doctor check the vaccine schedule in `apps/web-doctor/src/patients/vaccines/schedule.ts` before clinics use immunisation due dates.
+- [ ] Have a doctor check and sign `docs/VACCINE_REVIEW.md` (the schedule in `apps/web-doctor/src/patients/vaccines/schedule.ts`) before clinics use immunisation due dates.
 - [ ] Publish a new Windows desktop release so desktop doctor and assistant panels get the same screens.
 
 ### Doctor patients, default print profile and logo
@@ -80,7 +87,8 @@ No migration or seed is needed. An older API still works with the new panel, usi
 This PR adds no database migration of its own.
 
 - [ ] Load the new preset terms by seeding the database. Docker seeds on every API start; check the logs for seeding errors or a skipped seed. For a non-Docker deployment, run `npm run prisma:seed` in `apps/api` (or `npx prisma db seed`).
-- [ ] Print a prescription with eye glass, physiotherapy and diet items.
+- [ ] Print a prescription with eye glass, physiotherapy, diet and vaccination items.
+- [ ] Deploy the API before the doctor panel: an older API drops the Vaccination section of a prescription and does not record the given doses.
 - [ ] Add findings on the dental chart, save, and reopen the prescription.
 - [ ] Search and add items in a few prescription sections, including with the mic.
 

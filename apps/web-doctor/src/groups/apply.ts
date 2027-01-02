@@ -50,8 +50,9 @@ export const FILLS: Record<SectionKey, (keyof GroupContent)[]> = {
   inv: ["inv"],
   dx: ["dx"],
   rx: ["rx", "adv", "fu"],
-  // Glasses are one patient's: nothing to keep in a group.
+  // Glasses and vaccines are one patient's: nothing to keep in a group.
   glass: [],
+  vax: [],
   physio: ["physio"],
   diet: ["diet"],
   plan: ["plan"],
@@ -283,6 +284,7 @@ export function contentFromLabels(section: SectionKey, items: PresetGroupItem[])
     case "dx":
       return { dx: labels.map((i): DxItem => ({ label: i.label, status: "confirmed" })) };
     case "glass":
+    case "vax":
       return {};
     case "physio":
       return { physio: labels.map((i): PhysioItem => ({ label: i.label })) };
@@ -338,7 +340,7 @@ export type ApplyResult = { content: RxContentV2; added: number };
 
 /** Empties one section, or (for "all") every section but this visit's vitals and report values. */
 function clearFor(c: RxContentV2, replace: GroupSection) {
-  const keys: ListKey[] = replace === "all" ? [...LIST_KEYS] : replace === "fu" || replace === "glass" ? [] : [replace];
+  const keys: ListKey[] = replace === "all" ? [...LIST_KEYS] : replace === "fu" || replace === "glass" || replace === "vax" ? [] : [replace];
   for (const key of keys) {
     if (key === "oe") c.oe.findings = [];
     else if (key === "inv") c.inv = c.inv.filter((i) => i.mode === "report");

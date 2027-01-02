@@ -38,6 +38,7 @@ export const PLAN_FEATURE_KEYS = [
   "visitFees",
   "assistantPresence",
   "dayClose",
+  "advancedReports",
 ] as const;
 
 export type PlanFeatureKey = (typeof PLAN_FEATURE_KEYS)[number];
@@ -71,6 +72,7 @@ export const ALL_FEATURES_ON: PlanFeatures = {
   visitFees: true,
   assistantPresence: true,
   dayClose: true,
+  advancedReports: true,
 };
 
 /**
@@ -105,6 +107,7 @@ export const FREE_PLAN_FEATURES: PlanFeatures = {
   visitFees: false,
   assistantPresence: false,
   dayClose: false,
+  advancedReports: false,
 };
 
 export const ALL_FEATURES_OFF: PlanFeatures = {
@@ -134,9 +137,16 @@ export const ALL_FEATURES_OFF: PlanFeatures = {
   visitFees: false,
   assistantPresence: false,
   dayClose: false,
+  advancedReports: false,
 };
 
-export function asPlanFeatures(raw: unknown, fallback: PlanFeatures = ALL_FEATURES_ON): PlanFeatures {
+/**
+ * What a plan has when its stored features do not say. Features sold only with
+ * some plans stay off, so a plan never gets one by being older than it.
+ */
+export const PLAN_DEFAULTS: PlanFeatures = { ...ALL_FEATURES_ON, advancedReports: false };
+
+export function asPlanFeatures(raw: unknown, fallback: PlanFeatures = PLAN_DEFAULTS): PlanFeatures {
   const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const out = { ...fallback };
   for (const key of PLAN_FEATURE_KEYS) {

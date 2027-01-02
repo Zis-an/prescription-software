@@ -80,7 +80,7 @@ function content(v: unknown): Record<string, unknown> {
   const oe = obj(c.oe);
   if (!oe || !obj(oe.vitals) || !Array.isArray(oe.findings)) throw new ContentError("content.oe is missing");
   for (const k of LISTS) if (!Array.isArray(c[k])) throw new ContentError(`content.${k} must be a list`);
-  for (const k of ["physio", "diet"]) if (c[k] !== undefined && !Array.isArray(c[k])) throw new ContentError(`content.${k} must be a list`);
+  for (const k of ["physio", "diet", "vax"]) if (c[k] !== undefined && !Array.isArray(c[k])) throw new ContentError(`content.${k} must be a list`);
   return c;
 }
 

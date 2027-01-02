@@ -29,6 +29,7 @@ export const FEATURE_FLAGS = [
   { key: "visitFees", field: "visitFeesEnabled" },
   { key: "assistantPresence", field: "assistantPresenceEnabled" },
   { key: "dayClose", field: "dayCloseEnabled" },
+  { key: "advancedReports", field: "advancedReportsEnabled" },
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_FLAGS)[number]["key"];
