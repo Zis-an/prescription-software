@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { SIGNATURE_EVENT } from "../../lib/doctorSignature";
 import { getOrgPublicCached } from "../../lib/orgControls";
@@ -28,6 +28,9 @@ type TabKey = (typeof TABS)[number]["key"];
 /** Five-tab print profile editor with a live preview of the printed page. */
 export function PrintProfileEditorPage() {
   const { id = "" } = useParams();
+  // The first-login setup opens this page, and takes the doctor back.
+  const setup = (useLocation().state as { back?: { to: string; label: string } } | null)?.back;
+  const back = setup ?? { to: "/print-profiles", label: "Print profiles" };
   const { session } = useAuth();
   const { toast } = useToast();
   const [profile, setProfile] = useState<PrintProfile | null>(null);
@@ -136,13 +139,13 @@ export function PrintProfileEditorPage() {
       <header className="pp-page-head">
         <div>
           <Link
-            to="/print-profiles"
+            to={back.to}
             className="pp-back"
             onClick={(e) => {
-              if (adminHost() && dirty && !window.confirm("Leave without saving your changes?")) e.preventDefault();
+              if ((adminHost() || setup) && dirty && !window.confirm("Leave without saving your changes?")) e.preventDefault();
             }}
           >
-            ← Print profiles
+            ← {back.label}
           </Link>
           <h1>
             {name || "Untitled profile"}
