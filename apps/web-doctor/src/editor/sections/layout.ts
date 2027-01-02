@@ -16,12 +16,13 @@ const startsHidden = (s: SectionDef, specialty: EditorSpecialty | null) =>
   !s.visibleByDefault || (!!s.specialties && !(specialty && s.specialties.includes(specialty)));
 
 /**
- * The doctor may turn this section on: it is general, for their specialty, or
- * one they already use. Other specialties' sections are not offered.
+ * The doctor may use this section: it is general, or for their specialty.
+ * Another specialty's section shows only on a prescription that already has
+ * something written in it (`EditorUi.columns`).
  */
-export const offersSection = (key: SectionKey, specialty: EditorSpecialty | null, hidden: readonly SectionKey[]): boolean => {
+export const offersSection = (key: SectionKey, specialty: EditorSpecialty | null): boolean => {
   const { specialties } = getSection(key);
-  return !specialties || (!!specialty && specialties.includes(specialty)) || !hidden.includes(key);
+  return !specialties || (!!specialty && specialties.includes(specialty));
 };
 
 export function defaultScreenLayout(specialty: EditorSpecialty | null = null): ScreenLayout {

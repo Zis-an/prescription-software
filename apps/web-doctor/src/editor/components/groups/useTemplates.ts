@@ -7,6 +7,7 @@ import { getItem, useItemsVersion } from "../../../doctorData/items";
 import { arrangeTemplates } from "../../../groups/arrange";
 import { markGroupUsed, useDoctorGroups, type DoctorGroup } from "../../../groups/store";
 import { useToast } from "../../../lib/toast";
+import { sameTemplate } from "../../../onboarding/model";
 import { DIET_SAMPLES } from "../../sections/dietChart/foods";
 import { confirmSameGenericAdds } from "../../sections/medicine/confirmSameGeneric";
 import { PHYSIO_SAMPLES } from "../../sections/physiotherapy/suggestions";
@@ -51,7 +52,7 @@ export function presetViews(index: CatalogIndex | null, section: SectionKey): Gr
   if (!cat || !index) return samples;
   return [...samples, ...index
     .groupsFor(cat, 200)
-    .map((g): GroupView => ({ id: g.id, section, name: g.name, owner: "preset", content: contentFromLabels(section, g.items), specialty: g.specialty || undefined }))
+    .map((g): GroupView => ({ id: g.id, section, name: g.name, owner: "preset", content: contentFromLabels(section, g.items), specialty: g.specialty || undefined, general: g.tier < 2 }))
     .filter((g) => countItems(g.content) > 0)];
 }
 
@@ -77,17 +78,18 @@ export function useAllTemplates(offers: (key: SectionKey) => boolean): GroupView
   const presets = useMemo(() => {
     const sections = offered.split(",").flatMap((key) => presetViews(index, key as SectionKey));
     const wholes = (index?.groupsFor("all", 200) ?? [])
-      .map((g): GroupView => ({ id: g.id, section: "all", name: g.name, owner: "preset", content: contentFromTemplate(g.items), specialty: g.specialty || undefined }))
+      .map((g): GroupView => ({ id: g.id, section: "all", name: g.name, owner: "preset", content: contentFromTemplate(g.items), specialty: g.specialty || undefined, general: g.tier < 2 }))
       .filter((g) => countItems(g.content) > 0);
     return [...sections, ...wholes];
   }, [index, offered]);
-  return useMemo(() => [...own, ...presets], [own, presets]);
+  // A preset the doctor saved as their own is listed once, as theirs.
+  return useMemo(() => [...own, ...presets.filter((p) => !own.some((g) => sameTemplate(g, p)))], [own, presets]);
 }
 
 /** The templates to suggest in the editor, in the doctor's order. */
 export function useTemplates(): { list: GroupView[] } {
   const { ui } = useEditor();
-  return { list: useArranged(useAllTemplates((key) => offersSection(key, ui.specialty, ui.layout.hidden))) };
+  return { list: useArranged(useAllTemplates((key) => offersSection(key, ui.specialty))) };
 }
 
 /** Apply, replace and take out a template, with the confirm and the message. */

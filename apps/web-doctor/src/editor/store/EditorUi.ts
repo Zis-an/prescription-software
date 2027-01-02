@@ -2,6 +2,7 @@ import { makeAutoObservable, toJS } from "mobx";
 import {
   defaultScreenLayout,
   getSection,
+  offersSection,
   type PadColumn,
   type ScreenLayout,
   type SectionKey,
@@ -142,6 +143,8 @@ export class EditorUi {
   }
 
   isHidden(key: SectionKey): boolean {
+    // Turned on before, by a doctor of another specialty.
+    if (!offersSection(key, this.specialty)) return true;
     const features = getOrgPublicCached().features;
     if (key === "glass" && features.eyeGlass === false) return true;
     if (key === "diet" && features.dietChart === false) return true;
@@ -183,10 +186,10 @@ export class EditorUi {
   /**
    * Visible sections per rendered column. One-column mode shows left then
    * right. Glasses, physiotherapy or a diet chart written by a colleague shows
-   * even where the doctor does not use that section: it prints.
+   * even for a doctor of another specialty: it prints.
    */
   columns(written: (key: SectionKey) => boolean): SectionKey[][] {
-    const visible = (list: SectionKey[]) => list.filter((k) => !this.layout.hidden.includes(k) || ((!!getSection(k).specialties || !getSection(k).visibleByDefault) && written(k)));
+    const visible = (list: SectionKey[]) => list.filter((k) => !this.isHidden(k) || ((!!getSection(k).specialties || !getSection(k).visibleByDefault) && written(k)));
     const left = visible(this.layout.left);
     const right = visible(this.layout.right);
     return this.layout.columns === 1 ? [[...left, ...right]] : [left, right];

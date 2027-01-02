@@ -12,6 +12,8 @@ export type GroupView = {
   useCount?: number;
   /** Preset groups: the specialty list they come from. */
   specialty?: string;
+  /** Preset groups: from the general lists, not the doctor's own field. */
+  general?: boolean;
 };
 
 /**

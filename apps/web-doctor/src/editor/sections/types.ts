@@ -124,7 +124,7 @@ export type SectionDef = SectionMeta & {
   key: SectionKey;
   /** Alt+N shortcut digit; none for the specialty sections. */
   shortcut?: number;
-  /** Shown from the start only to these doctors; others turn it on in Layout. */
+  /** Only these doctors can use it. */
   specialties?: readonly EditorSpecialty[];
   /** One patient's values only (glasses): nothing to save as a group. */
   noGroups?: boolean;

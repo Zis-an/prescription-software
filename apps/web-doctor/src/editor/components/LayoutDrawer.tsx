@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { getSection, offersSection, type PadColumn, type SectionKey } from "../sections";
 import { useEditor } from "../store/context";
 
@@ -83,9 +83,7 @@ export const LayoutDrawer = observer(function LayoutDrawer() {
 
 const ColumnList = observer(function ColumnList({ column, title }: { column: PadColumn; title: string }) {
   const { ui } = useEditor();
-  // As the drawer opened, so a section unticked by mistake can be ticked again.
-  const [hiddenAtOpen] = useState(() => [...ui.layout.hidden]);
-  const keys = ui.layout[column].filter((k) => offersSection(k, ui.specialty, hiddenAtOpen) || !ui.layout.hidden.includes(k));
+  const keys = ui.layout[column].filter((k) => offersSection(k, ui.specialty));
   const other: PadColumn = column === "left" ? "right" : "left";
   return (
     <div className="rxe-layout-col">

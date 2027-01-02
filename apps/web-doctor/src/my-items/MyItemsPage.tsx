@@ -9,7 +9,6 @@ import { arrangeTemplates } from "../groups/arrange";
 import { sectionLabel, useAllTemplates } from "../editor/components/groups/useTemplates";
 import { offersSection, type SectionKey } from "../editor/sections";
 import { editorSpecialty } from "../editor/sections/specialties/doctorSpecialty";
-import { loadPrefs } from "../editor/store/editorPrefs";
 import { shortDate } from "../editor/visit/pastVisit";
 import { summary } from "../groups/apply";
 import { useAuth } from "../lib/auth";
@@ -56,11 +55,9 @@ export function MyItemsPage() {
     };
   }, []);
 
-  // Sections of other specialties are left out, unless the doctor uses them already.
-  const doctorId = session?.doctor?.id ?? "";
+  // Sections of other specialties are left out.
   const specialty = editorSpecialty(session?.doctor?.specialty);
-  const hiddenSections = useMemo(() => loadPrefs(doctorId, specialty).layout.hidden, [doctorId, specialty, version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const offers = (key: SectionKey) => offersSection(key, specialty, hiddenSections);
+  const offers = (key: SectionKey) => offersSection(key, specialty);
   const [physio, diet] = [offers("physio"), offers("diet")];
   const presets = useMemo(() => presetLists(index, { physio, diet, dental: specialty === "dental" }), [index, physio, diet, specialty]);
   const templates = useAllTemplates(offers);
