@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RxLine } from "../../content.ts";
+import { unitChoices } from "./dose.ts";
 import { needsRoute, routeBn, ROUTES, routesFor, supplyBn, supplyCount, supplyText } from "./supply.ts";
 
 const line = (x: Partial<RxLine> = {}): RxLine => ({ brand: "Napa", generic: "Paracetamol", form: "tab", strength: "500 mg", dose: "1+0+1", unit: "tablet", timing: "after_food", duration: "7d", doseSource: "manual", confirmed: true, ...x });
 const n = (x: Partial<RxLine>) => supplyCount(line(x))?.n ?? null;
 const step = (x: object = {}) => ({ joiner: "এরপর", dose: "1+0+0", unit: "tablet", timing: "", duration: "7d", ...x });
+
+test("offers tab and cap as units and counts them", () => {
+  assert.deepEqual(unitChoices("tab", "tablet"), ["tablet", "tab", "cap"]);
+  assert.deepEqual(unitChoices("cap", "cap"), ["capsule", "tablet", "tab", "cap"]);
+  assert.deepEqual(unitChoices("tab", "sachet"), ["tablet", "tab", "cap", "sachet"]);
+  assert.equal(supplyText(line({ unit: "tab", supply: "auto" })), "14 tab");
+  assert.equal(supplyText(line({ unit: "cap", supply: "auto" })), "14 cap");
+});
 
 test("counts tablets for the days written", () => {
   assert.equal(n({}), 14);

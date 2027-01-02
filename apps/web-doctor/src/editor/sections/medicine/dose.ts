@@ -125,6 +125,15 @@ export function unitsForForm(form: string): string[] {
   }
 }
 
+/** The short names doctors write for a tablet and a capsule. They print as written. */
+export const SHORT_UNITS = ["tab", "cap"];
+
+/** What the Unit field offers: the form's units, "tab" and "cap", then a unit typed before. */
+export function unitChoices(form: string, current: string): string[] {
+  const list = [...unitsForForm(form), ...SHORT_UNITS];
+  return current && !list.includes(current) ? [...list, current] : list;
+}
+
 /** Cream / ointment: applied N times a day instead of a per-slot dose. */
 export const isTopical = (form: string) => form === "cream" || form === "oint";
 export const timesDailyBn = (n: number) => `দিনে ${toBnDigits(String(n))} বার`;

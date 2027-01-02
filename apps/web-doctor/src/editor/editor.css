@@ -743,10 +743,6 @@
   border-top: 1px solid var(--line);
 }
 
-.rxe-panel-foot .rxe-btn {
-  margin-left: auto;
-}
-
 .rxe-panel-stack {
   display: grid;
   gap: 14px;
@@ -2229,7 +2225,7 @@ body:has(.rxe-actionbar) .toast-host {
 
 /* --- Section panel as a focused popover --------------------------------------
    A soft scrim dims the pad (the section being edited stays lit above it), the
-   panel lifts with a brand edge and a deeper shadow, and the close button is
+   panel lifts with a brand edge and a deeper shadow, and the Done button is
    always visible with its Esc hint. Outside clicks close (SectionPanel.tsx). */
 
 .rxe-panel-scrim {
@@ -2282,45 +2278,49 @@ body:has(.rxe-actionbar) .toast-host {
   }
 }
 
-.rxe-panel-close {
+/* A narrow panel puts three tabs under the title, so Done stays in the corner. */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .rxe-panel-head:has(.rxe-panel-tabs > button:nth-child(3)) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .rxe-panel-head > .rxe-panel-tabs:has(> button:nth-child(3)) {
+    order: 1;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+    margin: 0 0 0 -8px;
+  }
+
+  .rxe-panel-done kbd {
+    display: none;
+  }
+}
+
+.rxe-panel-head .rxe-panel-done {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: none;
   margin-bottom: 8px;
-  height: 32px;
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--ink);
-  font: inherit;
-  font-size: 1.15rem;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background 0.12s,
-    border-color 0.12s,
-    color 0.12s;
+  min-height: 34px;
+  padding: 0 10px 0 12px;
+  white-space: nowrap;
 }
 
-.rxe-panel-close kbd {
+.rxe-panel-done kbd {
   padding: 2px 5px;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(255, 255, 255, 0.4);
   border-radius: 4px;
-  background: var(--surface);
-  color: var(--muted);
-  font: 600 0.66rem/1 inherit;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
   font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1;
 }
 
-.rxe-panel-close:hover {
-  border-color: var(--danger);
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-
-.rxe-panel-close:focus-visible {
+.rxe-panel-head .rxe-panel-done:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -2434,7 +2434,7 @@ body:has(.rxe-actionbar) .toast-host {
 
 /* --- Support button vs. the open section panel -------------------------------
    Support parks bottom-left above the action bar. When a panel opens over the
-   left column it would sit on the panel's footer (Save as group / Done), so it
+   left column it would sit on the panel's footer (Save as template), so it
    moves to the right; on narrow screens the panel spans the width, so it hides
    until the panel closes. */
 body:has(.rxe-panel.is-over-left) .helper-fab,
@@ -4444,7 +4444,7 @@ body:has(.rxe-panel) .helper-dock {
   row-gap: 0;
 }
 
-.rxe-panel-head.has-many .rxe-panel-close {
+.rxe-panel-head.has-many .rxe-panel-done {
   margin-left: auto;
 }
 
@@ -5531,8 +5531,12 @@ body:has(.rxe-panel) .helper-dock {
     flex-wrap: wrap;
   }
 
-  .rxe-panel-head > .rxe-panel-close {
+  .rxe-panel-head > .rxe-panel-done {
     order: 1;
+  }
+
+  .rxe-panel-done kbd {
+    display: none;
   }
 
   .rxe-panel-head > .rxe-panel-tabs {

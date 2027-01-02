@@ -23,7 +23,7 @@ import {
   resizeSlots,
   slotLabels,
   timesDailyBn,
-  unitsForForm,
+  unitChoices,
   type DurUnit,
 } from "../dose";
 import { useItemsVersion } from "../../../../doctorData/items";
@@ -188,7 +188,7 @@ const SigRow = observer(function SigRow({ line, set, onMark }: { line: RxLine; s
             label="Unit"
             lang="bn"
             value={line.unit}
-            options={unitChoices(line).map((u) => ({ value: u, label: UNIT_BN[u] ?? u }))}
+            options={unitChoices(line.form, line.unit).map((u) => ({ value: u, label: UNIT_BN[u] ?? u }))}
             onPick={(unit) => set({ unit })}
             type={{ placeholder: "Other unit…" }}
           />
@@ -314,11 +314,6 @@ function Field({ caption, extra, children, grow }: { caption: string; extra?: Re
       <span className="rxe-field2-val">{children}</span>
     </span>
   );
-}
-
-function unitChoices(line: RxLine): string[] {
-  const list = unitsForForm(line.form);
-  return line.unit && !list.includes(line.unit) ? [...list, line.unit] : list;
 }
 
 /** Dose: one pill per time of day, and "3×" to change how many times a day. */

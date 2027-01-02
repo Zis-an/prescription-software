@@ -113,15 +113,17 @@ export const SectionPanel = observer(function SectionPanel() {
             </button>
           ))}
         </div>
+        {/* In the header, beside the search: at the foot of a tall panel doctors missed it. */}
         <button
           type="button"
-          className="rxe-panel-close"
-          aria-label={`Close ${mod.def.title}`}
+          className="rxe-btn is-primary rxe-panel-done"
+          aria-label={`Done with ${mod.def.title}`}
           aria-keyshortcuts="Escape"
-          title="Close (Esc)"
+          title="Done (Esc)"
           onClick={ui.close}
         >
-          <span aria-hidden="true">×</span>
+          <span aria-hidden="true">✓</span>
+          Done
           <kbd aria-hidden="true">Esc</kbd>
         </button>
       </header>
@@ -161,9 +163,6 @@ export const SectionPanel = observer(function SectionPanel() {
             Copy from last visit ({pastCount})
           </button>
         )}
-        <button type="button" className="rxe-btn is-primary" onClick={ui.close}>
-          Done
-        </button>
       </footer>
     </aside>
     </>
