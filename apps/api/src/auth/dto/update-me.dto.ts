@@ -1,4 +1,4 @@
-import { IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { Equals, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 
 /** Self-service profile fields. Phone / BMDC / role stay locked. */
 export class UpdateMeDto {
@@ -23,4 +23,9 @@ export class UpdateMeDto {
   @IsString()
   @MaxLength(1_200_000)
   avatarUrl?: string | null;
+
+  /** The first-login setup was finished or skipped. It is not shown again. */
+  @IsOptional()
+  @Equals(true)
+  onboarded?: true;
 }

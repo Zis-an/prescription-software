@@ -521,6 +521,8 @@ export class AuthService {
       }
     }
 
+    if (dto.onboarded && !existing.onboardedAt) data.onboardedAt = new Date();
+
     if (!Object.keys(data).length) {
       return this.me(userId);
     }
