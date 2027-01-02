@@ -58,4 +58,28 @@ export const PHYSIO_SAMPLES: { id: string; name: string; items: PhysioItem[] }[]
       ex("Postural correction", "Neck", "", "", 6),
     ],
   },
+  {
+    id: "sample-physio-ankle", name: "Ankle sprain",
+    items: [
+      ex("Cold compression", "Ankle", "15 min", "3 times daily", 1),
+      ex("Range of motion exercise", "Ankle", "10 reps x 2 sets", "Twice daily", 4, "Start when the pain is less"),
+      ex("Balance training", "Ankle", "5 min", "Once daily", 4),
+    ],
+  },
+  {
+    id: "sample-physio-heel", name: "Heel pain",
+    items: [
+      ex("Stretching exercise", "Foot", "Hold 30 sec x 3 reps", "3 times daily", 6, "Before the first steps in the morning"),
+      ex("Cold compression", "Foot", "15 min", "Twice daily", 2),
+      ex("Ultrasound therapy", "Foot", "5 min", "3 days a week", 2),
+    ],
+  },
+  {
+    id: "sample-physio-elbow", name: "Tennis elbow",
+    items: [
+      ex("Stretching exercise", "Elbow", "Hold 30 sec x 3 reps", "Twice daily", 6),
+      ex("Muscle strengthening exercise", "Elbow", "10 reps x 2 sets", "Once daily", 6),
+      ex("Ultrasound therapy", "Elbow", "5 min", "3 days a week", 2),
+    ],
+  },
 ];
